@@ -16,16 +16,17 @@ import (
 
 // coerce compiles a Coerce: data reaching a typed boundary.
 func (g *jsGen) coerce(fn *jsFn, sc *jsScope, c *Coerce, auto bool) string {
+	if c.handoff != nil {
+		g.keepRef(c.Expr)
+	}
 	v := g.exprAuto(fn, sc, c.Expr, auto)
+	if c.handoff != nil {
+		v = g.handOff(fn, sc, c, v)
+	}
 	if !coerceAtRuntime(c) {
 		// Anything else is a String becoming a custom scalar, if anything.
 		v = g.materializeAt(fn, c, v, staticType(c.Expr), c.Target, c.Path)
-		if tag := g.elemTag(c.Target); tag >= 0 {
-			// A list or map that reaches a typed boundary has the
-			// boundary's type, and records it, as in the interpreter.
-			v = fmt.Sprintf("$retag(%s, %d)", v, tag)
-		}
-		return v
+		return g.retyped(sc, c, v, c.Target)
 	}
 	return g.matJS(sc, v, g.typeDescAt(c, c.Target), c.Path)
 }
@@ -250,7 +251,7 @@ func (g *jsGen) buildDesc(t hm.Type) string {
 	case hm.NonNullType:
 		return fmt.Sprintf(`{k: "nn", t: %d, nm: %s}`, g.typeDesc(tt.Type), jsQuote(tt.Name()))
 	case GraphQLListType:
-		return fmt.Sprintf(`{k: "list", t: %d}`, g.typeDesc(tt.Type))
+		return fmt.Sprintf(`{k: "list", t: %d%s}`, g.typeDesc(tt.Type), g.descType(t))
 	case *hm.UnionType:
 		opts := make([]string, len(tt.Options))
 		for i, o := range tt.Options {
@@ -259,10 +260,10 @@ func (g *jsGen) buildDesc(t hm.Type) string {
 		return fmt.Sprintf(`{k: "union", o: [%s], nm: %s}`, strings.Join(opts, ", "), jsQuote(tt.Name()))
 	case *Type:
 		if elem, ok := ListElem(tt); ok {
-			return fmt.Sprintf(`{k: "list", t: %d}`, g.typeDesc(elem))
+			return fmt.Sprintf(`{k: "list", t: %d%s}`, g.typeDesc(elem), g.descType(tt))
 		}
 		if val, ok := MapElem(tt); ok {
-			return fmt.Sprintf(`{k: "map", t: %d}`, g.typeDesc(val))
+			return fmt.Sprintf(`{k: "map", t: %d%s}`, g.typeDesc(val), g.descType(tt))
 		}
 		return g.namedDesc(tt)
 	default:
@@ -338,7 +339,18 @@ func (g *jsGen) recordDesc(t *Type) string {
 	if shapes := g.fieldShapes(nil, names, func(name string) hm.Type { return types[name] }); shapes != "" {
 		fl = ", fl: " + shapes
 	}
-	return fmt.Sprintf(`{k: "rec", f: [%s]%s}`, strings.Join(fields, ", "), fl)
+	return fmt.Sprintf(`{k: "rec", f: [%s]%s%s}`, strings.Join(fields, ", "), fl, g.descType(t))
+}
+
+// descType is the part of a list's, map's or record's descriptor saying the
+// type that the values made by it record. With type variables in it, they
+// record none, and their contents decide what they match, as in the
+// interpreter.
+func (g *jsGen) descType(t hm.Type) string {
+	if !g.recordTypes || recordHoldsVars(t) {
+		return ""
+	}
+	return ", y: " + g.typeConst(t)
 }
 
 // jsNamings are the codecs' field namings, by the name decoded data carries.
@@ -363,10 +375,7 @@ func (g *jsGen) objectDesc(t *Type, none string) string {
 	if mod == nil {
 		return none
 	}
-	params := c.od.extractConstructorParameters()
-	if c.ctor != nil {
-		params = c.ctor.Args
-	}
+	params := c.ctorParams()
 	var ctorTypes map[string]hm.Type
 	if mod.constructorType != nil {
 		ctorTypes = map[string]hm.Type{}
@@ -381,6 +390,12 @@ func (g *jsGen) objectDesc(t *Type, none string) string {
 	var ps []string
 	for _, p := range params {
 		name := p.Name.Name
+		if p.IsBlockParam {
+			// No data is a function: a block takes its default, or
+			// refuses the decode.
+			ps = append(ps, fmt.Sprintf("{n: %s, b: true, d: %t}", jsQuote(name), p.Value != nil))
+			continue
+		}
 		pt := ctorTypes[name]
 		if pt == nil {
 			pt = p.GetInferredType()
@@ -405,6 +420,8 @@ func (g *jsGen) objectDesc(t *Type, none string) string {
 		}
 		if nullTakesDefault(p, pt) {
 			js += ", nd: true"
+		} else if c.ctor == nil && nullTakesDefault(p, p.GetInferredType()) {
+			js += ", dn: true"
 		}
 		if renamed {
 			js += ", k: {" + strings.Join(keys, ", ") + "}"
@@ -424,7 +441,9 @@ func (g *jsGen) objectDesc(t *Type, none string) string {
 			}
 		}
 		for _, p := range params {
-			accept(p.Name.Name)
+			if !p.IsBlockParam {
+				accept(p.Name.Name)
+			}
 		}
 		for name, scheme := range mod.Bindings(PrivateVisibility) {
 			if isCodecDataField(scheme) {
@@ -570,7 +589,11 @@ func (g *jsGen) builtinStatic(fn *jsFn, sc *jsScope, s *Select, c *FunCall, call
 	if c == nil && !called {
 		return helper, true
 	}
-	return g.builtinCall(fn, sc, def, helper, "", c, nil), true
+	site := &s.callSite
+	if c != nil {
+		site = &c.callSite
+	}
+	return g.builtinCall(fn, sc, s, def, helper, "", c, site, nil), true
 }
 
 // jsUnsupportedStatic explains why a builtin namespace's statics don't

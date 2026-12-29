@@ -436,4 +436,3 @@ func (g *jsGen) schemaTypeTest(subject string, tt *Type) (string, bool) {
 	}
 	return "(" + strings.Join(tests, " || ") + ")", true
 }
-

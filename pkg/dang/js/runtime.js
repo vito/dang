@@ -156,6 +156,7 @@ function $int(n) {
 function $intRange(path, s) {
   throw new $Unsupported($matErr(path, "integer " + s + " is outside the JS backend's 53-bit Int range"));
 }
+const $maxSafe = BigInt(Number.MAX_SAFE_INTEGER);
 function $imul(a, b) { return $int(a * b); }
 function $idiv(a, b) {
   if (b === 0) $runtimeError("division by zero");
@@ -195,12 +196,6 @@ function $ndiv(isInt, a, b) {
   if (Number.isInteger(a / b)) return a / b;
   $numUnknown();
 }
-// $numShape is the display shape (see $reprAs) of a Numeric type
-// parameter's values, given which number it stands for.
-function $numShape(isInt) {
-  return isInt === true ? 0 : isInt === false ? "f" : "?";
-}
-
 // ---- objects ----
 
 // $meta records a class's Dang name, its stored fields (for equality), its
@@ -214,11 +209,20 @@ function $meta(C, name, fields, pub, floats) {
   C.prototype.$floats = floats;
 }
 
-// $instShapes records on an instance of a generic type the display shapes
-// of its fields, which its type's arguments decide, over its class's.
-function $instShapes(o, floats) {
-  Object.defineProperty(o, "$floats", { value: floats, enumerable: false, writable: true, configurable: true });
+// $inst records on an instance of a generic type the types its type parameters
+// stand for, and the display shapes of its fields where those decide them, over
+// its class's; $copyInst copies them to a copy of it.
+function $hide(o, k, v) {
+  Object.defineProperty(o, k, { value: v, enumerable: false, writable: true, configurable: true });
   return o;
+}
+function $inst(o, types, floats) {
+  $hide(o, "$targs", types);
+  return floats === undefined ? o : $hide(o, "$floats", floats);
+}
+function $copyInst(o, from) {
+  if (from.$targs) $hide(o, "$targs", from.$targs);
+  if (Object.prototype.hasOwnProperty.call(from, "$floats")) $hide(o, "$floats", from.$floats);
 }
 
 // $floatFields records the display shapes of a record's fields, like $meta
@@ -312,35 +316,160 @@ function $isRecord(x) {
   return x != null && typeof x === "object" && Object.getPrototypeOf(x) === Object.prototype;
 }
 
-// $stringArm is the test of a case arm naming one of several types whose
-// values are all strings here (String, ID, a custom scalar): a string could
-// be any of them, so it raises rather than pick one.
-function $stringArm(x) {
-  if (typeof x === "string") $unsupported("telling a String from an ID or a custom scalar in a case");
-  return false;
-}
-
 // $hasFields reports whether record x has exactly the fields keys.
 function $hasFields(x, keys) {
   const have = Object.keys(x);
   return have.length === keys.length && keys.every((k) => Object.prototype.hasOwnProperty.call(x, k));
 }
 
-// $tag records on a list or map the element type it was built with (a
-// number, see elemTag in jsgen_expr.go); $elemsAre matches it against a
-// pattern's element type p by that type, through the program's $ET table,
-// or, where it recorded none, by its elements.
-function $tag(xs, t) {
-  Object.defineProperty(xs, "$elem", { value: t, enumerable: false });
-  return xs;
+// ---- types ----
+// Types at runtime, for what a value doesn't say (see jsgen_types.go). A type is
+//   {k: "n", s, int}     one with a name: s is the display shape of its values
+//                        (see $reprAs), and int whether it is Int (or Float)
+//   {k: "!", t}          non-null t
+//   {k: "l", t}, {k: "m", t}   a list, a map
+//   {k: "r", n, ts}      a record: its fields' names, sorted, and their types
+//   {k: "u", ts}         a union
+// or $free, one nothing has decided, which stands for any; a type with $free
+// in it says that (free). A type that isn't known here is undefined. A type
+// that patterns name has fits, the named types whose values are of it, and
+// test, whether a value is.
+
+const $free = { k: "?", free: true };
+function $tname(s, int) { return { k: "n", s, int }; }
+function $tnn(t) {
+  if (t === undefined || t.k === "!") return t;
+  return t.$nn || (t.$nn = { k: "!", t, free: t.free });
 }
-function $retag(xs, t) {
-  if (xs == null || xs.$elem === t || !(Array.isArray(xs) || xs instanceof Map)) return xs;
-  return $tag(Array.isArray(xs) ? xs.slice() : new Map(xs), t);
+function $tnull(t) { return t !== undefined && t.k === "!" ? t.t : t; }
+function $tlist(t) {
+  return t === undefined ? t : t.$l || (t.$l = { k: "l", t, free: t.free });
 }
-function $elemsAre(xs, p, test) {
-  if (xs.$elem !== undefined) return $ET[p].has(xs.$elem);
-  return Array.isArray(xs) ? xs.every(test) : [...xs.values()].every(test);
+function $tmap(t) {
+  return t === undefined ? t : t.$m || (t.$m = { k: "m", t, free: t.free });
+}
+function $trec(n, ts) { return ts.includes(undefined) ? undefined : { k: "r", n, ts, free: ts.some((t) => t.free) }; }
+function $tunion(...ts) { return ts.includes(undefined) ? undefined : { k: "u", ts, free: ts.some((t) => t.free) }; }
+
+// $isInt says whether a Numeric type parameter that stands for t stands for
+// Int, rather than Float, and $shapeOf is the display shape of t's values.
+function $isInt(t) { return t === undefined ? t : t.k === "!" ? $isInt(t.t) : t.int; }
+function $shapeOf(t) {
+  if (t === undefined || t.free) return "?";
+  switch (t.k) {
+    case "!": return $shapeOf(t.t);
+    case "l":
+    case "m": {
+      const s = $shapeOf(t.t);
+      return s === 0 ? 0 : [t.k, s];
+    }
+    case "r": {
+      const s = {};
+      t.n.forEach((k, i) => { s[k] = $shapeOf(t.ts[i]); });
+      return s;
+    }
+    case "u": {
+      const ss = t.ts.map($shapeOf), first = ss.find((s) => s !== 0);
+      if (first === undefined) return 0;
+      return first === "f" && ss.every((s) => s === 0 || s === "f") && !t.ts.some($isInt) ? "f" : "?";
+    }
+  }
+  return t.s;
+}
+
+// $targ is what the type parameter i of o's type stands for, and $view is o as
+// a value of the instance of its type with other arguments, which it is too.
+function $targ(o, i) { return o.$targs && o.$targs[i]; }
+function $view(o, types) {
+  const have = o.$targs || [];
+  if (types.every((t, i) => t === undefined || t === have[i])) return o;
+  return $hide(o.$clone(), "$targs", types.map((t, i) => (t === undefined ? have[i] : t)));
+}
+
+// $as records on a list, map or record just made the type it is of ($ty), and
+// $retype gives a list or map, and those in it, the type of where it is handed
+// off. One of a type that isn't decided keeps its own.
+function $as(v, t) {
+  return v == null || t === undefined || t.free ? v : $hide(v, "$ty", t);
+}
+function $retype(v, t) {
+  if (v == null || t === undefined) return v;
+  if (t.k === "!") return $retype(v, t.t);
+  if (t.k === "l" && Array.isArray(v)) {
+    if (v.$ty === t) return v;
+    return $as($keep($nests(t.t) ? v.map((x) => $retype(x, t.t)) : v.slice(), v), t);
+  }
+  if (t.k === "m" && v instanceof Map) {
+    if (v.$ty === t) return v;
+    const m = new Map(v);
+    if ($nests(t.t)) for (const [k, x] of v) m.set(k, $retype(x, t.t));
+    return $as($keep(m, v), t);
+  }
+  return v;
+}
+function $nests(t) { return t.k === "!" ? $nests(t.t) : t.k === "l" || t.k === "m"; }
+// $keep gives a list or map made of another's elements its type.
+function $keep(v, from) { return from.$ty ? $hide(v, "$ty", from.$ty) : v; }
+
+// $is reports whether v is a value of type t, which a pattern names: a list,
+// map or record by the type it recorded, or, where that isn't decided, by what
+// it holds.
+function $is(v, t) {
+  if (v == null) return false;
+  switch (t.k) {
+    case "!": return $is(v, t.t);
+    case "u": return t.ts.some((o) => $is(v, o));
+    case "l": return Array.isArray(v) && $holds(v.$ty && v.$ty.t, t.t, () => v.every((x) => $inhabits(x, t.t)));
+    case "m": return v instanceof Map && $holds(v.$ty && v.$ty.t, t.t, () => [...v.values()].every((x) => $inhabits(x, t.t)));
+    case "r":
+      return $isRecord(v) && $hasFields(v, t.n) &&
+        t.n.every((k, i) => $holds(v.$ty && v.$ty.ts[i], t.ts[i], () => $inhabits(v[k], t.ts[i])));
+  }
+  return t.test(v);
+}
+function $inhabits(v, t) { return v == null ? t.k !== "!" : $is(v, t); }
+function $holds(have, want, elementwise) {
+  return have === undefined || have.free ? elementwise() : $fits(have, want);
+}
+
+// $fits reports whether every value of type h is one of w.
+function $fits(h, w) {
+  if (h.k === "u") return h.ts.every((o) => $fits(o, w));
+  if (w.k === "u") return w.ts.some((o) => $fits(h, o));
+  if (h.k === "!" && $tnull(h).k === "u") return $tnull(h).ts.every((o) => $fits($tnn(o), w));
+  if (w.k === "!") {
+    if (h.k !== "!") return false;
+    if (w.t.k === "u") return w.t.ts.some((o) => $fits(h, $tnn(o)));
+  }
+  h = $tnull(h);
+  w = $tnull(w);
+  if (h.k !== w.k) return false;
+  switch (h.k) {
+    case "l":
+    case "m":
+      return $fits(h.t, w.t);
+    case "r":
+      return h.n.length === w.n.length && h.n.every((k, i) => k === w.n[i] && $fits(h.ts[i], w.ts[i]));
+  }
+  return h === w || w.fits !== undefined && w.fits.has(h);
+}
+
+// $join is the element type of a list or map holding what ones of a and b do:
+// the one the other fits, or else either's; an empty one's doesn't count.
+function $join(a, aEmpty, b, bEmpty) {
+  if (aEmpty) return bEmpty ? a : b;
+  if (bEmpty) return a;
+  if (a === undefined || b === undefined || a.free || b.free) return $free;
+  return $fits(a, b) ? b : $fits(b, a) ? a : $tunion(a, b);
+}
+// $elemOf is the element type a list or map recorded.
+const $elemOf = (xs) => xs.$ty && xs.$ty.t;
+// $wrote is the type that v, of static type t, brings to a list or map it is
+// written into.
+function $wrote(v, t) {
+  if (v == null) return $free;
+  if (typeof v === "object" && !(v instanceof $Enum)) return $tnn(v.$ty);
+  return t === undefined ? t : $tnn(t);
 }
 
 // $set is a copy-on-write field write: the object with k set to v.
@@ -351,15 +480,21 @@ function $set(o, k, v) {
   else {
     c = Object.assign({}, o);
     if (o.$floats) $floatFields(c, o.$floats);
+    if (o.$ty) $hide(c, "$ty", o.$ty);
   }
   c[k] = v;
   return c;
 }
 
-function $call0(f) { return f == null ? null : f(); }
+function $call0(f, ...types) { return f == null ? null : f(...types); }
 
 function $bind(o, k) { return (...a) => o[k](...a); }
-function $bindBuiltin(f, r) { return (...a) => f(r, ...a); }
+function $bindBuiltin(f, r, ...types) { return (...a) => f(r, ...a, ...types); }
+function $bindTyped(t, f, r) { return (...a) => $as(f(r, ...a), t); }
+
+// $adapt is the function f as another type, which wrap makes of it: with its
+// parameters in another order, or passing it what its type variables are.
+function $adapt(f, wrap) { return f == null ? f : wrap(f); }
 
 // ---- enums ----
 
@@ -604,7 +739,7 @@ function $reprAs(s, v) {
     // An instance is the call to its type that builds it, `Point(x: 1)`, or
     // `Add()` with no fields shown; a fragment's projection holds only the
     // fields it selected, so it is the record it is.
-    const fields = C.$pub.map((k) => k + ": " + $reprField(v, k, fs)).join(", ");
+    const fields = C.$pub.filter((k) => typeof v[k] !== "function").map((k) => k + ": " + $reprField(v, k, fs)).join(", ");
     if (C.$fragment) return "{{" + fields + "}}";
     return v.$name + "(" + fields + ")";
   }
@@ -652,28 +787,29 @@ function $getAt(xs, i, target) {
 }
 
 // $setAt is a copy-on-write element write: list xs with element i set to v,
-// or map xs with key i set to v, which adds a missing key. The copy records
-// no element type ($tag): v may not fit xs's, so its elements decide, as
-// for $L.with.
-function $setAt(xs, i, v, target) {
+// or map xs with key i set to v, which adds a missing key. v, of static type t,
+// may not fit the type of xs, so the copy is of one that both do.
+function $setAt(xs, i, v, target, t) {
   if (xs instanceof Map) {
     const c = new Map(xs);
     c.set(i, v);
-    return c;
+    return $as(c, $tmap($join($elemOf(xs), xs.size === 0, $wrote(v, t), false)));
   }
   if (i < 0 || i >= xs.length) $getAt(xs, i, target);
   const c = xs.slice();
   c[i] = v;
-  return c;
+  return $as(c, $tlist($join($elemOf(xs), false, $wrote(v, t), false)));
 }
 
-function $cat(a, b) { return a.concat(b); }
+function $cat(a, b) {
+  return $as(a.concat(b), $tlist($join($elemOf(a), a.length === 0, $elemOf(b), b.length === 0)));
+}
 
 // $sel applies a {{ }} selection: to each element of a list, nothing to
 // null.
-function $sel(v, f) {
+function $sel(v, f, t) {
   if (v == null) return null;
-  if (Array.isArray(v)) return v.map((x) => $sel(x, f));
+  if (Array.isArray(v)) return $as(v.map((x) => $sel(x, f, t && $tnull(t).t)), t && $tnull(t));
   return f(v);
 }
 
@@ -1649,13 +1785,13 @@ const $L = {
     for (let i = 0; i < xs.length; i++) if (f(xs[i])) return i;
     return null;
   },
-  flatMap(xs, f) {
+  flatMap(xs, f, t) {
     const out = [];
     for (let i = 0; i < xs.length; i++) {
       const r = f(xs[i], i);
       for (const y of r) out.push(y);
     }
-    return out;
+    return $as(out, $tlist(t));
   },
   groupBy(xs, f) {
     const m = new Map();
@@ -1663,23 +1799,23 @@ const $L = {
       const k = f(xs[i], i);
       const g = m.get(k);
       if (g) g.push(xs[i]);
-      else m.set(k, [xs[i]]);
+      else m.set(k, $keep([xs[i]], xs));
     }
-    return m;
+    return $as(m, $tmap($tnn(xs.$ty)));
   },
   uniq(xs) {
     const out = [];
     for (const x of xs) if (!out.some((y) => $eq(x, y))) out.push(x);
-    return out;
+    return $keep(out, xs);
   },
   sort(xs, desc) {
     const out = $ordering("sort", () => xs.slice().sort($cmp));
-    return desc ? $L.reverseStable(out) : out;
+    return $keep(desc ? $L.reverseStable(out) : out, xs);
   },
   sortBy(xs, desc, f) {
     const keyed = xs.map((x) => [f(x), x]);
     $ordering("sortBy", () => keyed.sort((a, b) => (desc ? $cmp(b[0], a[0]) : $cmp(a[0], b[0]))));
-    return keyed.map((p) => p[1]);
+    return $keep(keyed.map((p) => p[1]), xs);
   },
   // reverseStable reverses a sorted list keeping equal elements in order.
   reverseStable(sorted) {
@@ -1710,14 +1846,26 @@ const $L = {
     });
     return xs[best];
   },
-  compact(xs) { return xs.filter((x) => x !== null && x !== undefined); },
-  sum(xs) {
+  compact(xs) { return $as(xs.filter((x) => x !== null && x !== undefined), $tlist($tnn($elemOf(xs)))); },
+  // isInt says which numbers they are, as for $nint. Ints add up exactly, even
+  // past what JS holds on the way to a sum it does.
+  sum(xs, isInt) {
     let t = 0;
     for (const x of xs) t += x;
-    return t;
+    if (isInt === false || Number.isSafeInteger(t) && xs.every(Number.isSafeInteger) && xs.length < 2) return t;
+    if (!xs.every(Number.isInteger)) return t;
+    let exact = 0n, safe = true;
+    for (const x of xs) {
+      exact += BigInt(x);
+      if (exact < -(2n ** 63n) || exact >= 2n ** 63n) $unsupported("an Int sum past 64 bits");
+      safe = safe && exact >= -$maxSafe && exact <= $maxSafe;
+    }
+    if (safe) return t;
+    if (isInt === undefined) $numUnknown();
+    return $int(Number(exact));
   },
-  reverse(xs) { return xs.slice().reverse(); },
-  reject(xs, f) { return xs.filter((x) => !f(x)); },
+  reverse(xs) { return $keep(xs.slice().reverse(), xs); },
+  reject(xs, f) { return $keep(xs.filter((x) => !f(x)), xs); },
   each(xs, f) {
     for (let i = 0; i < xs.length; i++) f(xs[i], i);
     return xs;
@@ -1730,12 +1878,12 @@ const $L = {
     for (const x of xs) if (!f(x)) return false;
     return true;
   },
-  map(xs, f) {
+  map(xs, f, t) {
     const out = new Array(xs.length);
     for (let i = 0; i < xs.length; i++) out[i] = f(xs[i], i);
-    return out;
+    return $as(out, $tlist(t));
   },
-  filter(xs, f) { return xs.filter((x) => f(x)); },
+  filter(xs, f) { return $keep(xs.filter((x) => f(x)), xs); },
   find(xs, f) {
     for (const x of xs) if (f(x)) return x;
     return null;
@@ -1747,22 +1895,22 @@ const $L = {
     for (const x of xs) acc = f(acc, x);
     return acc;
   },
-  dropLast(xs, n) { if (n == null) n = 1; return xs.slice(0, Math.max(xs.length - Math.max(n, 0), 0)); },
-  dropFirst(xs, n) { if (n == null) n = 1; return xs.slice(Math.max(n, 0)); },
-  takeFirst(xs, n) { if (n == null) n = 1; return xs.slice(0, Math.max(n, 0)); },
-  takeLast(xs, n) { if (n == null) n = 1; return xs.slice(Math.max(xs.length - Math.max(n, 0), 0)); },
+  dropLast(xs, n) { if (n == null) n = 1; return $keep(xs.slice(0, Math.max(xs.length - Math.max(n, 0), 0)), xs); },
+  dropFirst(xs, n) { if (n == null) n = 1; return $keep(xs.slice(Math.max(n, 0)), xs); },
+  takeFirst(xs, n) { if (n == null) n = 1; return $keep(xs.slice(0, Math.max(n, 0)), xs); },
+  takeLast(xs, n) { if (n == null) n = 1; return $keep(xs.slice(Math.max(xs.length - Math.max(n, 0), 0)), xs); },
   takeWhile(xs, f) {
     const out = [];
     for (const x of xs) {
       if (!f(x)) break;
       out.push(x);
     }
-    return out;
+    return $keep(out, xs);
   },
   dropWhile(xs, f) {
     let i = 0;
     while (i < xs.length && f(xs[i])) i++;
-    return xs.slice(i);
+    return $keep(xs.slice(i), xs);
   },
   join(xs, sep) { return xs.map($disp).join(sep); },
   // joinAs joins elements of the display shape s (see $reprAs).
@@ -1774,16 +1922,24 @@ const $L = {
 const $M = {
   get(m, k) { return $mget(m, k); },
   has(m, k) { return m.has(k); },
-  with(m, k, v) { const c = new Map(m); c.set(k, v); return c; },
-  without(m, k) { const c = new Map(m); c.delete(k); return c; },
-  merge(m, o) { const c = new Map(m); for (const [k, v] of o) c.set(k, v); return c; },
+  with(m, k, v, t) {
+    const c = new Map(m);
+    c.set(k, v);
+    return $as(c, $tmap($join($elemOf(m), m.size === 0, $wrote(v, t), false)));
+  },
+  without(m, k) { const c = new Map(m); c.delete(k); return $keep(c, m); },
+  merge(m, o) {
+    const c = new Map(m);
+    for (const [k, v] of o) c.set(k, v);
+    return $as(c, $tmap($join($elemOf(m), m.size === 0, $elemOf(o), o.size === 0)));
+  },
   keys(m) { return [...m.keys()]; },
-  values(m) { return [...m.values()]; },
+  values(m) { return $as([...m.values()], $tlist($elemOf(m))); },
   length(m) { return m.size; },
   isEmpty(m) { return m.size === 0; },
   each(m, f) { for (const [k, v] of m) f(k, v); return m; },
   reduce(m, init, f) { let acc = init; for (const [k, v] of m) acc = f(acc, k, v); return acc; },
-  map(m, f) { const c = new Map(); for (const [k, v] of m) c.set(k, f(k, v)); return c; },
+  map(m, f, t) { const c = new Map(); for (const [k, v] of m) c.set(k, f(k, v)); return $as(c, $tmap(t)); },
 };
 
 // ---- other builtins ----
@@ -2361,12 +2517,15 @@ const $hooks = {
 //   {k: "enum", e, nm}         e is the enum's namespace
 //   {k: "scalar", nm, h}       h is its new() hook, if any
 //   {k: "rec", f: [[name, t]], fl}             a record (fl: $floatFields)
+//                              these three with y, the type they record
 //   {k: "obj", nm, mk, p: [{n, t, d, nd, k}], kn}
 //                              a type: its factory, its constructor's
 //                              parameters (d: has a default, nd: null takes
-//                              the default, k: key per format, null when
-//                              ignored), and the keys a strict decode knows,
-//                              per format
+//                              the default, dn: null is Decoded data that
+//                              the factory must not take for a missing one,
+//                              k: key per format, null when ignored; or b: a
+//                              block, which no data is), and the keys a
+//                              strict decode knows, per format
 //   {k: "union", o: [t], nm} / {k: "none", nm}
 
 const $D = [];
@@ -2384,6 +2543,9 @@ function $matErr(p, msg) { return p === "" || p === "$" ? msg : p + ": " + msg; 
 class $Decoded {
   constructor(raw, naming, strict) { this.raw = raw; this.naming = naming; this.strict = strict; }
 }
+
+// $nullData is Decoded data holding null.
+function $nullData() { return new $Decoded(null, "JSON", false); }
 
 // $dn reads Decoded data holding null as null, for ?? and null checks.
 function $dn(v) { return v instanceof $Decoded && v.raw === null ? null : v; }
@@ -2412,12 +2574,12 @@ function $mat(v, t, path) {
     if (b.k === "scalar" && b.h) return $hook(b, v, path);
     return v;
   }
-  if (Array.isArray(v)) return b.k === "list" ? v.map((x, i) => $mat(x, b.t, $joinIndex(path, i))) : v;
+  if (Array.isArray(v)) return b.k === "list" ? $as($keep(v.map((x, i) => $mat(x, b.t, $joinIndex(path, i))), v), b.y) : v;
   if (v instanceof Map) {
     if (b.k !== "map") return v;
     const m = new Map();
     for (const [k, x] of v) m.set(k, $mat(x, b.t, $joinKey(path, k)));
-    return m;
+    return $as($keep(m, v), b.y);
   }
   return v;
 }
@@ -2508,12 +2670,12 @@ function $matRaw(raw, t, path, naming, strict) {
       return raw;
     case "list":
       if (!Array.isArray(raw)) fail("expected array, got " + $dataKind(raw));
-      return raw.map((x, i) => $matRaw(x, d.t, $joinIndex(path, i), naming, strict));
+      return $as(raw.map((x, i) => $matRaw(x, d.t, $joinIndex(path, i), naming, strict)), d.y);
     case "map": {
       if (!(raw instanceof Map)) fail("expected object, got " + $dataKind(raw));
       const m = new Map();
       for (const k of [...raw.keys()].sort($strcmp)) m.set(k, $matRaw(raw.get(k), d.t, $joinKey(path, k), naming, strict));
-      return m;
+      return $as(m, d.y);
     }
     case "enum": {
       if (typeof raw !== "string") fail("expected string for enum " + d.nm + ", got " + $dataKind(raw));
@@ -2534,7 +2696,7 @@ function $matRaw(raw, t, path, naming, strict) {
         else if ($dsc(ft).k !== "nn") o[n] = null;
         else $runtimeError($matErr(fp, "missing required field"));
       }
-      return d.fl ? $floatFields(o, d.fl) : o;
+      return $as(d.fl ? $floatFields(o, d.fl) : o, d.y);
     }
     case "obj": {
       if (!(raw instanceof Map)) fail("expected object for " + d.nm + ", got " + $dataKind(raw));
@@ -2542,11 +2704,17 @@ function $matRaw(raw, t, path, naming, strict) {
       const args = [];
       d.p.forEach((p, i) => {
         const fp = $joinField(path, p.n);
+        if (p.b) {
+          if (!p.d) $runtimeError($matErr(fp, "missing required block"));
+          args[i] = undefined;
+          return;
+        }
         const key = p.k ? p.k[naming] : p.n;
         if (key != null && raw.has(key)) {
           const x = raw.get(key);
           if (!(x === null && p.nd)) {
             args[i] = $matRaw(x, p.t, fp, naming, strict);
+            if (x === null && p.dn) args[i] = new $Decoded(null, naming, !!strict);
             return;
           }
         }
@@ -2611,6 +2779,11 @@ function $shape(raw, t, naming, strict) {
       const params = d.k === "rec" ? d.f.map(([n, t]) => ({ n, t })) : d.p;
       const known = new Set(d.k === "rec" ? params.map((p) => p.n) : d.kn[naming] || []);
       for (const p of params) {
+        if (p.b) {
+          // No data is a function.
+          if (!p.d) return false;
+          continue;
+        }
         const key = p.k ? p.k[naming] : p.n;
         let found = key != null && raw.has(key);
         const x = found ? raw.get(key) : undefined;
@@ -2815,10 +2988,10 @@ function $gqData(response) {
 }
 
 const $fn = {
-  // Called through a function value: the value's type isn't known here
-  // (the compiler displays a direct call's argument by its type).
-  print(v) { $stdout($dispAs("?", v)); return null; },
-  toString(v) { return $dispAs("?", v); },
+  // Called through a function value, with the value's type (the compiler
+  // displays a direct call's argument by it).
+  print(v, t) { $stdout($dispAs($shapeOf(t), v)); return null; },
+  toString(v, t) { return $dispAs($shapeOf(t), v); },
   loop(f) { for (;;) f(); },
   // The deprecated predecessors of JSON.encode and JSON.decode.
   toJSON(v) { return $jsonEncode("toJSON", v); },

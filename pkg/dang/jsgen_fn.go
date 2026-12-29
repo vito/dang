@@ -210,6 +210,8 @@ func (sc *jsScope) selfName() string {
 
 type jsVar struct {
 	js string
+	// node is set for what a type variable stands for (see typeKey).
+	node *typeNode
 	// fn is set for a nested function declaration, which auto-calls.
 	fn *FunctionBase
 	// ref marks a function-typed parameter or local function value.
@@ -270,6 +272,27 @@ func (c *jsClass) isStored(name string) bool {
 	return false
 }
 
+// blockField is the block field declared under name, or nil: a stored field
+// like the others, holding a function.
+func (c *jsClass) blockField(name string) *FieldDecl {
+	for _, f := range c.stored {
+		if f.Name.Name == name && f.BlockField {
+			return f
+		}
+	}
+	return nil
+}
+
+// ctorParams are the parameters of the type's constructor in the order its
+// factory takes them: the trailing block, if any, is the last.
+func (c *jsClass) ctorParams() []*FieldDecl {
+	params, block := c.od.constructorParams()
+	if block != nil {
+		params = append(slices.Clone(params), block)
+	}
+	return params
+}
+
 // isNested reports whether name is a type declared in the type's body.
 func (c *jsClass) isNested(name string) bool {
 	for _, od := range c.nested {
@@ -288,7 +311,9 @@ func isGetterFn(f *FunDecl) bool {
 
 // getter reports whether a member of the class is emitted as a getter.
 func (c *jsClass) getter(name string) bool {
-	return isGetterFn(c.methods[name])
+	f := c.methods[name]
+	// A generic one is passed what its type variables stand for.
+	return isGetterFn(f) && len(fnTypeVars(f.FunctionBase.Inferred)) == 0
 }
 
 // addMethod adds a method declared in file, or in the type's own file if nil.
@@ -582,18 +607,20 @@ func (g *jsGen) emitClass(d *jsDecl) string {
 	if len(c.nested) > 0 {
 		b.WriteString("    c.$init = this.$init;\n")
 	}
-	if len(classDisplayParams(c)) > 0 {
-		// The field shapes its type's arguments made (see instanceShapes).
-		b.WriteString("    if (Object.prototype.hasOwnProperty.call(this, \"$floats\")) $instShapes(c, this.$floats);\n")
+	if len(classVars(c)) > 0 {
+		b.WriteString("    $copyInst(c, this);\n")
 	}
 	b.WriteString("    return c;\n  }\n")
 	g.emitMethods(&b, d, c)
 	b.WriteString("}\n")
 
-	// Metadata for equality and display: the stored fields, and which of
-	// them are public.
+	// Metadata for equality, display and encoding: the stored fields that
+	// hold data, not functions, and which of them are public.
 	var fields, pub, names []string
 	for _, f := range c.stored {
+		if isMethodType(memberType(c.od.Inferred, f.Name.Name)) {
+			continue
+		}
 		fields = append(fields, jsQuote(f.Name.Name))
 		if f.Visibility == PublicVisibility {
 			pub = append(pub, jsQuote(f.Name.Name))
@@ -608,6 +635,9 @@ func (g *jsGen) emitClass(d *jsDecl) string {
 		floatArg = ", " + shapes
 	}
 	fmt.Fprintf(&b, "$meta(%s, %s, [%s], [%s]%s);\n", name, jsQuote(c.od.Name.Name), strings.Join(fields, ", "), strings.Join(pub, ", "), floatArg)
+	if g.recordTypes && c.od.Inferred != nil {
+		fmt.Fprintf(&b, "%s.prototype.$ty = %s;\n", name, g.typeConst(c.od.Inferred))
+	}
 	b.WriteString(g.codecMeta(c))
 	b.WriteString(g.emitFactory(c))
 	return b.String()
@@ -683,21 +713,21 @@ func (g *jsGen) emitFactory(c *jsClass) string {
 		return g.emitNewFactory(c, fn, sc, name)
 	}
 
-	params := c.od.extractConstructorParameters()
-	isParam := map[string]bool{}
+	params := c.ctorParams()
+	isParam := map[string]*FieldDecl{}
 	var names []string
 	for _, p := range params {
 		js := fn.local(p.Name.Name)
 		sc.bind(p.Name.Name, js)
-		isParam[p.Name.Name] = true
+		isParam[p.Name.Name] = p
 		names = append(names, js)
 	}
-	names = append(names, bindClassDisplayParams(fn, sc, c)...)
+	names = append(names, g.bindClassTypes(fn, sc, c)...)
 	// Fields that aren't parameters are locals too, so defaults can read
 	// them.
 	values := map[string]string{}
 	for _, f := range c.stored {
-		if isParam[f.Name.Name] {
+		if isParam[f.Name.Name] != nil {
 			values[f.Name.Name] = sc.vars[f.Name.Name].js
 			continue
 		}
@@ -710,7 +740,7 @@ func (g *jsGen) emitFactory(c *jsClass) string {
 	for _, f := range g.defaultOrder(c.stored) {
 		js := values[f.Name.Name]
 		if f.Value == nil {
-			if !isParam[f.Name.Name] {
+			if isParam[f.Name.Name] == nil {
 				fn.emit(js + " = null;")
 			} else {
 				fn.emit(fmt.Sprintf("if (%s === undefined) %s = null;", js, js))
@@ -721,13 +751,21 @@ func (g *jsGen) emitFactory(c *jsClass) string {
 		lines := fn.capture(func() {
 			v = g.expr(fn, sc, f.Value)
 		})
-		if isParam[f.Name.Name] && len(lines) == 0 {
-			fn.emit(fmt.Sprintf("if (%s === undefined) %s = %s;", js, js, v))
+		// An explicit null takes the default too, unless the field is
+		// written as one that may hold it (see nullTakesDefault). One whose
+		// type parameter stands for Decoded in the instance made may too,
+		// which the caller sees to (see decodedNulls).
+		missing := js + " === undefined"
+		if p := isParam[f.Name.Name]; p != nil && nullTakesDefault(p, p.GetInferredType()) {
+			missing = js + " == null"
+		}
+		if isParam[f.Name.Name] != nil && len(lines) == 0 {
+			fn.emit(fmt.Sprintf("if (%s) %s = %s;", missing, js, v))
 			continue
 		}
 		lines = append(lines, js+" = "+v+";")
-		if isParam[f.Name.Name] {
-			fn.emit(fmt.Sprintf("if (%s === undefined) {", js))
+		if isParam[f.Name.Name] != nil {
+			fn.emit(fmt.Sprintf("if (%s) {", missing))
 			fn.emitLines(lines, 1)
 			fn.emit("}")
 		} else {
@@ -738,7 +776,7 @@ func (g *jsGen) emitFactory(c *jsClass) string {
 	for i, f := range c.stored {
 		args[i] = values[f.Name.Name]
 	}
-	fn.emit("return " + g.instanceShapes(sc, c, fmt.Sprintf("new %s(%s)", name, strings.Join(args, ", "))) + ";")
+	fn.emit("return " + g.instance(sc, c, fmt.Sprintf("new %s(%s)", name, strings.Join(args, ", "))) + ";")
 	return fmt.Sprintf("function %s$new(%s) {\n%s}\n", name, strings.Join(names, ", "), fn.body(1))
 }
 
@@ -791,7 +829,7 @@ func (g *jsGen) emitNewFactory(c *jsClass, fn *jsFn, sc *jsScope, name string) s
 	// both see: one evaluation of them per construction, as in the
 	// interpreter.
 	typeScope := newJSScope(innerScope(c, c.outerSc))
-	shapeParams := bindClassDisplayParams(fn, typeScope, c)
+	typeParams := g.bindClassTypes(fn, typeScope, c)
 	// Field defaults see each other, but not the parameters.
 	fieldScope := newJSScope(typeScope)
 	values := map[string]string{}
@@ -811,7 +849,7 @@ func (g *jsGen) emitNewFactory(c *jsClass, fn *jsFn, sc *jsScope, name string) s
 	for i, f := range c.stored {
 		args[i] = values[f.Name.Name]
 	}
-	made := g.instanceShapes(typeScope, c, fmt.Sprintf("new %s(%s)", name, strings.Join(args, ", ")))
+	made := g.instance(typeScope, c, fmt.Sprintf("new %s(%s)", name, strings.Join(args, ", ")))
 	letSelf := "let self = " + made + ";"
 	if len(c.nested) > 0 {
 		// Their code sees the instance as it was made, once it is; while
@@ -839,16 +877,16 @@ func (g *jsGen) emitNewFactory(c *jsClass, fn *jsFn, sc *jsScope, name string) s
 	fn.emit(fmt.Sprintf("const $r = %s;", last))
 	// Any instance of the type, a local type's from any evaluation.
 	fn.emit(fmt.Sprintf("return $r instanceof %s ? $r : self;", c.decl.js))
-	if len(shapeParams) > 0 {
+	if len(typeParams) > 0 {
 		// After the parameters, and the block's slot.
-		all := make([]string, 0, factoryWidth(c)+len(shapeParams))
+		all := make([]string, 0, factoryWidth(c)+len(typeParams))
 		if params != "" {
 			all = append(all, strings.Split(params, ", ")...)
 		}
 		for len(all) < factoryWidth(c) {
 			all = append(all, fn.local("$unused"))
 		}
-		params = strings.Join(append(all, shapeParams...), ", ")
+		params = strings.Join(append(all, typeParams...), ", ")
 	}
 	return fmt.Sprintf("function %s$new(%s) {\n%s}\n", name, params, fn.body(1))
 }
@@ -870,20 +908,7 @@ func (g *jsGen) params(fn *jsFn, sc *jsScope, fb *FunctionBase) string {
 		v.ref = true
 		names = append(names, js)
 	}
-	for _, tv := range numericParams(fb) {
-		// Which number each Numeric type parameter stands for, passed
-		// after the parameters (see numericArgs).
-		js := fn.local("$num")
-		sc.bind(numericKey(tv), js)
-		names = append(names, js)
-	}
-	for _, tv := range displayParams(fb) {
-		// The display shape of each other type variable's values, after
-		// those (see displayArgs).
-		js := fn.local("$dsp")
-		sc.bind(displayKey(tv), js)
-		names = append(names, js)
-	}
+	names = append(names, g.bindTypeParams(fn, sc, fb)...)
 	// A default sees the parameters before its own, not its own or later
 	// ones: those names still refer outward.
 	dsc := newJSScope(sc.parent)
@@ -987,8 +1012,16 @@ func (g *jsGen) ifaceMethod(tt *Type, name string) string {
 	block := ft != nil && ft.Block() != nil
 	alias := ""
 	if len(want) != 0 || block {
+		types := len(fnTypeVars(ft)) > 0
 		for _, d := range g.ifaceClasses(iface) {
-			if f := g.declMethod(d, name); f != nil && !sameParamOrder(f, want, block) {
+			if _, ok := d.node.(*ObjectDecl); ok && (types || g.classOf(d).takesTypes(name)) {
+				// What its type variables stand for goes by the
+				// interface's too.
+				alias = fmt.Sprintf("$%s$i%d", name, len(g.aliasOrder))
+				g.aliasOrder = append(g.aliasOrder, key)
+				break
+			}
+			if have, ok := g.declParams(d, name); ok && !sameParamOrder(have, want, block) {
 				alias = fmt.Sprintf("$%s$i%d", name, len(g.aliasOrder))
 				g.aliasOrder = append(g.aliasOrder, key)
 				break
@@ -1018,22 +1051,35 @@ func (g *jsGen) ifaceClasses(iface *Type) []*jsDecl {
 	return decls
 }
 
-// declMethod is the method the class d declares has under name, if any.
-func (g *jsGen) declMethod(d *jsDecl, name string) *FunDecl {
+// declParams are the names of the parameters, but the trailing block's, that
+// the class d declares takes in its method or block field called name, if it
+// has one.
+func (g *jsGen) declParams(d *jsDecl, name string) (params []string, ok bool) {
 	if _, ok := d.node.(*ObjectDecl); !ok {
-		return nil
+		return nil, false
 	}
-	return g.classOf(d).methods[name]
+	c := g.classOf(d)
+	if f := c.methods[name]; f != nil {
+		for _, a := range f.Args {
+			params = append(params, a.Name.Name)
+		}
+		return params, true
+	}
+	if c.blockField(name) != nil {
+		return paramNames(jsFnType(memberType(c.od.Inferred, name))), true
+	}
+	return nil, false
 }
 
 // sameParamOrder reports whether each argument the interface can pass is
-// already in its implementation slot, including the block after want.
-func sameParamOrder(f *FunDecl, want []string, block bool) bool {
-	if len(f.Args) < len(want) || (block && len(f.Args) != len(want)) {
+// already in its slot in an implementation taking have, including the block
+// after want.
+func sameParamOrder(have, want []string, block bool) bool {
+	if len(have) < len(want) || (block && len(have) != len(want)) {
 		return false
 	}
 	for i, name := range want {
-		if f.Args[i].Name.Name != name {
+		if have[i] != name {
 			return false
 		}
 	}
@@ -1057,44 +1103,46 @@ func (g *jsGen) ifaceAliasJS() string {
 		for i := range params {
 			params[i] = "$" + params[i]
 		}
+		var types []string
+		for i := range fnTypeVars(ft) {
+			types = append(types, fmt.Sprintf("$T%d$", i))
+		}
 		for _, d := range g.ifaceClasses(key.iface) {
 			if !d.emitted {
 				continue
 			}
 			var args []string
-			if f := g.declMethod(d, key.name); f != nil {
-				for _, a := range f.Args {
-					if slices.Contains(want, a.Name.Name) {
-						args = append(args, "$"+a.Name.Name)
+			if have, ok := g.declParams(d, key.name); ok {
+				for _, name := range have {
+					if slices.Contains(want, name) {
+						args = append(args, "$"+name)
 					} else {
 						args = append(args, "void 0")
 					}
 				}
-				if f.BlockParam != nil && block {
+				if block {
 					// Named as in params: "$" + "$blk", which no parameter
 					// "$name" can be.
 					args = append(args, "$$blk")
 				}
+				if own := g.implTypes(d, key.iface, key.name, ft, types); len(own) > 0 {
+					fb := g.classOf(d).methods[key.name].FunctionBase
+					for len(args) < fnWidth(fb.Inferred) {
+						args = append(args, "void 0")
+					}
+					args = append(args, own...)
+				}
 			} else {
-				// A stored function, or a method of another shape: called
-				// as the interface orders its parameters.
+				// A method of another shape: called as the interface
+				// orders its parameters.
 				args = params
 			}
 			fmt.Fprintf(&b, "%s.prototype.%s = function (%s) { return this%s(%s); };\n",
-				d.js, alias, strings.Join(params, ", "), jsMember(key.name), strings.Join(args, ", "))
+				d.js, alias, strings.Join(append(slices.Clone(params), types...), ", "), jsMember(key.name), strings.Join(args, ", "))
 		}
 	}
 	return b.String()
 }
-
-// A JS number can't say whether it is an Int or a Float (7 or 7.0), so the
-// body of `halve[a: Numeric](x: a!): a! { x / 2 }` can't tell Int division
-// from Float division by its operands. A function with Numeric type
-// parameters takes, after its parameters, one more argument per such
-// parameter saying which number it stands for in the call: true for Int,
-// false for Float. Direct calls pass them; a call that can't (through a
-// function value, say) passes nothing, and the operations that depend on
-// it raise rather than guess.
 
 // funcBase is fd's function, or nil.
 func funcBase(fd *FunDecl) *FunctionBase {
@@ -1117,27 +1165,15 @@ func declFunc(d *jsDecl) *FunctionBase {
 	return nil
 }
 
-// numericParams are fb's type parameters bounded by Numeric.
-func numericParams(fb *FunctionBase) []hm.TypeVariable {
-	var vars []hm.TypeVariable
-	for _, p := range fb.typeParams {
-		if tv := p.variable(); tv.Has(numericConstraint.Constraint) {
-			vars = append(vars, tv)
-		}
-	}
-	return vars
-}
-
-// numericKey is the scope name of the argument saying which number tv
-// stands for, however the variable is written (rigid in the body, bounded
-// or not).
-func numericKey(tv hm.TypeVariable) string {
-	return fmt.Sprintf("$num:%v", hm.Rigid(tv.Unbounded()))
-}
+// A JS number can't say whether it is an Int or a Float (7 or 7.0), so the
+// body of `halve[a: Numeric](x: a!): a! { x / 2 }` can't tell Int division
+// from Float division by its operands: what its type parameter stands for in
+// the call does (see jsgen_types.go). Where that isn't known, the operations
+// that depend on it stop the program rather than guess.
 
 // numericKind is the JS of which number a value of type t is where sc is:
-// "true" for an Int, "false" for a Float, the argument of the enclosing
-// call for a Numeric type parameter, or "" where it isn't known.
+// "true" for an Int, "false" for a Float, what the runtime makes of the type a
+// Numeric type parameter stands for, or "" where nothing says.
 func (g *jsGen) numericKind(sc *jsScope, t hm.Type) string {
 	switch {
 	case isType(t, IntType):
@@ -1149,85 +1185,11 @@ func (g *jsGen) numericKind(sc *jsScope, t hm.Type) string {
 	if !ok {
 		return ""
 	}
-	key := numericKey(tv)
-	for s := sc; s != nil; s = s.parent {
-		if v, ok := s.vars[key]; ok {
-			return v.js
-		}
+	v, ok := g.typeVar(sc, tv)
+	if !ok {
+		return ""
 	}
-	return ""
-}
-
-// numericArgs are the arguments saying which numbers the Numeric type
-// parameters of fb, the callee, stand for in call c, "void 0" where that
-// isn't known here.
-func (g *jsGen) numericArgs(sc *jsScope, fb *FunctionBase, c *FunCall) []string {
-	vars := numericParams(fb)
-	if len(vars) == 0 || fb.Inferred == nil {
-		return nil
-	}
-	// What the variables stand for, read off the arguments' types and the
-	// call's result type (the callee's own type isn't instantiated).
-	subs := map[string]hm.Type{}
-	if rec, ok := fb.Inferred.Arg().(*RecordType); ok {
-		pos := 0
-		for _, a := range c.Args {
-			key := a.Key
-			if key == "" && a.Positional && pos < len(rec.Fields) {
-				key = rec.Fields[pos].Key
-			}
-			if a.Positional {
-				pos++
-			}
-			if scheme, ok := rec.SchemeOf(key); ok {
-				declared, _ := scheme.Type()
-				bindNumericVars(subs, declared, staticType(a.Value))
-			}
-		}
-	}
-	bindNumericVars(subs, fb.Inferred.Ret(false), c.GetInferredType())
-	args := make([]string, len(vars))
-	for i, tv := range vars {
-		args[i] = "void 0"
-		if t, ok := subs[numericKey(tv)]; ok {
-			if kind := g.numericKind(sc, t); kind != "" {
-				args[i] = kind
-			}
-		}
-	}
-	return args
-}
-
-// bindNumericVars records in subs, by numericKey, what the type variables
-// of declared stand for in actual, the type of a value given for it.
-func bindNumericVars(subs map[string]hm.Type, declared, actual hm.Type) {
-	if declared == nil || actual == nil {
-		return
-	}
-	declared, actual = hm.ResolveWeak(declared), hm.ResolveWeak(actual)
-	if nn, ok := declared.(hm.NonNullType); ok {
-		declared = nn.Type
-	}
-	if nn, ok := actual.(hm.NonNullType); ok {
-		actual = nn.Type
-	}
-	// Only a number binds: a null argument says nothing.
-	_, isVar := numericVar(actual)
-	number := isVar || isType(actual, IntType) || isType(actual, FloatType)
-	switch d := declared.(type) {
-	case hm.TypeVariable:
-		if _, done := subs[numericKey(d)]; !done && number {
-			subs[numericKey(d)] = actual
-		}
-	case hm.NullableTypeVariable:
-		if _, done := subs[numericKey(d.TypeVariable)]; !done && number {
-			subs[numericKey(d.TypeVariable)] = actual
-		}
-	case *Type:
-		if de, ae, ok := collectionElems(d, actual); ok {
-			bindNumericVars(subs, de, ae)
-		}
-	}
+	return "$isInt(" + v.js + ")"
 }
 
 // classBoundary returns the class whose members sc sees, if any.

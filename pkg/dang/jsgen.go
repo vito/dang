@@ -124,7 +124,13 @@ func CompileJS(ctx context.Context, path string, opts JSOptions) (string, error)
 		blocks = []*FileBlock{node}
 	}
 	g := newJSGen(opts)
-	return g.program(blocks, !info.IsDir())
+	out, err := g.program(blocks, !info.IsDir())
+	if g.needsTypes {
+		g = newJSGen(opts)
+		g.recordTypes = true
+		out, err = g.program(blocks, !info.IsDir())
+	}
+	return out, err
 }
 
 // jsModule is one compiled module: the main module, or a native Dang module
@@ -266,10 +272,31 @@ type jsGen struct {
 	ifaceAliases map[jsIfaceMember]string
 	aliasOrder   []jsIfaceMember
 
-	// elemTags are the element types lists and maps record, and elemPats
-	// those list and map patterns name (see elemTag).
-	elemTags []hm.Type
-	elemPats []hm.Type
+	// recordTypes has lists, maps and records record their types, which a
+	// pattern needs (needsTypes): the program is compiled again with it
+	// when one does. See jsgen_types.go for it and what follows.
+	recordTypes bool
+	needsTypes  bool
+	// typeConsts are the types the program holds, typeDefs their JS, and
+	// patternTypes the ones patterns ask for, with typeTests testing values
+	// that recorded none.
+	typeConsts   []hm.Type
+	typeDefs     []string
+	patternTypes map[int]bool
+	typeTests    []string
+	// nodes and classTypes follow what each generic function's and type's
+	// type variables stand for, and anyValue what calls of function values
+	// pass.
+	nodes      map[*FunctionBase][]*typeNode
+	classTypes map[*jsClass]*classNodes
+	anyValue   *typeNode
+	// keep is a reference to a generic function in a place that keeps its
+	// type variables its own (see useAsValue).
+	keep Node
+	// arms are the patterns decided by recorded types, and builders what
+	// builds values whose types depend on type variables.
+	arms     []typeArm
+	builders []typeBuilder
 
 	// emitKeys name the types emits dispatch on, one string per type for
 	// the whole bundle (see emitKey), and emitNames count the types given
@@ -303,6 +330,10 @@ func newJSGen(opts JSOptions) *jsGen {
 		fragScopes:  map[*FragmentDecl]*jsScope{},
 
 		ifaceAliases: map[jsIfaceMember]string{},
+		patternTypes: map[int]bool{},
+		nodes:        map[*FunctionBase][]*typeNode{},
+		classTypes:   map[*jsClass]*classNodes{},
+		anyValue:     &typeNode{},
 
 		emitKeys:  map[*Type]string{},
 		emitNames: map[string]int{},
@@ -555,15 +586,24 @@ func (g *jsGen) program(blocks []*FileBlock, script bool) (string, error) {
 		body.WriteString(g.emitDecl(d))
 	}
 
+	aliases := g.ifaceAliasJS()
+	if g.recordTypes {
+		g.checkArms()
+	}
+	descs := g.descTable()
+	fits := g.typeFitTable()
+
 	var out strings.Builder
 	fmt.Fprintf(&out, "var %s = (() => {\n\"use strict\";\n", g.opts.Global)
 	out.WriteString(jsRuntime)
 	out.WriteString("\n// ---- compiled Dang ----\n")
+	out.WriteString(g.typeTable())
 	out.WriteString(strings.Join(g.bases, ""))
-	out.WriteString(g.descTable())
+	out.WriteString(descs)
 	out.WriteString(body.String())
-	out.WriteString(g.ifaceAliasJS())
-	out.WriteString(g.elemTable())
+	out.WriteString(aliases)
+	out.WriteString(fits)
+	out.WriteString(strings.Join(g.typeTests, ""))
 	out.WriteString(strings.Join(g.frags, ""))
 	out.WriteString(stmts)
 	// Exports: the main module's public declarations.
@@ -656,6 +696,7 @@ func (g *jsGen) emitDecl(d *jsDecl) string {
 		if f.Value == nil {
 			init = "null"
 		} else {
+			g.keepRef(f.Value)
 			init = g.expr(fn, newJSScope(nil), f.Value)
 		}
 		fn.emit("return " + init + ";")
