@@ -1,5 +1,7 @@
 # A function shows what it is and its parameters' names: as it was declared,
 # wherever it has been since, whatever name it was saved under.
+import Test
+
 need(x: Int!, y: Int = 3): Int! { x }
 
 withBlock(x: Int!, &f(y: Int!): Int!): Int! { f(x) }
@@ -76,4 +78,20 @@ assert { toString(Box(&need)) == "Box()" }
 assert { toString({{f: &need, n: 1}}) == "{{n: 1}}" }
 assert { local == "function([j])" }
 
+# The constructor of a GraphQL input object, in a program that shows functions
+let update = &Test.UpdateUserInput
+let create = &CreateUserInput
+let held = {{f: &Test.CreateUserInput}}
+
+assert { toString(update(name: "q")) == "UpdateUserInput(name: \"q\")" }
+assert { quoted(update(name: "q")) == "UpdateUserInput(name: \"q\")" }
+assert {
+  quoted(create(name: "q", email: "r")) == "CreateUserInput(name: \"q\", email: \"r\")"
+}
+assert { quoted(&update) == "input:UpdateUserInput" }
+assert { quoted(&create) == "input:CreateUserInput" }
+assert { quoted(&held.f) == "input:CreateUserInput" }
+assert { toString([&Test.UpdateUserInput]) == "[input:UpdateUserInput]" }
+
+print(update(name: "q"))
 print("Function display tests passed!")

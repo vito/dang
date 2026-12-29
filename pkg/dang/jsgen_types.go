@@ -1084,9 +1084,18 @@ func (g *jsGen) named(fn *jsFn, sc *jsScope, n Node, v string, fb *FunctionBase,
 			if ref.decl.kind == jsDeclScalar {
 				label = "scalar:" + s.Name
 			}
+		case refNone:
+			if in := gqlInputType(n.GetInferredType(), s.Name); in != nil {
+				label = "input:" + in.Named
+			}
 		}
 	case *Select:
 		if ns, _ := g.namespaceOf(fn, sc, s.Receiver); ns != nil {
+			break
+		}
+		if g.gqlInputNamespace(fn, sc, s.Receiver) {
+			// The only functions of a schema's that are values here.
+			label = "input:" + s.Field.Name
 			break
 		}
 		recvType := s.Receiver.GetInferredType()
