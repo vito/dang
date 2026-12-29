@@ -1225,6 +1225,15 @@
           },
         },
       };
+      // An app may focus its elements while the reader is in it. One that does
+      // so as it starts, as it does again at each edit, or whenever else the
+      // reader is elsewhere, would take the keyboard from the code they write.
+      [HTMLElement, SVGElement].forEach(function (type) {
+        var focus = type.prototype.focus;
+        type.prototype.focus = function () {
+          if (document.hasFocus()) focus.apply(this, arguments);
+        };
+      });
       // The page sizes the frame to the app.
       var size = function () {
         send({ type: "height", height: Math.ceil(document.body.getBoundingClientRect().height) });
@@ -1458,7 +1467,10 @@
         lines = [];
         log.textContent = "";
         log.classList.add("is-empty");
-        note(res.log);
+      }
+      // What it printed, before it failed if it did.
+      note(res.log);
+      if (res.ok) {
         mount(res);
       } else {
         if (running) {

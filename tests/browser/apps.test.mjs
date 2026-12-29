@@ -360,6 +360,55 @@ test("a step that fails says so until one goes well", async () => {
   assert.equal((await a.loads()).length, 1);
 });
 
+test("what an app prints before it fails to start is shown", async () => {
+  const page = await open("web-apps.html");
+  const a = app(page);
+  await a.editor.fill(counter("prints").replace("    div {[",
+    '    print("reached here")\n    if (true) { raise "no view" }\n    div {['));
+  await a.error.waitFor();
+  assert.match(await a.error.textContent(), /^Runtime error: .*no view/s);
+  assert.match(await a.log.textContent(), /reached here/);
+  await a.editor.fill(counter("goes well"));
+  await a.says("goes well");
+  assert.equal(await a.log.textContent(), "");
+});
+
+test("an app takes the focus only while the reader is in it", async () => {
+  const page = await open("write-a-web-app.html");
+  const a = app(page, COMPONENT);
+  // It focuses its input as it starts, and again a while later.
+  const source = (await a.editor.inputValue())
+    .replace("type Add {}", "type Add {}\ntype Later {}")
+    .replace("Msg = Draft | Add", "Msg = Draft | Add | Later")
+    .replace('emit focus("input")\n', 'emit focus("input")\n        emit after(400, Later)\n')
+    .replace("a: Add! =>", 'l: Later! => { emit focus("input") }\n      a: Add! =>')
+    .replace("start(People)", "start(People, init: Add)")
+    .replace('placeholder: "Name"', 'placeholder: "Name", autofocus: true');
+  const answers = async () => (await a.posts()).filter((p) => p.url.startsWith("/answer")).length;
+  const writing = () => page.evaluate(() => document.activeElement.localName);
+  await a.editor.fill(source);
+  await a.frame.locator("input").waitFor();
+  await a.editor.press("Control+End");
+  await page.keyboard.type("# one");
+  const before = await answers();
+  await a.loaded(2);
+  await a.frame.locator("input").waitFor();
+  while (await answers() < before + 1) await page.waitForTimeout(50);
+  await page.waitForTimeout(700);
+  assert.equal(await writing(), "textarea");
+  await page.keyboard.type(" two");
+  assert.ok((await a.editor.inputValue()).endsWith("# one two"), "what was typed went elsewhere");
+  await a.loaded(3);
+  await page.waitForTimeout(700);
+
+  // In the app, it goes where the app puts it.
+  await a.add("Ada");
+  await a.frame.locator("input:focus").waitFor();
+  await page.keyboard.type("Grace");
+  assert.equal(await a.frame.locator("input").inputValue(), "Grace");
+  assert.equal(await writing(), "iframe");
+});
+
 // ── starting ────────────────────────────────────────────────────────────
 
 test("edits made while Dang loads run once, as they are when it has", async () => {
