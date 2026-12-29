@@ -1,0 +1,12 @@
+dang = "2.5"
+
+# A web app: its GraphQL describes queries, which its host sends.
+target = "web"
+
+# From the repository root: GITHUB_TOKEN="$(gh auth token)" dang serve demos/ghdash
+# Checking and loading read the schema from the endpoint by introspection.
+# The token stays on the host. Only override GITHUB_GRAPHQL_URL with a
+# trusted endpoint, e.g. https://ghe.example/api/graphql.
+[imports.GitHub]
+endpoint = "${GITHUB_GRAPHQL_URL:-https://api.github.com/graphql}"
+authorization = "Bearer ${GITHUB_TOKEN}"
