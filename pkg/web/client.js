@@ -5,6 +5,12 @@
 // The runtime is on the server unless the page carries the app compiled to
 // JS (app.js, which defines window.Dang): then it runs here, and an event
 // never leaves the page.
+//
+// Either way the runtime takes its inputs, events and the answers to its
+// commands, from one queue, in order. The commands an input sends are all
+// performed, in order, before the next input: an answer that comes at once
+// (storage's, the clock's) waits its turn behind them. A query or a timer
+// answers when it does, and holds nothing up meanwhile.
 (() => {
   const app = document.getElementById("app");
   const visitor = app.dataset.visitor;
@@ -62,54 +68,102 @@
   // over none), perform is called once with them, and nothing here sends a
   // request again, whatever becomes of it: a mutation is not to be
   // repeated, and whether one whose response was lost ran is not known.
+  //
+  // answer only queues the answer: every command of cmds is performed, in
+  // order, before any is dispatched. One that fails (storage is full, say)
+  // is reported, and the rest are performed.
   const perform = (cmds, answer, query) => {
     for (const cmd of cmds) {
-      const args = JSON.parse(cmd.args);
-      switch (cmd.module + "." + cmd.name) {
-        case "graphql.query":
-        case "graphql.mutation":
-          query(cmd);
-          break;
-        case "storage.load":
-          answer(cmd.id, JSON.stringify(localStorage.getItem(args.key)));
-          break;
-        case "storage.save":
-          localStorage.setItem(args.key, args.value);
-          break;
-        case "dom.focus":
-          document.querySelector(args.selector)?.focus();
-          break;
-        // Web's now: the time, and the offset of the visitor's clock in
-        // minutes ahead of UTC (getTimezoneOffset counts the other way).
-        case "time.now": {
-          const date = new Date();
-          answer(cmd.id, JSON.stringify({ time: date.toISOString(), offsetMinutes: -date.getTimezoneOffset() || 0 }));
-          break;
-        }
-        // Web's after: a one-shot timer. It dies with the page; a newer
-        // view doesn't stop it, the app ignores what it no longer wants.
-        case "time.after":
-          setTimeout(() => answer(cmd.id, "null"), Math.max(0, args.ms));
-          break;
-        default:
-          console.error("unknown command", cmd);
+      try {
+        performOne(cmd, answer, query);
+      } catch (err) {
+        console.error(err);
       }
+    }
+  };
+
+  const performOne = (cmd, answer, query) => {
+    const args = JSON.parse(cmd.args);
+    switch (cmd.module + "." + cmd.name) {
+      case "graphql.query":
+      case "graphql.mutation":
+        query(cmd);
+        break;
+      case "storage.load":
+        answer(cmd.id, JSON.stringify(localStorage.getItem(args.key)));
+        break;
+      case "storage.save":
+        localStorage.setItem(args.key, args.value);
+        break;
+      case "dom.focus":
+        document.querySelector(args.selector)?.focus();
+        break;
+      // Web's now: the time, and the offset of the visitor's clock in
+      // minutes ahead of UTC (getTimezoneOffset counts the other way).
+      case "time.now": {
+        const date = new Date();
+        answer(cmd.id, JSON.stringify({ time: date.toISOString(), offsetMinutes: -date.getTimezoneOffset() || 0 }));
+        break;
+      }
+      // Web's after: a one-shot timer. It dies with the page; a newer
+      // view doesn't stop it, the app ignores what it no longer wants.
+      case "time.after":
+        setTimeout(() => answer(cmd.id, "null"), Math.max(0, args.ms));
+        break;
+      default:
+        console.error("unknown command", cmd);
     }
   };
 
   let send;
   if (window.Dang) {
-    // In the page: fire the event on the compiled runtime and render its
-    // view, synchronously. Timings go to window.dangStats, the last
-    // thousand updates'.
+    // In the page: take each input on the compiled runtime and render its
+    // view. An event when nothing else is being taken is handled before
+    // send returns. Timings go to window.dangStats, the last thousand
+    // events'.
     const stats = (window.dangStats = { start: 0, ready: 0, updates: [] });
-    let t0 = performance.now();
+    const t0 = performance.now();
     let runtime = window.Dang.app;
-    const answer = (id, result) => {
-      runtime = runtime.answer(id, result);
-      render(runtime.html);
-      perform(JSON.parse(runtime.commands), answer, query);
+    // The inputs waiting for the runtime, functions of it to the next one,
+    // and whether it is taking one: what an input's own rendering and
+    // commands bring (an answer, an event a change to the page fires) waits
+    // here too.
+    const queue = [];
+    let busy = true;
+    const take = (input, timed) => {
+      queue.push([input, timed]);
+      if (!busy) drain();
     };
+    const drain = () => {
+      busy = true;
+      while (queue.length) {
+        const [input, timed] = queue.shift();
+        try {
+          step(input, timed);
+        } catch (err) {
+          // The runtime is as it was, and takes the next, as on the server.
+          reportError(err);
+        }
+      }
+      busy = false;
+    };
+    const step = (input, timed) => {
+      const t0 = performance.now();
+      const next = input(runtime);
+      const t1 = performance.now();
+      const html = next.html;
+      const commands = JSON.parse(next.commands);
+      runtime = next;
+      const t2 = performance.now();
+      render(html);
+      const t3 = performance.now();
+      if (timed) {
+        stats.updates.push({ fire: t1 - t0, html: t2 - t1, morph: t3 - t2 });
+        if (stats.updates.length > 1000) stats.updates.shift();
+      }
+      perform(commands, answer, query);
+    };
+    const answer = (id, result) => take((r) => r.answer(id, result));
     // A query's request (Web's Query.request) posts to the host, which
     // sends it on with the import's credentials; the response answers it,
     // or, failing that, a GraphQL error saying why. A mutation's request
@@ -127,75 +181,97 @@
         .catch((err) => failed(err && err.message !== undefined ? err.message : String(err)))
         .then((result) => answer(cmd.id, result));
     };
+    send = (ev) => take((r) => r.fire(ev.version, ev.path, ev.type, ev.value, ev.checked, ev.key), true);
     render(runtime.html);
     stats.ready = performance.now();
     stats.start = stats.ready - t0;
     perform(JSON.parse(runtime.commands), answer, query);
-    send = (ev) => {
-      const t0 = performance.now();
-      runtime = runtime.fire(ev.version, ev.path, ev.type, ev.value, ev.checked, ev.key);
-      const t1 = performance.now();
-      const html = runtime.html;
-      const t2 = performance.now();
-      render(html);
-      const t3 = performance.now();
-      stats.updates.push({ fire: t1 - t0, html: t2 - t1, morph: t3 - t2 });
-      if (stats.updates.length > 1000) stats.updates.shift();
-      perform(JSON.parse(runtime.commands), answer, query);
-    };
+    drain();
   } else {
-    // On the server: events go one at a time, in order. A view is applied
+    // On the server: inputs go one at a time, in order. A view is applied
     // only when no newer event is waiting: the server has seen everything
-    // typed so far, so the last answer is the page as it should be, and an
+    // typed so far, so the last view is the page as it should be, and an
     // older one would undo keystrokes it hasn't seen.
     // Commands come with the page and with each view, in the JSON body
     // beside it; their answers queue up like events.
     const queue = [];
     let busy = false;
-    send = (ev) => {
-      queue.push(["/event", ev]);
+    let gone = false;
+    const push = (route, body) => {
+      queue.push([route, body]);
       if (!busy) pump();
     };
-    const answer = (id, result) => {
-      queue.push(["/answer", { id, result }]);
-      if (!busy) pump();
-    };
-    // A query is sent from the server too, where the runtime is, and a
-    // mutation: its id is posted once, and the server sends a command's
-    // request once however often it is asked (see server.go's perform).
-    const query = (cmd) => {
-      queue.push(["/perform", { id: cmd.id }]);
-      if (!busy) pump();
+    send = (ev) => push("/event", ev);
+    const answer = (id, result) => push("/answer", { id, result });
+    // post sends the server body, once: its response, or null if it failed.
+    const post = async (route, body) => {
+      try {
+        const res = await fetch(route + "?visitor=" + visitor, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(body),
+        });
+        if (res.ok) return res.status === 204 ? {} : await res.json();
+        console.error(await res.text());
+        // The server forgot this page's runtime (it was idle too long, or
+        // the server restarted): nothing more will reach it.
+        if (res.status === 410) {
+          gone = true;
+          queue.length = queries.length = 0;
+          expired();
+        }
+      } catch (err) {
+        console.error(err);
+      }
+      return null;
     };
     const pump = async () => {
       busy = true;
+      // The last view, until it is rendered: also where the event it waited
+      // for fails, and brings none.
+      let html = null;
       while (queue.length) {
         const [route, body] = queue.shift();
+        const res = await post(route, body);
+        if (res) html = res.html;
         try {
-          const res = await fetch(route + "?visitor=" + visitor, {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify(body),
-          });
-          if (!res.ok) {
-            console.error(await res.text());
-            // The server forgot this page's runtime (it was idle too long,
-            // or the server restarted): nothing more will reach it.
-            if (res.status === 410) {
-              expired();
-              queue.length = 0;
-              break;
-            }
-            continue;
+          if (html !== null && !queue.some(([route]) => route === "/event")) {
+            render(html);
+            html = null;
           }
-          const { html, commands } = await res.json();
-          if (!queue.length) render(html);
-          perform(commands, answer, query);
+          if (res) perform(res.commands, answer, query);
         } catch (err) {
           console.error(err);
         }
       }
       busy = false;
+    };
+    // A query is sent from the server too, where the runtime is, and a
+    // mutation: its id is posted beside the queue, which goes on meanwhile,
+    // so the server handles later events while it waits. The reply says only
+    // that the server is done with it. What its answer made, a view and
+    // commands, comes with the queue's next response, so everything reaches
+    // the page in the order the runtime made it: a sync asks for it, when
+    // the reply comes, and when it is lost (the id isn't posted again).
+    //
+    // A browser opens a few connections to one server (six, over HTTP/1.1):
+    // some are left for the queue.
+    const queries = [];
+    let sending = 0;
+    const query = (cmd) => {
+      queries.push(cmd.id);
+      sendQueries();
+    };
+    const sendQueries = () => {
+      while (sending < 4 && queries.length) {
+        sending++;
+        post("/perform", { id: queries.shift() }).then(() => {
+          sending--;
+          // One sync waiting takes the answers of every query before it.
+          if (!gone && queue.at(-1)?.[0] !== "/sync") push("/sync", {});
+          sendQueries();
+        });
+      }
     };
     // expired says so atop the page, once, with a link starting over.
     const expired = () => {

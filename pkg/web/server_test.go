@@ -58,6 +58,16 @@ func decodeResponse(t *testing.T, rec *httptest.ResponseRecorder) response {
 	return res
 }
 
+// commandsJSON is res's commands as they came, a JSON array.
+func commandsJSON(t *testing.T, res response) string {
+	t.Helper()
+	cmds := make([]string, len(res.Commands))
+	for i, c := range res.Commands {
+		cmds[i] = string(c)
+	}
+	return "[" + strings.Join(cmds, ",") + "]"
+}
+
 // appDir is the directory of a demo app, by its path in demos/web: "todo".
 func appDir(app string) string {
 	return filepath.Join("..", "..", "demos", "web", app)
@@ -170,7 +180,7 @@ func TestCommands(t *testing.T) {
 			t.Fatalf("%s %s: %d %s", route, b, rec.Code, rec.Body)
 		}
 		res := decodeResponse(t, rec)
-		return res.HTML, string(res.Commands)
+		return res.HTML, commandsJSON(t, res)
 	}
 
 	// The todos stored by an earlier visit come back as the answer to the
@@ -244,7 +254,7 @@ func TestCommandsKeepUnicode(t *testing.T) {
 	var cmds []struct {
 		Module, Name, Args string
 	}
-	if err := json.Unmarshal(res.Commands, &cmds); err != nil {
+	if err := json.Unmarshal([]byte(commandsJSON(t, res)), &cmds); err != nil {
 		t.Fatal(err)
 	}
 	var saved []struct{ Title string }
@@ -261,7 +271,7 @@ func TestCommandsKeepUnicode(t *testing.T) {
 		}
 	}
 	if len(saved) != 1 || saved[0].Title != title {
-		t.Errorf("saved %+v, want one todo titled %q, from %s", saved, title, res.Commands)
+		t.Errorf("saved %+v, want one todo titled %q, from %s", saved, title, commandsJSON(t, res))
 	}
 }
 
@@ -290,7 +300,7 @@ func TestClock(t *testing.T) {
 			t.Fatalf("%s %s: %d %s", route, b, rec.Code, rec.Body)
 		}
 		res := decodeResponse(t, rec)
-		return res.HTML, string(res.Commands)
+		return res.HTML, commandsJSON(t, res)
 	}
 	now := func(id int, time string, offset int) (string, string) {
 		t.Helper()
@@ -415,22 +425,13 @@ func TestQueryAnswersRefused(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(mod.Close)
-	session, err := mod.NewSession(ctx)
+	v, err := newVisitor(ctx, mod)
 	if err != nil {
 		t.Fatal(err)
 	}
-	runtime, err := eval(ctx, session, "app")
-	if err != nil {
-		t.Fatal(err)
-	}
-	cmds, err := evalString(ctx, session, "app.commands")
-	if err != nil {
-		t.Fatal(err)
-	}
-	contains(t, cmds, `{"id":1,"module":"graphql","name":"query"`)
-	v := &visitor{runtime: runtime}
+	contains(t, commandsJSON(t, v.take()), `{"id":1,"module":"graphql","name":"query"`)
 	forged := `{"data": {"f0": {"name": "x"}, "f1": {"version": "x", "users": 1}, "f2": {"id": "User:forged"}}}`
-	if _, _, err := v.answer(ctx, mod, wireAnswer{ID: 1, Result: forged}); err == nil || !strings.Contains(err.Error(), "which the server answers") {
+	if _, err := v.answer(ctx, mod, wireAnswer{ID: 1, Result: forged}); err == nil || !strings.Contains(err.Error(), "which the server answers") {
 		t.Errorf("answering a query: got %v, want it refused", err)
 	}
 }

@@ -1,0 +1,492 @@
+package web
+
+import (
+	"bufio"
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"os/exec"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+)
+
+// These tests drive the client as it is shipped: a page a host serves, its
+// scripts run under node in the DOM of testdata/page.js, on both hosts.
+
+// hosts are the two hosts, by name: every behavior here is both's.
+var hosts = map[string]Options{"js": {}, "server": {Server: true}}
+
+// onHosts runs test against the app in dir on each host.
+func onHosts(t *testing.T, dir string, test func(t *testing.T, name string, host http.Handler)) {
+	t.Helper()
+	if _, err := exec.LookPath("node"); err != nil {
+		t.Skip("node is not installed")
+	}
+	for name, opts := range hosts {
+		t.Run(name, func(t *testing.T) {
+			opts.Logf = t.Logf
+			host, err := NewHost(context.Background(), dir, opts)
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(host.Close)
+			test(t, name, host)
+		})
+	}
+}
+
+// clientPage is an open page.
+type clientPage struct {
+	t   *testing.T
+	in  io.Writer
+	out *bufio.Scanner
+}
+
+// open opens a page of the host h.
+func open(t *testing.T, h http.Handler) *clientPage {
+	t.Helper()
+	srv := httptest.NewServer(h)
+	t.Cleanup(func() {
+		srv.CloseClientConnections()
+		srv.Close()
+	})
+	cmd := exec.Command("node", "testdata/page.js", srv.URL+"/")
+	cmd.Stderr = os.Stderr
+	in, err := cmd.StdinPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, err := cmd.StdoutPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		_ = in.Close()
+		_ = cmd.Process.Kill()
+		_ = cmd.Wait()
+	})
+	lines := bufio.NewScanner(out)
+	lines.Buffer(nil, 1<<20)
+	return &clientPage{t: t, in: in, out: lines}
+}
+
+// run runs js, the body of an async function, in the page, returning what it
+// returns (see testdata/page.js).
+func (p *clientPage) run(js string) any {
+	p.t.Helper()
+	line, err := json.Marshal(js)
+	if err != nil {
+		p.t.Fatal(err)
+	}
+	if _, err := fmt.Fprintf(p.in, "%s\n", line); err != nil {
+		p.t.Fatal(err)
+	}
+	if !p.out.Scan() {
+		p.t.Fatalf("the page is gone running %s: %v", js, p.out.Err())
+	}
+	var res struct {
+		Value any
+		Error string
+	}
+	if err := json.Unmarshal(p.out.Bytes(), &res); err != nil {
+		p.t.Fatal(err)
+	}
+	if res.Error != "" {
+		p.t.Fatalf("%s: %s", js, res.Error)
+	}
+	return res.Value
+}
+
+// until waits for the view to have each of texts.
+func (p *clientPage) until(texts ...string) {
+	p.t.Helper()
+	for _, text := range texts {
+		b, _ := json.Marshal(text)
+		p.run("await until(" + string(b) + ")")
+	}
+}
+
+// strings is a list of strings js returns.
+func (p *clientPage) strings(js string) []string {
+	p.t.Helper()
+	list, _ := p.run(js).([]any)
+	out := make([]string, len(list))
+	for i, v := range list {
+		out[i] = fmt.Sprint(v)
+	}
+	return out
+}
+
+// noErrors checks that the page reported no error.
+func (p *clientPage) noErrors() {
+	p.t.Helper()
+	if errs := p.strings("return errors"); len(errs) > 0 {
+		p.t.Errorf("the page reported %s", strings.Join(errs, "\n"))
+	}
+}
+
+// orderFiles are an app whose Go sends a batch of commands that includes two
+// loads, the first of whose answers sends a batch too. It shows what each
+// load saw, in the order the answers came.
+var orderFiles = map[string]string{"app/main.dang": `import HTML
+import Web
+
+type Go {}
+type Got { load: String!; value: String }
+union Msg = Go | Got
+
+type App implements Component[Msg!] {
+  seen: [String!]! = []
+
+  update(msg: Msg!): App! {
+    case (msg) {
+      g: Go! => {
+        emit loadItem("K") { v => Got("first", v) }
+        emit saveItem("K", "sibling")
+        emit loadItem("K") { v => Got("second", v) }
+        emit focus(".go")
+        emit saveItem("after", "all")
+      }
+      g: Got! => {
+        seen += ["${g.load}=${g.value}"]
+        if (g.load == "first") {
+          emit saveItem("K", "nested")
+          emit loadItem("K") { v => Got("third", v) }
+        }
+      }
+    }
+    self
+  }
+
+  view: View[Msg!]! {
+    section {[
+      button("go", class: "go", onClick: Go),
+      p(seen.join(" ")),
+    ]}
+  }
+}
+
+let app = start(App)
+`}
+
+// The commands of one update are all performed, in order, before any of
+// their answers is dispatched; the answers then go in order, each sending a
+// batch of its own.
+func TestClientCommandOrder(t *testing.T) {
+	want := []string{
+		"load K", "save K=sibling", "load K", "save after=all",
+		// The first answer's.
+		"save K=nested", "load K",
+	}
+	onHosts(t, writeApp(t, orderFiles), func(t *testing.T, _ string, host http.Handler) {
+		page := open(t, host)
+		page.run(`fire("0", "click")`)
+		page.until("first=null second=sibling third=nested")
+		if got := page.strings("return effects"); !slices.Equal(got, want) {
+			t.Errorf("performed %q, want %q", got, want)
+		}
+		if got := page.run("return storage.K"); got != "nested" {
+			t.Errorf("K ends as %v, want nested", got)
+		}
+		if got := page.run(`return document.activeElement?.tagName`); got != "BUTTON" {
+			t.Errorf("focused %v, want the button", got)
+		}
+		page.noErrors()
+	})
+}
+
+// One command failing in the browser (its storage is full, say) is reported,
+// and holds up neither the rest of its batch nor what comes after.
+func TestClientCommandFails(t *testing.T) {
+	onHosts(t, writeApp(t, orderFiles), func(t *testing.T, _ string, host http.Handler) {
+		page := open(t, host)
+		page.run(`const set = localStorage.setItem;
+			localStorage.setItem = (k, v) => { if (v === "sibling") throw new Error("full"); set(k, v); };
+			fire("0", "click")`)
+		page.until("first=null second=null third=nested")
+		if got := page.strings("return errors"); len(got) != 1 || !strings.Contains(got[0], "full") {
+			t.Errorf("reported %q, want the failure", got)
+		}
+	})
+}
+
+// upstream is a GraphQL server whose test says when it answers: greet(name)
+// waits until the test releases that name.
+type upstream struct {
+	*httptest.Server
+	mu   sync.Mutex
+	held map[string]chan struct{}
+	// got are the names asked for, in the order they came.
+	got []string
+}
+
+func newUpstream(t *testing.T) *upstream {
+	u := &upstream{held: map[string]chan struct{}{}}
+	u.Server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var req struct{ Variables map[string]string }
+		_ = json.NewDecoder(r.Body).Decode(&req)
+		name := req.Variables["v0"]
+		u.mu.Lock()
+		u.got = append(u.got, name)
+		u.mu.Unlock()
+		select {
+		case <-u.gate(name):
+		case <-r.Context().Done():
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		answer := `"hello ` + name + `"`
+		if name == "broken" {
+			answer = "17"
+		}
+		_, _ = io.WriteString(w, `{"data": {"f0": `+answer+`}}`)
+	}))
+	t.Cleanup(func() {
+		u.CloseClientConnections()
+		u.Close()
+	})
+	return u
+}
+
+func (u *upstream) gate(name string) chan struct{} {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	if u.held[name] == nil {
+		u.held[name] = make(chan struct{})
+	}
+	return u.held[name]
+}
+
+// release answers every request for name, those to come too.
+func (u *upstream) release(name string) { close(u.gate(name)) }
+
+func (u *upstream) requests() []string {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	return slices.Clone(u.got)
+}
+
+// await waits for n requests to have come.
+func (u *upstream) await(t *testing.T, n int) {
+	t.Helper()
+	eventually(t, func() bool { return len(u.requests()) >= n }, func() string {
+		return fmt.Sprintf("the upstream got %q, want %d requests", u.requests(), n)
+	})
+}
+
+func eventually(t *testing.T, ok func() bool, why func() string) {
+	t.Helper()
+	for end := time.Now().Add(10 * time.Second); !ok(); time.Sleep(5 * time.Millisecond) {
+		if time.Now().After(end) {
+			t.Fatal(why())
+		}
+	}
+}
+
+// flightApp is an app asking the upstream u for greetings: its draft names who
+// to greet, and a greeting goes on top of its rows, each removed by a click.
+// Its paths: the draft 0, ask 1, count 2, and a row's button 4.N.0.
+func flightApp(t *testing.T, u *upstream) string {
+	return writeApp(t, map[string]string{
+		"schema.graphqls": "type Query { greet(name: String!): String! }\n",
+		"app/dang.toml":   "[imports.Test]\nschema = \"../schema.graphqls\"\nendpoint = \"" + u.URL + "\"\n",
+		"app/main.dang": `import HTML
+import Test
+import Web
+
+type Draft { text: String! }
+type Ask {}
+type AskTwice {}
+type Count {}
+type Remove { row: String! }
+type Greeted { text: String! }
+type Failed { message: String! }
+union Msg = Draft | Ask | AskTwice | Count | Remove | Greeted | Failed
+
+type App implements Component[Msg!] {
+  draft: String! = "ann"
+  count: Int! = 0
+  rows: [String!]! = ["a", "b", "c"]
+
+  update(msg: Msg!): App! {
+    case (msg) {
+      d: Draft! => { draft = d.text }
+      a: Ask! => { emit ask }
+      a: AskTwice! => {
+        emit ask.andThen { g => saveItem("chained", "yes") }
+      }
+      c: Count! => { count += 1 }
+      r: Remove! => { rows = rows.reject { x => x == r.row } }
+      g: Greeted! => {
+        rows = [g.text] + rows
+        emit saveItem("greeted", "${g.text} at ${count}")
+      }
+      f: Failed! => { rows = ["failed: ${f.message}"] + rows }
+    }
+    self
+  }
+
+  # A greeting that doesn't decode is rescued, one that is "boom" raises as its
+  # message is made, which nothing rescues.
+  let ask: Cmd[Msg!]! {
+    let name = draft
+    if (name == "broken" or name == "slow") {
+      query { greet(name: name) }.map { g => Greeted(g) }.rescuing { e => Failed(e.message) }
+    } else {
+      query { greet(name: name) }.map { g =>
+        if (g == "hello boom") { raise "no greeting for boom" }
+        Greeted(g)
+      }
+    }
+  }
+
+  view: View[Msg!]! {
+    section {[
+      input(value: draft, onInput: { v => Draft(v) }),
+      button("ask", onClick: Ask),
+      button("count", onClick: Count),
+      p("count ${count}, draft ${draft}"),
+      ul { rows.map { r => li {[button("remove ${r}", onClick: Remove(r))]} } },
+      button("ask twice", onClick: AskTwice),
+    ]}
+  }
+}
+
+let app = start(App)
+`})
+}
+
+// While a request is on its way, the visitor's events are handled and shown,
+// each input kept, one from an older view going to that view's handler; the
+// answer, when it comes, is handled by the runtime as it is then.
+func TestClientInFlight(t *testing.T) {
+	up := newUpstream(t)
+	onHosts(t, flightApp(t, up), func(t *testing.T, name string, host http.Handler) {
+		who := "ann" + name
+		page := open(t, host)
+		other := open(t, host)
+		before := len(up.requests())
+		page.run(`fire("0", "input", {value: "` + who + `"}); fire("1", "click")`)
+		up.await(t, before+1)
+
+		// Shown before the answer comes: nothing waits for it.
+		page.run(`fire("2", "click"); fire("2", "click")`)
+		page.until("count 2, draft "+who, "remove a")
+		// Typed in one go, faster than a round trip.
+		page.run(`for (const v of ["x", "xy", "xyz"]) fire("0", "input", {value: v})`)
+		page.until("count 2, draft xyz")
+		// The first row's button, twice from the view that showed a there: the
+		// second isn't a click on b.
+		page.run(`const seen = Number(document.getElementById("app").firstElementChild.dataset.version);
+			fire("4.0.0", "click", {version: seen}); await until("remove b"); fire("4.0.0", "click", {version: seen}); fire("2", "click")`)
+		page.until("count 3", "remove b", "remove c")
+		if html := page.run("return html()").(string); strings.Contains(html, "remove a") || strings.Contains(html, "hello") {
+			t.Errorf("before the answer:\n%s", html)
+		}
+		// Another visitor's runtime is another.
+		other.run(`fire("2", "click")`)
+		other.until("count 1, draft ann", "remove a")
+
+		// The answer: on top of what the events made, its command performed.
+		old := page.run(`return document.getElementById("app").firstElementChild.dataset.version`)
+		up.release(who)
+		page.until("hello "+who, "count 3, draft xyz", "remove b", "remove c")
+		page.run(`for (const end = Date.now() + 10000; !storage.greeted && Date.now() < end; ) await new Promise((r) => setTimeout(r, 5))`)
+		if got, want := page.run("return storage.greeted"), "hello "+who+" at 3"; got != want {
+			t.Errorf("the answer saved %v, want %s", got, want)
+		}
+		// A click on b as it was before the answer pushed it down.
+		page.run(fmt.Sprintf(`fire("4.0.0", "click", {version: %v}); fire("2", "click")`, old))
+		page.until("count 4")
+		if html := page.run("return html()").(string); strings.Contains(html, "remove b") || !strings.Contains(html, "remove hello") {
+			t.Errorf("after a click from the view before the answer:\n%s", html)
+		}
+		if html := other.run("return html()").(string); strings.Contains(html, "hello") {
+			t.Errorf("the other visitor got the answer:\n%s", html)
+		}
+		if got := up.requests()[before:]; !slices.Equal(got, []string{who}) {
+			t.Errorf("the upstream got %q, want one request", got)
+		}
+		page.noErrors()
+		other.noErrors()
+	})
+}
+
+// Answers are handled as they come, not as they were asked for; and queries
+// that never answer, more than a browser opens connections for, hold up no
+// event.
+func TestClientManyInFlight(t *testing.T) {
+	up := newUpstream(t)
+	onHosts(t, flightApp(t, up), func(t *testing.T, name string, host http.Handler) {
+		before := len(up.requests())
+		page := open(t, host)
+		names := make([]string, 7)
+		for i := range names {
+			names[i] = fmt.Sprintf("%s%d", name, i)
+			page.run(`fire("0", "input", {value: "` + names[i] + `"}); fire("1", "click")`)
+		}
+		page.until("draft " + names[6])
+		up.await(t, before+4)
+		page.run(`fire("2", "click")`)
+		page.until("count 1")
+		up.release(names[1])
+		page.until("remove hello " + names[1])
+		if html := page.run("return html()").(string); strings.Contains(html, names[0]) {
+			t.Errorf("a query was answered before its response:\n%s", html)
+		}
+		for _, who := range names {
+			if who != names[1] {
+				up.release(who)
+			}
+		}
+		for _, who := range names {
+			page.until("remove hello " + who)
+		}
+		if got := up.requests()[before:]; len(got) != len(names) {
+			t.Errorf("the upstream got %q, want each once", got)
+		}
+		page.noErrors()
+	})
+}
+
+// A command chained on a query is performed once the query answers, and an
+// answer that is refused or whose handling raises leaves the runtime as it
+// was, taking the next event.
+func TestClientAnswersFail(t *testing.T) {
+	up := newUpstream(t)
+	up.release("ann")
+	up.release("broken")
+	up.release("boom")
+	onHosts(t, flightApp(t, up), func(t *testing.T, _ string, host http.Handler) {
+		page := open(t, host)
+		page.run(`fire("5", "click")
+			for (const end = Date.now() + 10000; !storage.chained && Date.now() < end; ) await new Promise((r) => setTimeout(r, 5))`)
+		if got := page.run("return storage.chained"); got != "yes" {
+			t.Errorf("the chained command saved %v, want yes", got)
+		}
+		page.run(`fire("0", "input", {value: "broken"}); fire("1", "click")`)
+		page.until("failed: ", "remove a")
+		page.noErrors()
+
+		page.run(`fire("0", "input", {value: "boom"}); fire("1", "click")
+			for (const end = Date.now() + 10000; !errors.length && Date.now() < end; ) await new Promise((r) => setTimeout(r, 5))
+			fire("2", "click")`)
+		page.until("count 1, draft boom")
+		if errs := page.strings("return errors"); len(errs) != 1 || !strings.Contains(errs[0], "no greeting for boom") {
+			t.Errorf("reported %q, want the answer's error", errs)
+		}
+		if html := page.run("return html()").(string); strings.Contains(html, "hello") {
+			t.Errorf("the failed answer changed the view:\n%s", html)
+		}
+	})
+}

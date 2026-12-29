@@ -23,46 +23,57 @@ const timers = [];
 
 let runtime = app.app;
 const log = [];
-// A query's message is delivered once it answers, before anything else
-// happens, as the server performs one before the next event.
-const render = async () => {
+// The answers to the commands performed, waiting for the runtime to take
+// them, as client.js queues them: each a function to the next runtime. A query
+// answers in its turn, before anything after it.
+const queue = [];
+const step = () => {
   log.push("view " + runtime.html);
   for (const cmd of JSON.parse(runtime.commands)) {
     log.push("cmd " + cmd.module + "." + cmd.name + " " + cmd.args);
     const args = JSON.parse(cmd.args);
     switch (cmd.module + "." + cmd.name) {
-      case "storage.load":
-        runtime = runtime.answer(cmd.id, JSON.stringify(storage.has(args.key) ? storage.get(args.key) : null));
-        await render();
+      case "storage.load": {
+        const result = JSON.stringify(storage.has(args.key) ? storage.get(args.key) : null);
+        queue.push((r) => r.answer(cmd.id, result));
         break;
+      }
       case "storage.save":
         storage.set(args.key, args.value);
         break;
-      case "time.now":
-        runtime = runtime.answer(cmd.id, JSON.stringify({ time: new Date(clock).toISOString(), offsetMinutes: fakeClockOffset }));
-        await render();
+      case "time.now": {
+        const result = JSON.stringify({ time: new Date(clock).toISOString(), offsetMinutes: fakeClockOffset });
+        queue.push((r) => r.answer(cmd.id, result));
         break;
+      }
       case "time.after":
         timers.push({ id: cmd.id, ms: args.ms });
         break;
-      case "graphql.query": {
-        // Posted to the host's proxy, as the client posts it.
-        const res = await fetch(script.graphql + "/graphql/" + encodeURIComponent(args.api), {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: cmd.args,
+      case "graphql.query":
+        queue.push(async (r) => {
+          // Posted to the host's proxy, as the client posts it.
+          const res = await fetch(script.graphql + "/graphql/" + encodeURIComponent(args.api), {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: cmd.args,
+          });
+          const text = await res.text();
+          if (!res.ok) throw new Error("graphql " + res.status + ": " + text);
+          return r.answer(cmd.id, text);
         });
-        const text = await res.text();
-        if (!res.ok) throw new Error("graphql " + res.status + ": " + text);
-        runtime = runtime.answer(cmd.id, text);
-        await render();
         break;
-      }
       case "dom.focus":
         break;
       default:
         throw new Error("unknown command " + JSON.stringify(cmd));
     }
+  }
+};
+const render = async () => {
+  step();
+  while (queue.length) {
+    runtime = await queue.shift()(runtime);
+    step();
   }
 };
 (async () => {

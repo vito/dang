@@ -62,9 +62,12 @@ const summarize = (xs) => {
   for (let i = 0; i < 6; i++) {
     await page.goto(base, { waitUntil: "load" });
     await page.waitForSelector("#app section");
+    // Its first commands answered, so that leaving cancels none: a load of
+    // what is stored for each counter, or of the todos, or queries.
     if (app === "search") {
-      // Its first queries answered, so that leaving cancels none.
       await page.waitForSelector(".posts li");
+    } else {
+      await page.waitForFunction((n) => document.querySelector("#app > *").dataset.version >= n, app === "counters" ? 2 : 1);
     }
     loads.push(
       await page.evaluate(() => {

@@ -45,6 +45,8 @@ type server struct {
 	ttl time.Duration
 	max int
 	now func() time.Time
+	// timeout bounds sending a query (requestTimeout).
+	timeout time.Duration
 }
 
 func newServer(mod *dang.Module, title, style string) *server {
@@ -57,55 +59,116 @@ func newServer(mod *dang.Module, title, style string) *server {
 		ttl:      visitorTTL,
 		max:      maxVisitors,
 		now:      time.Now,
+		timeout:  requestTimeout,
 	}
 	srv.HandleFunc("GET /{$}", srv.page)
 	srv.HandleFunc("POST /event", srv.event)
 	srv.HandleFunc("POST /answer", srv.answer)
 	srv.HandleFunc("POST /perform", srv.perform)
+	srv.HandleFunc("POST /sync", srv.sync)
 	serveAssets(srv.ServeMux, style)
 	return srv
 }
 
-// A visitor is one page load's runtime.
+// A visitor is one page load's runtime. What changes it, an event or an
+// answer, takes its turn holding mu; sending a query's request (see perform)
+// doesn't, so events go on being handled while one is on its way.
 type visitor struct {
 	mu      sync.Mutex
 	runtime dang.Value
-	// sent are the ids of the query and mutation commands whose request
-	// was sent and whose answer the runtime didn't take (see perform):
-	// they are not sent again. Guarded by mu.
-	sent map[int]bool
+	// view is the runtime's view, and outbox the commands it sent that the
+	// page wasn't given yet, in the order it sent them. The page's client
+	// is handed both in answer to one request at a time (see take), so it
+	// sees them in that order, whatever request made them.
+	view   string
+	outbox []json.RawMessage
+	// performs are the query commands whose request was sent, until the
+	// runtime takes their answer (see perform).
+	performs map[int]*performing
 	// seen is when the visitor last sent anything, guarded by the
 	// server's mu.
 	seen time.Time
 }
 
+// performing is a query command whose request was sent. done is closed when
+// its answer was dispatched, or failed to be, with err.
+type performing struct {
+	done chan struct{}
+	err  error
+}
+
+// newVisitor starts a runtime of mod's app.
+func newVisitor(ctx context.Context, mod *dang.Module) (*visitor, error) {
+	session, err := mod.NewSession(ctx)
+	if err != nil {
+		return nil, err
+	}
+	runtime, err := eval(ctx, session, "app")
+	if err != nil {
+		return nil, err
+	}
+	v := &visitor{performs: map[int]*performing{}}
+	if err := v.become(ctx, session, runtime); err != nil {
+		return nil, err
+	}
+	return v, nil
+}
+
+// become makes runtime, bound as app in session, the visitor's, with its view
+// and the commands it sent, once both are made: a runtime that fails to give
+// either isn't kept.
+func (v *visitor) become(ctx context.Context, session *dang.Session, runtime dang.Value) error {
+	view, err := evalString(ctx, session, "app.html")
+	if err != nil {
+		return err
+	}
+	text, err := evalString(ctx, session, "app.commands")
+	if err != nil {
+		return err
+	}
+	var cmds []json.RawMessage
+	if err := json.Unmarshal([]byte(text), &cmds); err != nil {
+		return fmt.Errorf("app.commands: %w", err)
+	}
+	v.runtime, v.view = runtime, view
+	v.outbox = append(v.outbox, cmds...)
+	return nil
+}
+
+// take hands over the view, and the commands sent since the last time.
+func (v *visitor) take() response {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	return v.takeLocked()
+}
+
+func (v *visitor) takeLocked() response {
+	cmds := v.outbox
+	if cmds == nil {
+		cmds = []json.RawMessage{}
+	}
+	v.outbox = nil
+	return response{HTML: v.view, Commands: cmds}
+}
+
 func (srv *server) page(w http.ResponseWriter, r *http.Request) {
-	session, err := srv.mod.NewSession(r.Context())
+	v, err := newVisitor(r.Context(), srv.mod)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
-	runtime, err := eval(r.Context(), session, "app")
-	if err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
-		return
-	}
-	view, err := evalString(r.Context(), session, "app.html")
-	if err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
-		return
-	}
-	cmds, err := evalString(r.Context(), session, "app.commands")
+	start := v.take()
+	cmds, err := json.Marshal(start.Commands)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
 	id := newID()
-	srv.add(id, &visitor{runtime: runtime})
+	srv.add(id, v)
 
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	attrs := fmt.Sprintf(` data-visitor="%s" data-commands="%s"`, html.EscapeString(id), html.EscapeString(cmds))
-	_, _ = fmt.Fprint(w, page(srv.title, attrs, view, "client.js"))
+	attrs := fmt.Sprintf(` data-visitor="%s" data-commands="%s"`, html.EscapeString(id), html.EscapeString(string(cmds)))
+	_, _ = fmt.Fprint(w, page(srv.title, attrs, start.HTML, "client.js"))
 }
 
 // add keeps v as the visitor id, forgetting the visitors idle too long, and
@@ -177,17 +240,31 @@ func answerSrc(a wireAnswer) string {
 	return fmt.Sprintf("app.answer(%d, %s)", a.ID, dangString(a.Result))
 }
 
+// event fires a DOM event on the visitor's runtime.
 func (srv *server) event(w http.ResponseWriter, r *http.Request) {
 	var ev wireEvent
-	srv.serve(w, r, &ev, func() (string, string) { return fireSrc(ev), ev.Type + " " + ev.Path })
+	srv.serve(w, r, &ev, func(ctx context.Context, v *visitor) (string, *response, error) {
+		res, err := v.handle(ctx, srv.mod, fireSrc(ev))
+		return ev.Type + " " + ev.Path, res, err
+	})
 }
 
 // answer dispatches the answer to a command the client performed.
 func (srv *server) answer(w http.ResponseWriter, r *http.Request) {
 	var a wireAnswer
-	srv.serveWith(w, r, &a, func(ctx context.Context, v *visitor) (string, string, string, error) {
-		view, cmds, err := v.answer(ctx, srv.mod, a)
-		return fmt.Sprintf("answer %d", a.ID), view, cmds, err
+	srv.serve(w, r, &a, func(ctx context.Context, v *visitor) (string, *response, error) {
+		res, err := v.answer(ctx, srv.mod, a)
+		return fmt.Sprintf("answer %d", a.ID), res, err
+	})
+}
+
+// sync hands the client the runtime's view and commands as they are, changing
+// nothing: it asks after a query command it had performed settles, for what
+// its answer made.
+func (srv *server) sync(w http.ResponseWriter, r *http.Request) {
+	srv.serve(w, r, &struct{}{}, func(_ context.Context, v *visitor) (string, *response, error) {
+		res := v.take()
+		return "sync", &res, nil
 	})
 }
 
@@ -196,112 +273,130 @@ func (srv *server) answer(w http.ResponseWriter, r *http.Request) {
 // command: the client answering one could forge its data, which a chained
 // query's arguments may be made of, sent with the app's credentials. An
 // answer refused sends nothing, and leaves the command to be performed.
-func (v *visitor) answer(ctx context.Context, mod *dang.Module, a wireAnswer) (string, string, error) {
+func (v *visitor) answer(ctx context.Context, mod *dang.Module, a wireAnswer) (*response, error) {
 	v.mu.Lock()
 	defer v.mu.Unlock()
+	_, isQuery, err := v.requestLocked(ctx, mod, a.ID)
+	if err != nil {
+		return nil, err
+	}
+	if isQuery {
+		return nil, fmt.Errorf("command %d is a query or a mutation, which the server answers: post its id to /perform", a.ID)
+	}
+	if err := v.handleLocked(ctx, mod, answerSrc(a)); err != nil {
+		return nil, err
+	}
+	res := v.takeLocked()
+	return &res, nil
+}
+
+// requestLocked is the request of the query command sent with id, if it is
+// one the runtime waits for the answer of. v.mu is held.
+func (v *visitor) requestLocked(ctx context.Context, mod *dang.Module, id int) (string, bool, error) {
 	session, err := mod.NewSession(ctx)
 	if err != nil {
-		return "", "", err
+		return "", false, err
 	}
 	if err := session.Rebind("app", v.runtime); err != nil {
-		return "", "", err
+		return "", false, err
 	}
-	req, err := eval(ctx, session, fmt.Sprintf("app.request(%d)", a.ID))
+	req, err := eval(ctx, session, fmt.Sprintf("app.request(%d)", id))
 	if err != nil {
-		return "", "", err
+		return "", false, err
 	}
-	if _, isQuery := req.(dang.StringValue); isQuery {
-		return "", "", fmt.Errorf("command %d is a query or a mutation, which the server answers: post its id to /perform", a.ID)
-	}
-	return v.handleLocked(ctx, mod, answerSrc(a))
+	s, isQuery := req.(dang.StringValue)
+	return s.Val, isQuery, nil
 }
 
 // wirePerform is what the client sends for a query command (Web's fetch):
-// its id. The request is sent from
-// here, where the runtime is, with the app's imports' credentials: the
-// runtime says what it is (app.request), not the client.
+// its id. The request is sent from here, where the runtime is, with the
+// app's imports' credentials: the runtime says what it is (app.request), not
+// the client.
 type wirePerform struct {
 	ID int `json:"id"`
 }
 
-// perform sends a query or mutation command the runtime sent, answering it
-// with the response.
+// perform sends a query command the runtime sent, answering it with the
+// response. It says only that it did (204): what the answer made, the client
+// asks for in turn with its events (see sync), so that no view or command
+// reaches the page out of order.
 func (srv *server) perform(w http.ResponseWriter, r *http.Request) {
 	var p wirePerform
-	srv.serveWith(w, r, &p, func(ctx context.Context, v *visitor) (string, string, string, error) {
-		view, cmds, err := v.perform(ctx, srv.mod, srv.clients, p.ID)
-		return fmt.Sprintf("perform %d", p.ID), view, cmds, err
+	srv.serve(w, r, &p, func(ctx context.Context, v *visitor) (string, *response, error) {
+		return fmt.Sprintf("perform %d", p.ID), nil, v.perform(ctx, srv.mod, srv.clients, srv.timeout, p.ID)
 	})
 }
 
-// performTimeout is how long the server waits for an import to answer a
-// query or a mutation it sent for a visitor, whose other events wait behind
-// it: then the command is answered with the failure, and whether a mutation
-// ran is not known.
-const performTimeout = 2 * time.Minute
+// requestTimeout is how long a host waits for an import to answer a query or
+// a mutation it sent: then the command is answered with the failure, and
+// whether a mutation ran is not known.
+const requestTimeout = 2 * time.Minute
 
 // errPerformed is performing a command whose request was sent already, and
 // whose answer the runtime didn't take.
 var errPerformed = errors.New("its request was sent already, and is not sent again: its answer failed to be handled")
 
-// perform sends the query or the mutation the runtime sent with id, with
-// clients, and answers it with the response: one that failed to send
-// answers with the failure, as a GraphQL error. It returns the new
-// runtime's view and commands, as handle does; a command not pending
-// changes nothing.
+// perform sends the query the runtime sent with id, with clients, waiting up
+// to timeout for the response, and answers it with that: one that failed to
+// send answers with the failure, as a GraphQL error. Performing a command
+// that isn't a query the runtime waits for changes nothing.
+//
+// The visitor isn't held while the request is on its way: later events, and
+// other answers, are handled meanwhile, and the answer is dispatched on
+// whatever the runtime is when it comes.
 //
 // A command's request is sent once, whatever is asked again (a page
 // restored from the browser's cache performs the commands it came with
-// again, and anything may post an id twice). The runtime holds a command
-// to be answered until its answer is dispatched, and v.mu makes one perform
-// wait for another: so a second finds the command answered, and sends
-// nothing. Where the answer couldn't be dispatched (the message it makes
-// raised, say), the runtime still holds the command, and v.sent says its
-// request went: asking again is an error, not a second request.
+// again, and anything may post an id twice): the first perform of an id marks
+// it (v.performs) before it lets go of the visitor to send, and any other
+// waits for that one. Once the answer is dispatched, the runtime no longer
+// holds the command, and says so. Where the answer couldn't be dispatched
+// (the message it makes raised, say), the runtime still holds it, and so does
+// v.performs: asking again is an error, not a second request.
 //
 // Once the request is sent, the answer is dispatched whatever becomes of
 // the client's request: a page that went away mid-mutation leaves a runtime
 // that knows what the mutation answered.
-func (v *visitor) perform(ctx context.Context, mod *dang.Module, clients map[string]graphql.Client, id int) (string, string, error) {
+func (v *visitor) perform(ctx context.Context, mod *dang.Module, clients map[string]graphql.Client, timeout time.Duration, id int) error {
+	v.mu.Lock()
+	if p := v.performs[id]; p != nil {
+		v.mu.Unlock()
+		select {
+		case <-p.done:
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+		if p.err != nil {
+			return fmt.Errorf("command %d: %w: %w", id, errPerformed, p.err)
+		}
+		return nil
+	}
+	request, isQuery, err := v.requestLocked(ctx, mod, id)
+	if err != nil || !isQuery {
+		v.mu.Unlock()
+		return err
+	}
+	// Marked before it is sent: nothing after this sends it again.
+	p := &performing{done: make(chan struct{}), err: errors.New("the server failed")}
+	v.performs[id] = p
+	v.mu.Unlock()
+	defer close(p.done)
+
+	// From here on the client's going away changes nothing: only time bounds
+	// the wait for the import.
+	ctx = context.WithoutCancel(ctx)
+	sending, cancel := context.WithTimeout(ctx, timeout)
+	result := sendQuery(sending, clients, request)
+	cancel()
+
 	v.mu.Lock()
 	defer v.mu.Unlock()
-	if v.sent[id] {
-		return "", "", fmt.Errorf("command %d: %w", id, errPerformed)
-	}
-	session, err := mod.NewSession(ctx)
-	if err != nil {
-		return "", "", err
-	}
-	if err := session.Rebind("app", v.runtime); err != nil {
-		return "", "", err
-	}
-	args, err := eval(ctx, session, fmt.Sprintf("app.request(%d)", id))
-	if err != nil {
-		return "", "", err
-	}
-	result := failedResponse(fmt.Sprintf("command %d is no query", id))
-	s, pending := args.(dang.StringValue)
-	if pending {
-		// Marked before it is sent: nothing after this sends it again.
-		if v.sent == nil {
-			v.sent = map[int]bool{}
-		}
-		v.sent[id] = true
-		// From here on the client's going away changes nothing: a
-		// request that is sent gets its answer dispatched, so that the
-		// runtime knows what came of it whether or not this response
-		// reaches the page. Only time bounds the wait for the import.
-		ctx = context.WithoutCancel(ctx)
-		sending, cancel := context.WithTimeout(ctx, performTimeout)
-		result = sendQuery(sending, clients, s.Val)
-		cancel()
-	}
-	view, cmds, err := v.handleLocked(ctx, mod, answerSrc(wireAnswer{ID: id, Result: result}))
-	if err == nil {
+	p.err = v.handleLocked(ctx, mod, answerSrc(wireAnswer{ID: id, Result: result}))
+	if p.err == nil {
 		// Answered: the runtime no longer holds it, and says so itself.
-		delete(v.sent, id)
+		delete(v.performs, id)
 	}
-	return view, cmds, err
+	return p.err
 }
 
 // sendQuery sends a query command's request (a Query's request, see Web's
@@ -328,29 +423,19 @@ func sendQuery(ctx context.Context, clients map[string]graphql.Client, request s
 	return string(out)
 }
 
-// response is what the server answers an event or an answer with: the new
-// view, and the commands the runtime sent, as JSON, for the client to
-// perform. Both go in the body: in a header, the commands' text would reach
-// the client as Latin-1, mangling everything else.
+// response is what the server answers an event or an answer with: the view,
+// and the commands the runtime sent, as JSON, for the client to perform. Both
+// go in the body: in a header, the commands' text would reach the client as
+// Latin-1, mangling everything else.
 type response struct {
-	HTML     string          `json:"html"`
-	Commands json.RawMessage `json:"commands"`
+	HTML     string            `json:"html"`
+	Commands []json.RawMessage `json:"commands"`
 }
 
-// serve decodes the request's JSON into req, runs the snippet src returns
-// for it on the visitor's runtime, and responds with the new view and the
-// commands it sent (see response).
-func (srv *server) serve(w http.ResponseWriter, r *http.Request, req any, src func() (string, string)) {
-	srv.serveWith(w, r, req, func(ctx context.Context, v *visitor) (string, string, string, error) {
-		snippet, what := src()
-		view, cmds, err := v.handle(ctx, srv.mod, snippet)
-		return what, view, cmds, err
-	})
-}
-
-// serveWith is serve, with run doing what the request asks of the visitor:
-// it returns what it did, for the log, and the new view and commands.
-func (srv *server) serveWith(w http.ResponseWriter, r *http.Request, req any, run func(context.Context, *visitor) (string, string, string, error)) {
+// serve decodes the request's JSON into req and responds with what run, doing
+// what it asks of the visitor, returns: what it did, for the log, and the
+// response, nil for none.
+func (srv *server) serve(w http.ResponseWriter, r *http.Request, req any, run func(context.Context, *visitor) (string, *response, error)) {
 	if !sameOrigin(r) {
 		http.Error(w, "cross-origin events are refused", http.StatusForbidden)
 		return
@@ -365,7 +450,7 @@ func (srv *server) serveWith(w http.ResponseWriter, r *http.Request, req any, ru
 		return
 	}
 	start := time.Now()
-	what, view, cmds, err := run(r.Context(), v)
+	what, res, err := run(r.Context(), v)
 	if err != nil {
 		srv.logf("%s: %v", what, err)
 		http.Error(w, err.Error(), http.StatusInternalServerError)
@@ -374,52 +459,52 @@ func (srv *server) serveWith(w http.ResponseWriter, r *http.Request, req any, ru
 	if srv.verbose {
 		srv.logf("%s: %s", what, time.Since(start).Round(time.Microsecond))
 	}
+	if res == nil {
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
 	w.Header().Set("Content-Type", "application/json")
 	enc := json.NewEncoder(w)
 	enc.SetEscapeHTML(false)
-	if err := enc.Encode(response{HTML: view, Commands: json.RawMessage(cmds)}); err != nil {
+	if err := enc.Encode(res); err != nil {
 		srv.logf("%s: %v", what, err)
 	}
 }
 
 // handle evaluates src, a snippet returning the visitor's runtime after an
-// event or an answer, in a session of its own, and returns the new
-// runtime's view and the commands it sent (as JSON).
-//
-// A session is used once: every snippet joining a session adds a frame to
-// it, so one kept for the visitor would hold every runtime it ever had.
-func (v *visitor) handle(ctx context.Context, mod *dang.Module, src string) (string, string, error) {
+// event or an answer, and takes the new runtime's view and commands. If src
+// fails, the visitor keeps the runtime it had.
+func (v *visitor) handle(ctx context.Context, mod *dang.Module, src string) (*response, error) {
 	v.mu.Lock()
 	defer v.mu.Unlock()
-	return v.handleLocked(ctx, mod, src)
+	if err := v.handleLocked(ctx, mod, src); err != nil {
+		return nil, err
+	}
+	res := v.takeLocked()
+	return &res, nil
 }
 
-// handleLocked is handle, with v.mu held.
-func (v *visitor) handleLocked(ctx context.Context, mod *dang.Module, src string) (string, string, error) {
+// handleLocked is handle, with v.mu held, leaving what it made to be taken.
+//
+// It evaluates src in a session of its own: every snippet joining a session
+// adds a frame to it, so one kept for the visitor would hold every runtime it
+// ever had.
+func (v *visitor) handleLocked(ctx context.Context, mod *dang.Module, src string) error {
 	session, err := mod.NewSession(ctx)
 	if err != nil {
-		return "", "", err
+		return err
 	}
 	if err := session.Rebind("app", v.runtime); err != nil {
-		return "", "", err
+		return err
 	}
 	next, err := eval(ctx, session, src)
 	if err != nil {
-		return "", "", err
+		return err
 	}
 	if err := session.Rebind("app", next); err != nil {
-		return "", "", err
+		return err
 	}
-	view, err := evalString(ctx, session, "app.html")
-	if err != nil {
-		return "", "", err
-	}
-	cmds, err := evalString(ctx, session, "app.commands")
-	if err != nil {
-		return "", "", err
-	}
-	v.runtime = next
-	return view, cmds, nil
+	return v.become(ctx, session, next)
 }
 
 func eval(ctx context.Context, session *dang.Session, src string) (dang.Value, error) {

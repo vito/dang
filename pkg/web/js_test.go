@@ -166,13 +166,17 @@ type wireCommand struct {
 
 // fakeHost performs commands as the client does, with storage in memory,
 // logging each view and each command performed. testdata/replay.js is the
-// same host for an app compiled to JS.
+// same host for an app compiled to JS. A query answers in its turn, before
+// anything after it: what overlaps a request on its way is client_test.go's.
 type fakeHost struct {
 	storage map[string]string
 	log     []string
-	answer  func(id int, result string) (view, cmds string)
+	answer  func(id int, result string) response
 	// perform runs a query command where the runtime is.
-	perform func(id int) (view, cmds string)
+	perform func(id int) response
+	// queue holds the answers to the commands performed, waiting for the
+	// runtime to take them, as the client's does.
+	queue []func() response
 
 	// clock is the time now answers with, in unix ms, and timers the
 	// timers armed and not fired yet, oldest first (see fire).
@@ -190,18 +194,29 @@ func (h *fakeHost) fire(t testing.TB) {
 	timer := h.timers[0]
 	h.timers = h.timers[1:]
 	h.clock += max(0, timer.ms)
-	view, cmds := h.answer(timer.id, "null")
-	h.render(t, view, cmds)
+	h.render(t, h.answer(timer.id, "null"))
 }
 
-func (h *fakeHost) render(t testing.TB, view, cmds string) {
+// render renders res's view and performs its commands, then has the runtime
+// take their answers, in turn.
+func (h *fakeHost) render(t testing.TB, res response) {
 	t.Helper()
-	h.log = append(h.log, "view "+view)
-	var sent []wireCommand
-	if err := json.Unmarshal([]byte(cmds), &sent); err != nil {
-		t.Fatalf("commands %s: %v", cmds, err)
+	h.step(t, res)
+	for len(h.queue) > 0 {
+		next := h.queue[0]
+		h.queue = h.queue[1:]
+		h.step(t, next())
 	}
-	for _, c := range sent {
+}
+
+func (h *fakeHost) step(t testing.TB, res response) {
+	t.Helper()
+	h.log = append(h.log, "view "+res.HTML)
+	for _, cmd := range res.Commands {
+		var c wireCommand
+		if err := json.Unmarshal(cmd, &c); err != nil {
+			t.Fatalf("command %s: %v", cmd, err)
+		}
 		h.log = append(h.log, fmt.Sprintf("cmd %s.%s %s", c.Module, c.Name, c.Args))
 		var args struct {
 			Key, Value string
@@ -217,8 +232,7 @@ func (h *fakeHost) render(t testing.TB, view, cmds string) {
 				b, _ := json.Marshal(v)
 				result = string(b)
 			}
-			view, cmds := h.answer(c.ID, result)
-			h.render(t, view, cmds)
+			h.queue = append(h.queue, func() response { return h.answer(c.ID, result) })
 		case "storage.save":
 			h.storage[args.Key] = args.Value
 		case "time.now":
@@ -226,13 +240,11 @@ func (h *fakeHost) render(t testing.TB, view, cmds string) {
 				"time":          time.UnixMilli(h.clock).UTC().Format("2006-01-02T15:04:05.000Z"),
 				"offsetMinutes": fakeClockOffset,
 			})
-			view, cmds := h.answer(c.ID, string(b))
-			h.render(t, view, cmds)
+			h.queue = append(h.queue, func() response { return h.answer(c.ID, string(b)) })
 		case "time.after":
 			h.timers = append(h.timers, fakeTimer{c.ID, args.MS})
 		case "graphql.query":
-			view, cmds := h.perform(c.ID)
-			h.render(t, view, cmds)
+			h.queue = append(h.queue, func() response { return h.perform(c.ID) })
 		case "dom.focus":
 		default:
 			t.Fatalf("unknown command %+v", c)
@@ -313,19 +325,7 @@ func startServer(t testing.TB, script jsScript) *serverRun {
 		t.Fatal(err)
 	}
 	t.Cleanup(mod.Close)
-	session, err := mod.NewSession(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
-	runtime, err := eval(ctx, session, "app")
-	if err != nil {
-		t.Fatal(err)
-	}
-	view, err := evalString(ctx, session, "app.html")
-	if err != nil {
-		t.Fatal(err)
-	}
-	cmds, err := evalString(ctx, session, "app.commands")
+	v, err := newVisitor(ctx, mod)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -334,37 +334,36 @@ func startServer(t testing.TB, script jsScript) *serverRun {
 		t.Fatal(err)
 	}
 	t.Cleanup(stop)
-	r := &serverRun{host: newFakeHost(script.storage, script.clock), ctx: ctx, mod: mod, v: &visitor{runtime: runtime}}
+	r := &serverRun{host: newFakeHost(script.storage, script.clock), ctx: ctx, mod: mod, v: v}
 	r.requests = countRequests(clients)
-	r.host.answer = func(id int, result string) (string, string) {
+	r.host.answer = func(id int, result string) response {
 		t.Helper()
-		view, cmds, err := r.v.answer(r.ctx, r.mod, wireAnswer{ID: id, Result: result})
+		res, err := r.v.answer(r.ctx, r.mod, wireAnswer{ID: id, Result: result})
 		if err != nil {
 			t.Fatalf("answer %d: %v", id, err)
 		}
-		return view, cmds
+		return *res
 	}
-	r.host.perform = func(id int) (string, string) {
+	r.host.perform = func(id int) response {
 		t.Helper()
 		before := r.requests.total()
-		view, cmds, err := r.v.perform(r.ctx, r.mod, clients, id)
-		if err != nil {
+		if err := r.v.perform(r.ctx, r.mod, clients, requestTimeout, id); err != nil {
 			t.Fatalf("perform %d: %v", id, err)
 		}
 		r.performed = append(r.performed, r.requests.total()-before)
-		return view, cmds
+		return r.v.take()
 	}
-	r.host.render(t, view, cmds)
+	r.host.render(t, r.v.take())
 	return r
 }
 
-func (r *serverRun) handle(t testing.TB, src string) (string, string) {
+func (r *serverRun) handle(t testing.TB, src string) response {
 	t.Helper()
-	view, cmds, err := r.v.handle(r.ctx, r.mod, src)
+	res, err := r.v.handle(r.ctx, r.mod, src)
 	if err != nil {
 		t.Fatalf("%s: %v", src, err)
 	}
-	return view, cmds
+	return *res
 }
 
 // event sends the runtime ev, or for a "timer" or "clock" one, does what
@@ -381,8 +380,7 @@ func (r *serverRun) event(t testing.TB, ev jsEvent) {
 		}
 		r.host.clock += ms
 	default:
-		view, cmds := r.handle(t, fireSrc(ev))
-		r.host.render(t, view, cmds)
+		r.host.render(t, r.handle(t, fireSrc(ev)))
 	}
 }
 

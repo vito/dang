@@ -34,9 +34,14 @@
 // `app.answer(id, result)`. A query is sent from where the runtime is: on
 // the server, the client posts its id to /perform, which sends the request
 // the runtime holds for it (`app.request(id)`) with the app's imports'
-// credentials and answers it with the response; it queues like an event, so
-// the visitor's later events wait until the query answers, as they wait for
-// each other.
+// credentials and answers it with the response.
+//
+// In either mode, a runtime takes its inputs, events and answers, one at a
+// time, in order. The client performs every command an input sent before the
+// runtime takes another, so an answer it has at once (from storage, or the
+// clock) is dispatched after its batch, in turn with the others. A query and
+// a timer answer when they do: later inputs are handled meanwhile, and the
+// answer is dispatched on whatever the runtime is by then.
 //
 // Every GraphQL request goes to the app's own import of its name, whichever
 // module describes it: an app is refused when it is loaded if its dang.toml
@@ -186,7 +191,7 @@ func NewHost(ctx context.Context, dir string, opts Options) (*Host, error) {
 	if err != nil {
 		return nil, err
 	}
-	proxy := &graphqlProxy{clients: clients, allow: queries, ttl: opts.GraphQLTTL, logf: opts.logf}
+	proxy := &graphqlProxy{clients: clients, allow: queries, ttl: opts.GraphQLTTL, timeout: requestTimeout, logf: opts.logf}
 	return &Host{Handler: allowHosts(hosts, newJSServer(js, title, style, proxy)), close: stop}, nil
 }
 
@@ -215,10 +220,11 @@ func Serve(ctx context.Context, dir string, opts Options) error {
 	srv := &http.Server{
 		Handler: host,
 		// Bounds on what a slow or idle client holds. Writes may wait on
-		// a GraphQL query (the proxy, or a query run on the server).
+		// a GraphQL query (the proxy, or a query run on the server), and
+		// then say that it timed out.
 		ReadHeaderTimeout: 10 * time.Second,
 		ReadTimeout:       time.Minute,
-		WriteTimeout:      2 * time.Minute,
+		WriteTimeout:      requestTimeout + 30*time.Second,
 		IdleTimeout:       2 * time.Minute,
 	}
 	errc := make(chan error, 1)

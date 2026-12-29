@@ -54,6 +54,8 @@ type graphqlProxy struct {
 	// being variables.
 	allow *dang.QueryManifest
 	ttl   time.Duration
+	// timeout, if set, bounds the wait for an import's response.
+	timeout time.Duration
 	// logf logs failing to reach an import; nil logs nothing.
 	logf func(format string, args ...any)
 
@@ -133,7 +135,13 @@ func (p *graphqlProxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	written := p.writes(imp)
 
-	out, ok, err := runGraphQL(r.Context(), client, req)
+	ctx := r.Context()
+	if p.timeout > 0 {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, p.timeout)
+		defer cancel()
+	}
+	out, ok, err := runGraphQL(ctx, client, req)
 	if err != nil {
 		if p.logf != nil {
 			p.logf("graphql %s: %v", imp, err)

@@ -20,24 +20,19 @@ func benchVisitor(b *testing.B, dir string) (func(version int, path, typ, value 
 		b.Fatal(err)
 	}
 	b.Cleanup(mod.Close)
-	session, err := mod.NewSession(ctx)
+	v, err := newVisitor(ctx, mod)
 	if err != nil {
 		b.Fatal(err)
 	}
-	runtime, err := eval(ctx, session, "app")
-	if err != nil {
-		b.Fatal(err)
-	}
-	v := &visitor{runtime: runtime}
 	version := 0
 	fire := func(ver int, path, typ, value string, checked bool) string {
 		src := fmt.Sprintf("app.fire(%d, %s, %s, value: %s, checked: %t)", ver, dangString(path), dangString(typ), dangString(value), checked)
-		view, _, err := v.handle(ctx, mod, src)
+		res, err := v.handle(ctx, mod, src)
 		if err != nil {
 			b.Fatal(err)
 		}
 		version++
-		return view
+		return res.HTML
 	}
 	return fire, func() int { return version }
 }
