@@ -221,6 +221,25 @@ for (const k of process.argv.slice(2)) console.log(typeof D[k] === "function" ? 
 	require.Equal(t, want, strings.TrimSpace(string(got)))
 }
 
+// What a GraphQL expression's query decodes is of the type its block's is, an
+// empty list's included: the expression's own type is a Query, not its data's.
+func TestImplicitQueryDecodedType(t *testing.T) {
+	dir := writeFiles(t, webFiles("import Test\n\npub implicit = users.{{name}}\npub block = GraphQL.query { users.{{name}} }\n"))
+	m, err := LoadDir(context.Background(), dir, LoadOptions{})
+	require.NoError(t, err)
+	defer m.Close()
+	for _, data := range []string{`[]`, `[{\"name\": \"ann\"}]`} {
+		types := map[string]string{}
+		for _, q := range []string{"implicit", "block"} {
+			val, _, err := m.Eval(context.Background(), "", q+`.decode("{\"data\": {\"f0\": `+data+`}}")`)
+			require.NoError(t, err)
+			types[q] = val.Type().String()
+		}
+		require.Equal(t, "[{name: String!}!]!", types["implicit"], data)
+		require.Equal(t, types["block"], types["implicit"], data)
+	}
+}
+
 // A library imported by a script reads GraphQL through it. (Imported by a
 // web-target module it is checked for the web target: tests/web,
 // library_reads and library_declares_web.)
