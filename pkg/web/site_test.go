@@ -21,8 +21,12 @@ func TestWriteSite(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	files, err := SiteFiles(ctx, dir, dang.JSOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
 	out := filepath.Join(t.TempDir(), "site")
-	if err := WriteSite(dir, js, out); err != nil {
+	if err := WriteSite(files, out); err != nil {
 		t.Fatal(err)
 	}
 	entries, err := os.ReadDir(out)
@@ -75,12 +79,8 @@ func TestWriteSite(t *testing.T) {
 // hasn't.
 func TestWriteSiteRefusesGraphQL(t *testing.T) {
 	dir := appDir("search")
-	js, err := dang.CompileJS(context.Background(), dir, dang.JSOptions{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	err = WriteSite(dir, js, t.TempDir())
-	if err == nil || !strings.Contains(err.Error(), "queries GraphQL (Test)") || !strings.Contains(err.Error(), "dang serve") {
+	_, err := SiteFiles(context.Background(), dir, dang.JSOptions{})
+	if err == nil || !strings.Contains(err.Error(), "the app queries Test") || !strings.Contains(err.Error(), "dang serve") {
 		t.Errorf("got %v, want a refusal pointing at dang serve", err)
 	}
 }

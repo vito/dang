@@ -9,8 +9,6 @@ import (
 	"net"
 	"net/http"
 	"net/url"
-	"regexp"
-	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -253,22 +251,6 @@ func (p *graphqlProxy) cached(key string) ([]byte, bool) {
 		return nil, false
 	}
 	return c.body, true
-}
-
-// gqlRoot is where a program compiled to JS builds a query block's Query
-// of a GraphQL import, or a mutation block's Mutation (see dang's
-// jsgen_query.go): $gqQuery("Import", ...), $gqMutation("Import", ...).
-var gqlRoot = regexp.MustCompile(`\$gq(?:Query|Mutation)\("([^"\\]+)"`)
-
-// queriedImports are the GraphQL imports js, an app compiled to JS, queries
-// or mutates, its own or those of the native modules it imports, sorted.
-func queriedImports(js string) []string {
-	var imports []string
-	for _, m := range gqlRoot.FindAllStringSubmatch(js, -1) {
-		imports = append(imports, m[1])
-	}
-	slices.Sort(imports)
-	return slices.Compact(imports)
 }
 
 // loopbackHosts are the Host headers a server listening on addr, a

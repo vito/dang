@@ -47,7 +47,7 @@ func TestHostJS(t *testing.T) {
 		`<div id="app"></div>`,
 		`<script src="app.js"></script>`+"\n"+`<script src="client.js"></script>`,
 	)
-	if js := get(t, host, "/app.js", "text/javascript"); !exportsApp(js) {
+	if js := get(t, host, "/app.js", "text/javascript"); !strings.Contains(js, "\n  get app() {") {
 		t.Errorf("app.js doesn't export app:\n%s", js[max(0, len(js)-500):])
 	}
 	if got := get(t, host, "/client.js", "text/javascript"); got != clientJS {

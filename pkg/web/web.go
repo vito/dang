@@ -38,6 +38,11 @@
 // the visitor's later events wait until the query answers, as they wait for
 // each other.
 //
+// Every GraphQL request goes to the app's own import of its name, whichever
+// module describes it: an app is refused when it is loaded if its dang.toml
+// doesn't configure an import that it, or a native module it imports, queries
+// (see checkClients).
+//
 // The page is styled with the app directory's style.css, or else a default
 // (style.css here).
 package web
@@ -120,12 +125,8 @@ func (h *Host) Close() {
 // NewHost loads the app in dir, ready to serve as opts says: compiled to JS,
 // or loaded to run on the server.
 func NewHost(ctx context.Context, dir string, opts Options) (*Host, error) {
-	info, err := os.Stat(dir)
-	if err != nil {
+	if err := checkDir(dir); err != nil {
 		return nil, err
-	}
-	if !info.IsDir() {
-		return nil, fmt.Errorf("%s is not a directory: a web app is a directory module", dir)
 	}
 	style, err := Style(dir)
 	if err != nil {
@@ -145,17 +146,16 @@ func NewHost(ctx context.Context, dir string, opts Options) (*Host, error) {
 		if err != nil {
 			return nil, fmt.Errorf("loading %s: %w", dir, err)
 		}
-		if _, ok := mod.TypeEnv.LocalSchemeOf("app"); !ok {
+		if err := CheckApp(dir)(mod.Checked()); err != nil {
 			mod.Close()
-			return nil, noApp(dir)
+			return nil, err
 		}
 		opts.logf("loaded %s in %s", dir, time.Since(start).Round(time.Millisecond))
 		// The app's GraphQL imports, which its queries are sent with.
-		clients, stop, err := dang.GraphQLClients(services, dir)
+		clients, stop, err := graphqlClients(services, dir, mod.Checked().Operations())
 		if err != nil {
-			stop()
 			mod.Close()
-			return nil, fmt.Errorf("resolving %s's imports: %w", dir, err)
+			return nil, err
 		}
 		srv := newServer(mod, title, style)
 		srv.clients = clients
@@ -165,19 +165,26 @@ func NewHost(ctx context.Context, dir string, opts Options) (*Host, error) {
 	}
 	// What the app may query, which the proxy holds its pages to.
 	queries := &dang.QueryManifest{}
-	js, err := dang.CompileJS(ctx, dir, dang.JSOptions{Dev: opts.Dev, Queries: queries})
+	// What it and its modules may query, which it configures clients for: as
+	// on the server, what is written, whether or not it is compiled.
+	var ops []dang.GraphQLOperation
+	var noApp error
+	js, err := dang.CompileJS(ctx, dir, dang.JSOptions{Dev: opts.Dev, Queries: queries, Checked: func(m *dang.CheckedModule) error {
+		ops = m.Operations()
+		noApp = CheckApp(dir)(m)
+		return noApp
+	}})
+	if noApp != nil {
+		return nil, noApp
+	}
 	if err != nil {
 		return nil, fmt.Errorf("compiling %s to JS: %w", dir, err)
 	}
-	if !exportsApp(js) {
-		return nil, noApp(dir)
-	}
 	opts.logf("compiled %s to %d bytes of JS in %s", dir, len(js), time.Since(start).Round(time.Millisecond))
 	// The app's GraphQL imports, for the proxy its queries post to.
-	clients, stop, err := dang.GraphQLClients(services, dir)
+	clients, stop, err := graphqlClients(services, dir, ops)
 	if err != nil {
-		stop()
-		return nil, fmt.Errorf("resolving %s's imports: %w", dir, err)
+		return nil, err
 	}
 	proxy := &graphqlProxy{clients: clients, allow: queries, ttl: opts.GraphQLTTL, logf: opts.logf}
 	return &Host{Handler: allowHosts(hosts, newJSServer(js, title, style, proxy)), close: stop}, nil
@@ -240,24 +247,6 @@ func allowHosts(hosts []string, h http.Handler) http.Handler {
 		}
 		h.ServeHTTP(w, r)
 	})
-}
-
-// noApp is the error for an app directory that defines no `app`.
-func noApp(dir string) error {
-	return fmt.Errorf("%s doesn't define app: a web app's module defines the Runtime to serve, e.g.\n\n\tlet app = start(App, init: Load)", dir)
-}
-
-// exportsApp reports whether js, an app compiled to JS, exports `app`:
-// whether its exports object, which ends the program (see
-// dang.CompileJS), has a property of that name, a constant or a lazy
-// variable's getter.
-func exportsApp(js string) bool {
-	i := strings.LastIndex(js, "\nreturn {\n")
-	if i < 0 {
-		return false
-	}
-	exports := js[i:]
-	return strings.Contains(exports, "\n  app: ") || strings.Contains(exports, "\n  get app() {")
 }
 
 // Style is the stylesheet of the app in dir: its style.css, if it has one,

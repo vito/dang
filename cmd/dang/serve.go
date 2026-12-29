@@ -22,7 +22,8 @@ module defining app, a Runtime of the Web module, e.g.
 By default the app is compiled to JavaScript and runs in the browser: the
 page loads it as app.js, and events never leave the page. The app's GraphQL
 queries post to the server, which sends them on with the endpoint and
-credentials its dang.toml configures, so the browser never sees them.
+credentials its dang.toml configures, so the browser never sees them. It
+must configure every GraphQL import queried by the app or a module it imports.
 
 With --server, each visitor's runtime runs on the server instead: the
 browser sends it each event, and it answers with the new view.

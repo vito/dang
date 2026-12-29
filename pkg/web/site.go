@@ -1,53 +1,63 @@
 package web
 
 import (
+	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/vito/dang/v2/pkg/dang"
 )
 
-// SiteFiles are the files of the static site of the app in dir, compiled to
-// appJS (dang.CompileJS), by name: index.html, loading app.js, client.js and
-// style.css.
+// SiteFiles are the files of the static site of the web app in dir, by name:
+// index.html, loading app.js, the app compiled to JS as opts says, client.js
+// and style.css.
 //
-// An app querying GraphQL, itself or through a module it imports, is
-// refused: its queries post to a host's proxy, which holds the imports'
-// credentials (see Serve).
-func SiteFiles(dir, appJS string) (map[string]string, error) {
-	info, err := os.Stat(dir)
-	if err != nil {
+// An app sending GraphQL, itself or through a module it imports, is refused:
+// its requests post to a host's proxy, which holds the imports' credentials
+// (see Serve). What it sends is what the compiler compiled of it: an import
+// nothing queries doesn't count, nor a query in a function of a module it
+// imports that it never reaches.
+//
+// As CompileJS does, it returns the files with a dang.JSCompileError for an
+// app holding what the JS backend can't compile, which raises when reached.
+func SiteFiles(ctx context.Context, dir string, opts dang.JSOptions) (map[string]string, error) {
+	if err := checkDir(dir); err != nil {
 		return nil, err
 	}
-	if !info.IsDir() {
-		return nil, fmt.Errorf("%s is not a directory: a web app is a directory module", dir)
-	}
-	if !exportsApp(appJS) {
-		return nil, noApp(dir)
-	}
-	if imports := queriedImports(appJS); len(imports) > 0 {
-		return nil, fmt.Errorf("%s queries GraphQL (%s) through a host holding the credentials: serve it with dang serve instead", dir, strings.Join(imports, ", "))
-	}
-	style, err := Style(dir)
-	if err != nil {
+	sends := &dang.QueryManifest{}
+	opts.Queries, opts.Checked = sends, CheckApp(dir)
+	js, err := dang.CompileJS(ctx, dir, opts)
+	var unsupported *dang.JSCompileError
+	if errors.As(err, &unsupported) {
+		js = unsupported.Output
+	} else if err != nil {
 		return nil, err
+	}
+	if uses := usesOf(sends.Operations); len(uses) > 0 {
+		said := make([]string, len(uses))
+		for i, use := range uses {
+			said[i] = use.String()
+		}
+		return nil, fmt.Errorf("%s needs a host for its GraphQL, holding the credentials (%s): serve it with dang serve instead", dir, strings.Join(said, "; "))
+	}
+	style, styleErr := Style(dir)
+	if styleErr != nil {
+		return nil, styleErr
 	}
 	return map[string]string{
 		"index.html": page(Title(dir), "", "", "app.js", "client.js"),
-		"app.js":     appJS,
+		"app.js":     js,
 		"client.js":  clientJS,
 		"style.css":  style,
-	}, nil
+	}, err
 }
 
-// WriteSite writes the static site of the app in dir, compiled to appJS
-// (see SiteFiles), in out, which any static file server can serve, from any
-// path, with no host behind it.
-func WriteSite(dir, appJS, out string) error {
-	files, err := SiteFiles(dir, appJS)
-	if err != nil {
-		return err
-	}
+// WriteSite writes the files of a static site (see SiteFiles) in out, which
+// any static file server can serve, from any path, with no host behind it.
+func WriteSite(files map[string]string, out string) error {
 	if err := os.MkdirAll(out, 0o755); err != nil {
 		return err
 	}

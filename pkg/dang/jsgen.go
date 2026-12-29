@@ -57,6 +57,10 @@ type JSOptions struct {
 	// Queries, if set, collects what the program may query (see
 	// QueryManifest).
 	Queries *QueryManifest
+	// Checked, if set, is called with the program once it type-checks,
+	// before any of it is compiled: an error it returns is CompileJS's. A
+	// web app's host checks there that the program is one.
+	Checked func(*CheckedModule) error
 }
 
 // QueryManifest is what a program compiled to JS may query: the documents
@@ -66,16 +70,23 @@ type JSOptions struct {
 type QueryManifest struct {
 	// Documents are the queries' documents, by import.
 	Documents map[string]map[string]bool
+	// Operations are the query and mutation blocks compiled, each once. An
+	// imported module's block that nothing in the program can reach isn't
+	// compiled, so it isn't here (CheckedModule.Operations has those too).
+	Operations []GraphQLOperation
 }
 
-func (m *QueryManifest) add(api, document string) {
+func (m *QueryManifest) add(op GraphQLOperation) {
 	if m.Documents == nil {
 		m.Documents = map[string]map[string]bool{}
 	}
-	if m.Documents[api] == nil {
-		m.Documents[api] = map[string]bool{}
+	if m.Documents[op.Import] == nil {
+		m.Documents[op.Import] = map[string]bool{}
 	}
-	m.Documents[api][document] = true
+	m.Documents[op.Import][op.Document] = true
+	if !slices.Contains(m.Operations, op) {
+		m.Operations = append(m.Operations, op)
+	}
 }
 
 // Allows reports whether document is a query of api the program may send.
@@ -91,6 +102,7 @@ func CompileJS(ctx context.Context, path string, opts JSOptions) (string, error)
 		return "", err
 	}
 	var blocks []*FileBlock
+	types := NewPreludeTypeScope("")
 	if info.IsDir() {
 		ctx, blocks, err = parseDirBlocks(ctx, path)
 		if err != nil {
@@ -100,7 +112,6 @@ func CompileJS(ctx context.Context, path string, opts JSOptions) (string, error)
 			return "", fmt.Errorf("no .dang files in %s", path)
 		}
 		ctx = withModuleScope(ctx, &moduleScope{label: "dir:" + path})
-		types := NewPreludeTypeScope("")
 		if err := InferDirectoryFiles(ctx, blocks, types, hm.NewSimpleFresher()); err != nil {
 			return "", ConvertInferError(err)
 		}
@@ -121,10 +132,15 @@ func CompileJS(ctx context.Context, path string, opts JSOptions) (string, error)
 		node := parsed.(*FileBlock)
 		node.Forms = InjectAutoImports(ctx, node.Forms)
 		ctx = withModuleScope(ctx, &moduleScope{label: "file:" + path})
-		if _, err := Infer(ctx, NewPreludeTypeScope(""), node, true); err != nil {
+		if _, err := Infer(ctx, types, node, true); err != nil {
 			return "", ConvertInferError(err)
 		}
 		blocks = []*FileBlock{node}
+	}
+	if opts.Checked != nil {
+		if err := opts.Checked(&CheckedModule{types: types, files: blocks}); err != nil {
+			return "", err
+		}
 	}
 	g := newJSGen(opts)
 	for {

@@ -244,18 +244,11 @@ func mustUse(t hm.Type) string {
 			return "query"
 		case isGraphQLMutation(x):
 			return "mutation"
-		case isWebCmd(x):
+		case isStdWebType(x, "Cmd"):
 			return "command"
 		}
 	}
 	return ""
-}
-
-// isWebCmd reports whether t is the Cmd of std Web.
-func isWebCmd(t *Type) bool {
-	o := t.Origin()
-	m := o.homeModule
-	return o.Named == "Cmd" && m != nil && m.dang != nil && m.dang.std && m.dang.dir == "std/web"
 }
 
 // passesDropOn reports whether n hands its value going nowhere on to its

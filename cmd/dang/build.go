@@ -29,8 +29,8 @@ With --target web, the module is a web app (see dang serve), written to the
 directory -o names as a static site: index.html, the app compiled to JS as
 app.js, the script running it as client.js, and the directory's style.css,
 or a default. Any static file server can serve it, from any path. An app
-querying or mutating GraphQL is refused: its requests need dang serve,
-which holds the credentials.
+querying or mutating GraphQL, itself or through a module it imports, is
+refused: its requests need dang serve, which holds the credentials.
 
 The JS backend is experimental: constructs it can't compile yet are
 reported, and with --allow-unsupported compiled to raise when reached.`,
@@ -48,17 +48,26 @@ reported, and with --allow-unsupported compiled to raise when reached.`,
 			if site && global != "Dang" {
 				return fmt.Errorf("--target web needs the global Dang, which the page's script runs")
 			}
-			js, err := dang.CompileJS(cmd.Context(), args[0], dang.JSOptions{Global: global, Dev: dev})
+			opts := dang.JSOptions{Global: global, Dev: dev}
 			var unsupported *dang.JSCompileError
+			if site {
+				files, err := web.SiteFiles(cmd.Context(), args[0], opts)
+				if errors.As(err, &unsupported) && allowUnsupported {
+					fmt.Fprintln(os.Stderr, err)
+					err = nil
+				}
+				if err != nil {
+					return err
+				}
+				return web.WriteSite(files, out)
+			}
+			js, err := dang.CompileJS(cmd.Context(), args[0], opts)
 			if errors.As(err, &unsupported) && allowUnsupported {
 				fmt.Fprintln(os.Stderr, err)
 				js, err = unsupported.Output, nil
 			}
 			if err != nil {
 				return err
-			}
-			if site {
-				return web.WriteSite(args[0], js, out)
 			}
 			if out == "" || out == "-" {
 				_, err = fmt.Fprint(cmd.OutOrStdout(), js)
