@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"weak"
 
 	"github.com/vito/dang/v2/pkg/hm"
 )
@@ -81,10 +82,40 @@ func typeRefArgs(args [][]TypeNode, i int) []TypeNode {
 	return nil
 }
 
-// instanceTable interns a generic type's instances.
+// instanceTable interns a generic type's instances, for as long as anything
+// else holds them: a type outlives programs that instantiate it with types of
+// their own when a cache keeps its module (see WithStdModuleCache), which must
+// not keep every program's types too.
 type instanceTable struct {
-	mu   sync.Mutex
-	byKey map[string][]*Type
+	mu    sync.Mutex
+	byKey map[string][]weak.Pointer[Type]
+	// size counts byKey's instances, those that are gone included, which are
+	// dropped once there are sweepAt.
+	size, sweepAt int
+}
+
+// minInstanceSweep is the least instances a table drops those gone at.
+const minInstanceSweep = 64
+
+// add interns inst under key. Dropping what is gone only once the table has
+// doubled since it last did costs each instance added a constant share, and
+// keeps the table within twice what is held.
+func (it *instanceTable) add(key string, inst *Type) {
+	if it.size >= max(it.sweepAt, minInstanceSweep) {
+		it.size = 0
+		for k, insts := range it.byKey {
+			insts = slices.DeleteFunc(insts, func(p weak.Pointer[Type]) bool { return p.Value() == nil })
+			if len(insts) == 0 {
+				delete(it.byKey, k)
+				continue
+			}
+			it.byKey[k] = insts
+			it.size += len(insts)
+		}
+		it.sweepAt = 2 * it.size
+	}
+	it.byKey[key] = append(it.byKey[key], weak.Make(inst))
+	it.size++
 }
 
 // IsGeneric reports whether t is a generic type's origin: declared with
@@ -120,13 +151,13 @@ func (t *Type) Instantiate(args []hm.Type) *Type {
 	origin.ensureInstances()
 	origin.instances.mu.Lock()
 	defer origin.instances.mu.Unlock()
-	for _, inst := range origin.instances.byKey[key] {
-		if typeArgsEq(inst.typeArgs, args) {
+	for _, p := range origin.instances.byKey[key] {
+		if inst := p.Value(); inst != nil && typeArgsEq(inst.typeArgs, args) {
 			return inst
 		}
 	}
 	inst := origin.newInstance(args)
-	origin.instances.byKey[key] = append(origin.instances.byKey[key], inst)
+	origin.instances.add(key, inst)
 	return inst
 }
 
@@ -160,7 +191,7 @@ func (t *Type) ensureInstances() {
 	instancesInit.Lock()
 	defer instancesInit.Unlock()
 	if t.instances == nil {
-		t.instances = &instanceTable{byKey: map[string][]*Type{}}
+		t.instances = &instanceTable{byKey: map[string][]weak.Pointer[Type]{}}
 	}
 }
 
