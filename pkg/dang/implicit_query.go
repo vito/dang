@@ -176,6 +176,75 @@ func evalImplicitQuery(ctx context.Context, scope ValueScope, n Node, plan *quer
 	return (&queryBlockNode{plan: plan, body: n}).Eval(ctx, scope)
 }
 
+// canFail reports whether making the plan's Query or Mutation, in env, can
+// raise: evaluating its arguments, or encoding them. Conservative as
+// rescueOperandCanFail is, it is false only of arguments that are plain data.
+func (p *queryPlan) canFail(env hm.Env) bool {
+	for _, v := range p.vars {
+		at := env
+		if v.field != nil {
+			// A named fragment's are read where it is declared.
+			at = v.field.origin.argEnv(env)
+		}
+		if c, ok := v.node.(*Coerce); ok && !alwaysEncodes(c.Target) {
+			return true
+		}
+		// What is of these types is passed as it is: nothing is decoded.
+		if !alwaysEncodes(argumentType(v.node)) || rescueOperandCanFail(at, uncoerced(v.node)) {
+			return true
+		}
+	}
+	return false
+}
+
+// alwaysEncodes reports whether every value of t encodes as a variable: a
+// text, an Int, a Boolean, an enum, or a list of those. (A Float may be NaN, and
+// an object hold one.)
+func alwaysEncodes(t hm.Type) bool {
+	for {
+		elem, ok := listElementTarget(t)
+		if !ok {
+			break
+		}
+		t = elem
+	}
+	switch t := unwrapNonNull(t).(type) {
+	case hm.TypeVariable, hm.NullableTypeVariable:
+		return true // null
+	case *Type:
+		return t == StringType || t == IDType || t == IntType || t == BooleanType || t.Kind == EnumKind
+	}
+	return false
+}
+
+// failsAtHost says why a rescue around the plan's expression catches nothing,
+// and where to handle the failure instead, advised as its refusals are.
+func (p *queryPlan) failsAtHost() string {
+	what, done, perform := "query", "fetches", "fetch"
+	if p.mutation {
+		what, done, perform = "mutation", "performs", "send"
+	}
+	if p.advice.config != "" {
+		return p.advice.asScript("GraphQL only describes a " + what)
+	}
+	msg := fmt.Sprintf("on the web target this only describes a %s — nothing is sent inside the rescue; it fails where a host %s it, and its command's .rescuing handles that", what, done)
+	if p.advice.web {
+		return msg + fmt.Sprintf(": `emit %s(...).map { data => ... }.rescuing { err => ... }`", perform)
+	}
+	return msg + webAside(perform)
+}
+
+// defaultedOperation marks err, the error of `left ?? right` of the types lt
+// and rt, where one side is a Query or a Mutation and the other the data it
+// would bring. The error of a left one says that a Query was wanted, of the
+// fallback, which wantsQuery would take for a query's of the wrong data.
+func defaultedOperation(ctx context.Context, lt, rt hm.Type, err error) error {
+	if op := operationHeld(lt); op != nil && operationHeld(rt) == nil && isWebTarget(ctx) {
+		return &queryAsDataError{error: err, mutation: isGraphQLMutation(op), build: buildTargetOf(ctx)}
+	}
+	return queryAsData(ctx, rt, err)
+}
+
 // queryAsDataError marks a type error as a GraphQL.Query used where its
 // data was wanted on the web target (see PitfallQueryAsData), or, with
 // mutation set, a GraphQL.Mutation (see PitfallMutationAsData).

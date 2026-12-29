@@ -1035,7 +1035,7 @@ func (d *Default) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.T
 		// Unify types with subtyping support for nullable/NonNull compatibility
 		subs, err := hm.Assignable(rt, lt)
 		if err != nil {
-			return nil, err
+			return nil, defaultedOperation(ctx, lt, rt, err)
 		}
 
 		// Return the right type (the fallback value type) with substitutions

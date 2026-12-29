@@ -1,0 +1,33 @@
+import Test
+
+# Nothing is sent where GraphQL is described, so a rescue around it catches only
+# what its arguments raise. One around arguments that can't is warned of.
+fragment People on Query {{people: users(first: 2).{{name}}}}
+
+let checked(name: String!): String! {
+  if (name == "") { raise "no name" }
+  name
+}
+
+let who = "ann"
+
+print(serverName rescue {
+  e: Error! => "none"
+})
+print(user(name: who).{{name}} rescue null)
+print(search(query: "a", status: UP).{{... on User {{ name }}}} rescue {
+  else => "none"
+})
+print(Test.{{...People}} rescue "none")
+print(Mutation.rename(from: "a", to: who)!.name rescue "none")
+
+# These may raise as they are made, and are rescued, without a warning.
+print(user(name: checked("")).{{name}} rescue {
+  e: Error! => e.message
+})
+print(Mutation.addUser(name: checked("")).name rescue {
+  e: Error! => e.message
+})
+print(user(name: checked("bo")).{{name}} rescue {
+  e: Error! => e.message
+})

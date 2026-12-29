@@ -7,3 +7,5 @@ Error: cannot use String! as GraphQL.Mutation[String!]!
                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
    5 | 
      |
+     = hint: on the web target this is a mutation, not its data: nothing is sent until a host performs it, once, so return the mutation or pass it on, and use its data where it is sent (a web app imports Web and emits `send(...)`)
+     = docs: https://danglang.org/web-apps#web-mutations

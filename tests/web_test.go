@@ -29,9 +29,11 @@ var ansiCodes = regexp.MustCompile("\x1b\\[[0-9;]*m")
 // --server), and compiled to JS (dang serve, dang build). They must agree:
 //
 //   - a case with a golden, testdata/web/<case>.golden, is refused by all
-//     three with that text (go test ./tests -update writes it);
-//   - any other is accepted by all three, and its JS, run under node, prints
-//     what the interpreter printed: its asserts hold in both.
+//     three with that text, or accepted by all three with those warnings (go
+//     test ./tests -update writes it);
+//   - any other is accepted by all three, without a warning;
+//   - the JS of one accepted, run under node, prints what the interpreter
+//     printed: its asserts hold in both.
 func TestWeb(t *testing.T) {
 	shared, cases := webCases(t)
 	// A golden is a case's: one left behind by a case renamed or deleted
@@ -53,41 +55,47 @@ func TestWeb(t *testing.T) {
 			t.Parallel()
 			root, dir := stageWebCase(t, shared, entry)
 
-			ctx := context.Background()
-			var printed bytes.Buffer
-			_, runErr := dang.RunDir(ioctx.StdoutToContext(ctx, &printed), dir, false)
-			mod, loadErr := dang.LoadDir(dang.ContextWithTarget(ctx, dang.TargetWeb), dir, dang.LoadOptions{})
+			// warning is a context whose warnings go to w.
+			warning := func(w *bytes.Buffer) context.Context {
+				return ioctx.StderrToContext(context.Background(), w)
+			}
+			var printed, runWarned, loadWarned, jsWarned bytes.Buffer
+			_, runErr := dang.RunDir(ioctx.StdoutToContext(warning(&runWarned), &printed), dir, false)
+			mod, loadErr := dang.LoadDir(dang.ContextWithTarget(warning(&loadWarned), dang.TargetWeb), dir, dang.LoadOptions{})
 			if loadErr == nil {
 				mod.Close()
 			}
-			js, jsErr := dang.CompileJS(ctx, dir, dang.JSOptions{})
+			js, jsErr := dang.CompileJS(warning(&jsWarned), dir, dang.JSOptions{})
 
-			verdict := func(err error) string {
-				if err == nil {
-					return ""
+			verdict := func(warned bytes.Buffer, err error) string {
+				said := warned.String()
+				if err != nil {
+					said += err.Error()
 				}
 				// Paths as the case is in the repository: web/<case>...
-				return strings.ReplaceAll(ansiCodes.ReplaceAllString(err.Error(), ""), root+string(filepath.Separator), "")
+				return strings.ReplaceAll(ansiCodes.ReplaceAllString(said, ""), root+string(filepath.Separator), "")
 			}
-			want := verdict(runErr)
-			for what, err := range map[string]error{"LoadDir": loadErr, "CompileJS": jsErr} {
-				if got := verdict(err); got != want {
+			want := verdict(runWarned, runErr)
+			for what, got := range map[string]string{
+				"LoadDir":   verdict(loadWarned, loadErr),
+				"CompileJS": verdict(jsWarned, jsErr),
+			} {
+				if got != want {
 					t.Errorf("%s and RunDir disagree\nRunDir:\n%s\n%s:\n%s", what, want, what, got)
 				}
 			}
 
 			goldenFile := filepath.Join("web", name+".golden")
-			if runErr != nil {
-				if _, err := os.Stat(filepath.Join("testdata", goldenFile)); err != nil && !golden.FlagUpdate() {
-					t.Fatalf("refused, and has no testdata/%s: if it should be, write it with -update\n%s", goldenFile, want)
-				}
+			_, err := os.Stat(filepath.Join("testdata", goldenFile))
+			switch {
+			case want != "" && err != nil && !golden.FlagUpdate():
+				t.Fatalf("refused or warned of, and has no testdata/%s: if it should be, write it with -update\n%s", goldenFile, want)
+			case want != "":
 				golden.Assert(t, want, goldenFile)
-				return
+			case err == nil:
+				t.Fatalf("accepted, but testdata/%s holds what was said of it: delete it", goldenFile)
 			}
-			if _, err := os.Stat(filepath.Join("testdata", goldenFile)); err == nil {
-				t.Fatalf("accepted, but testdata/%s holds the error it was refused with: delete it", goldenFile)
-			}
-			if node == "" || t.Failed() {
+			if runErr != nil || node == "" || t.Failed() {
 				return
 			}
 			bundle := filepath.Join(root, "main.js")

@@ -1,0 +1,50 @@
+Warning: this rescue can never fire: on the web target this only describes a query — nothing is sent inside the rescue; it fails where a host fetches it, and its command's .rescuing handles that (a web app imports Web and emits `fetch(...)`)
+  --> web/rescue_never_fires.dang:14:7
+     |
+  12 | let who = "ann"
+  13 | 
+  14 | print(serverName rescue {
+             ^^^^^^^^^^^^^^^^^^^
+  15 |   e: Error! => "none"
+  16 | })
+     |
+Warning: this rescue can never fire: on the web target this only describes a query — nothing is sent inside the rescue; it fails where a host fetches it, and its command's .rescuing handles that (a web app imports Web and emits `fetch(...)`)
+  --> web/rescue_never_fires.dang:17:7
+     |
+  15 |   e: Error! => "none"
+  16 | })
+  17 | print(user(name: who).{{name}} rescue null)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  18 | print(search(query: "a", status: UP).{{... on User {{ name }}}} rescue {
+  19 |   else => "none"
+     |
+Warning: this rescue can never fire: on the web target this only describes a query — nothing is sent inside the rescue; it fails where a host fetches it, and its command's .rescuing handles that (a web app imports Web and emits `fetch(...)`)
+  --> web/rescue_never_fires.dang:18:7
+     |
+  16 | })
+  17 | print(user(name: who).{{name}} rescue null)
+  18 | print(search(query: "a", status: UP).{{... on User {{ name }}}} rescue {
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  19 |   else => "none"
+  20 | })
+     |
+Warning: this rescue can never fire: on the web target this only describes a query — nothing is sent inside the rescue; it fails where a host fetches it, and its command's .rescuing handles that (a web app imports Web and emits `fetch(...)`)
+  --> web/rescue_never_fires.dang:21:7
+     |
+  19 |   else => "none"
+  20 | })
+  21 | print(Test.{{...People}} rescue "none")
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  22 | print(Mutation.rename(from: "a", to: who)!.name rescue "none")
+  23 | 
+     |
+Warning: this rescue can never fire: on the web target this only describes a mutation — nothing is sent inside the rescue; it fails where a host performs it, and its command's .rescuing handles that (a web app imports Web and emits `send(...)`)
+  --> web/rescue_never_fires.dang:22:7
+     |
+  20 | })
+  21 | print(Test.{{...People}} rescue "none")
+  22 | print(Mutation.rename(from: "a", to: who)!.name rescue "none")
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  23 | 
+  24 | # These may raise as they are made, and are rescued, without a warning.
+     |

@@ -1,0 +1,4 @@
+import Test
+
+# Two operations, neither used as its data: no hint that one is.
+let either = serverName ?? Mutation.addUser(name: "b").name
