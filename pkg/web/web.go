@@ -49,16 +49,14 @@
 // Every GraphQL request goes to the app's own import of its name, whichever
 // module describes it: an app is refused when it is loaded if its dang.toml
 // doesn't configure an import that it, or a native module it imports, queries
-// (see checkClients). Its code never sends one itself: the JS backend doesn't
-// compile code that would, and on the server it is refused too (see
-// checkSends).
+// (see checkClients). Its code never sends one itself: on the web target what
+// would is a type error, and neither host runs what isn't (see checkSends).
 //
 // A mutation (Web's send, a Mutation as data) is a command performed the
-// same way, and exactly once per command emitted: the page performs the
-// commands of each step once; on the server a command's request is sent
-// once however often its id is posted (see visitor.perform), and compiled
-// to JS the proxy relays each request it is posted, keeping no mutation's
-// response (see graphqlProxy). No part of a host sends a request again.
+// same way, its request sent once: the page performs the commands of each
+// step once, and one it posts again, or its browser does, is sent on by
+// neither host (see visitor.perform, and graphqlProxy.mutate). Nor does any
+// part of a host send a request again.
 // What a host can't know is whether a mutation whose response never
 // arrived ran: it answers with an error, as for any request that failed.
 //

@@ -96,7 +96,7 @@ type People implements Component[Msg!] {
   answered, so it reads what the mutation wrote; `.rescuing` makes `Failed`
   of an error in either
 - the host sends each mutation command once: never again, whatever comes
-  back (see [#exactly-once]). A command emitted twice is two mutations,
+  back (see [#one-request-each]). A command emitted twice is two mutations,
   though: `update` ignores `Add` while `busy`, so a second name can't be
   sent before the first has answered. (Disabling the button isn't enough:
   a click can arrive before the page renders it disabled.)

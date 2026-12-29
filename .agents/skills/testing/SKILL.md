@@ -59,7 +59,7 @@ compiled to JS (`dang serve`, `dang build`). The three must agree:
   use `rescue` for what it raises: both backends run it.
 
 Import HTML and Web only where a case uses them: a function declaring
-`emits Cmd[String!]` emits Web's commands without a component. To add a case,
+`emits Cmd[String!]!` emits Web's commands without a component. To add a case,
 write it and run `go test ./tests/ -run TestWeb/my_case -update` (or the
 `update` Dagger function) for its golden. Comments near the error are in the
 golden's snippet.

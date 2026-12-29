@@ -121,15 +121,16 @@ answer to a command.
   browser that takes more than 16 answers handled ahead of an event, as when an
   update emits 17 `loadItem`s and then a `focus` that takes the visitor out of a
   field they changed.
-- **An import is sent a request once,** a query's or a mutation's. If its response is lost, or takes more
-  than two minutes, its command is answered with an error, for `rescuing` to
-  handle: whether the import ran it isn't known.
+- **No host sends an import a request again,** a query's or a mutation's. If
+  its response is lost, or takes more than two minutes, its command is answered
+  with an error, for `rescuing` to handle: whether the import ran it isn't
+  known.
 - **With `--server`, a page outlasts a cut connection.** It posts again what got
-  no reply, until it gets one, and the server handles each event, answer and
-  query once however often it is posted. Events meanwhile wait in the page, in
-  order, and are handled once it is back. They are lost with the page, if it is
-  closed or reloaded first, and with its session, if the server has forgotten it
-  or restarted.
+  no reply, until it gets one, and the server handles each event, answer, query
+  and mutation once however often it is posted. Events meanwhile wait in the
+  page, in order, and are handled once it is back. They are lost with the page,
+  if it is closed or reloaded first, and with its session, if the server has
+  forgotten it or restarted.
 - **With `--server`, one event or answer is at most 40 MiB as sent,** which has
   room for all a browser stores for a site (about 5 million characters), in one
   `loadItem`. A larger one, from a field say, is refused, and the error goes to
@@ -322,13 +323,13 @@ let removing(id: ID!): Cmd[Msg!]! {
 - an input object is sent as a variable, built with its constructor, `UpdateUserInput(name: to)`, or as a record written where the input is expected, `{{name: to}}`, whose fields are typed by the input's (a bare `null`, a bare enum value). A field left out is left out of the variable; a field written `null` is sent as null, which an API may read as "clear this field"
 - a mutation, a query or a command whose value goes nowhere does nothing, so it is refused wherever it is written (see [#dropped-results]): a statement (`Mutation.deleteUser(id: id)` on a line of its own, which sends it in a script), the tail of an `if`, a `case` arm or a block used as one, the block of `each` or any function that ignores what its block gives, a `let` nothing in its block reads, and `send(...)` or `fetch(...)` without `emit`: `this mutation is never sent: its value is dropped here; on the web target a mutation only describes a change: send it, emit send(...).map { data => ... }` (in a file that doesn't import Web, `… return it, or pass it on, for the host to send (a web app imports Web and emits send(...))`), `this command is never performed: … emit it`. Emit it, or return it to a caller that does
 
-#### One request each {#exactly-once}
+#### One request each {#one-request-each}
 
 **The host sends a mutation command's request to the import once.** That is
 a property of the hosts, which the app can't lose:
 
 - a runtime hands its host each command once, with the step that emitted it, and the page performs it once: re-rendering a view performs nothing
-- compiled to JS, the page posts the request to the proxy in one `fetch`, never tried again, and the proxy relays every mutation it is posted: it keeps no mutation's response, whatever `--graphql-ttl` says, and answers none from what it keeps. Relaying one makes it forget what it keeps of that import's queries, so a query chained on a mutation reads what it wrote
+- compiled to JS, the page posts the request to the proxy in one `fetch`, never tried again. A browser may post it again by itself, where it finds the connection cut; the post is keyed by the command, and the proxy answers one made again as the first, sending nothing. Two commands are two requests, alike as they may be: `--graphql-ttl` keeps no mutation's response. A page that goes away leaves its mutation to finish. Relaying one makes it forget what it keeps of that import's queries, so a query chained on a mutation reads what it wrote
 - with `--server`, the client posts the command's id and the server sends the request the runtime holds for it. Asked for the same id again (by a page whose connection was cut before the reply, or one restored from the browser's cache), the server sends nothing: the command is answered already, or its request went and its answer failed, which is an error. A request that went has its answer dispatched even if the page left meanwhile, so the visitor's runtime knows what came of it. A client can't answer a mutation itself
 - nothing in Web sends a request again, and nothing that refetches could be given a mutation: `fetch` takes no `Mutation`, and only `fetch` and `send` make a GraphQL command. The runtime refuses a `graphql` command built by hand (`Cmd("graphql", "query", args: m.request)`), the same on both hosts, and a host sends the request `fetch` or `send` put in a command, whatever its `args` say
 - no host retries a failed request. The only re-sending underneath is HTTP's own, of a request the import provably never received
