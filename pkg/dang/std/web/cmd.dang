@@ -39,7 +39,8 @@ type Cmd[m] {
   }
 
   """
-  The command answering with f of its result.
+  The command answering with f of its result. f replaces decode, and with it
+  what a rescuing or a map called before made of decode: call those after it.
   """
   decoding(&f(result: String!): m): Cmd[m]! {
     self.decode = f
@@ -63,8 +64,10 @@ type Cmd[m] {
 
   """
   The message for an error decode or next raised, a failed query's, say. A
-  pure function, stored in the command; without one (see rescuing), the error
-  is the host's.
+  pure function, stored in the command; without one, it raises the error
+  again, which is then the host's. For a chained command, rescuing sets it.
+  For any other, rescuing makes its message in decode instead, which then
+  raises nothing for this to handle, and leaves this raising.
   """
   &fail(error: Error!): m = { e => raise e }
 

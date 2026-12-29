@@ -76,6 +76,26 @@ assert { picky.rescuing { e => "second: ${e.message}" }.respond("\"bad\"") == "s
 assert { raised(picky.rescuing { e => "second" }) == "first" }
 assert { load.rescuing { e => "rescued" }.respond("\"fine\"") == "fine" }
 
+# On a command that isn't chained, rescuing is in decode: fail still raises, and
+# a decoding after it replaces it.
+type Oops implements Error {
+  message: String!
+}
+
+assert {
+  (
+    load.rescuing { e => "rescued" }.fail(Oops("x")) rescue {
+      e: Error! => "raised: ${e.message}"
+    }
+  ) == "raised: x"
+}
+assert {
+  raised(load.rescuing { e => "rescued" }.decoding { r => raise "no good" }) == "raised: no good"
+}
+assert {
+  raised(load.decoding { r => raise "no good" }.rescuing { e => "rescued" }) == "rescued"
+}
+
 # A chained command's answer makes the next command; an error anywhere in the
 # chain goes to its rescuing.
 let chain = answered("a").andThen { a => answered("${a}.b") }.andThen { b =>
