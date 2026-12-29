@@ -7,10 +7,13 @@ package dang
 // answer.
 
 import (
+	"context"
 	"errors"
 	"fmt"
+	"slices"
 
 	"github.com/vito/dang/v2/pkg/hm"
+	"github.com/vito/dang/v2/pkg/querybuilder"
 )
 
 // CheckedModule is a type-checked program: a directory module or a script,
@@ -135,4 +138,33 @@ func (m *CheckedModule) Operations() []GraphQLOperation {
 // operationOf is the operation p describes, in a block of module.
 func (p *queryPlan) operationOf(module string) GraphQLOperation {
 	return GraphQLOperation{Module: module, Import: p.api, Document: p.document, Mutation: p.mutation}
+}
+
+// GraphQLRuns is where the program runs GraphQL itself, rather than describing
+// it in a query block or a mutation block: a selection from an import or a
+// GraphQL object, GraphQL.run and GraphQL.send. Each is found once, in the
+// order met.
+//
+// It is what the JS backend refuses to compile for that reason, so a host that
+// interprets the program can refuse the same: anything in the module itself,
+// and what it reaches of the modules it imports.
+func (m *CheckedModule) GraphQLRuns() []*SourceLocation {
+	g := newJSGen(JSOptions{})
+	_, _ = g.program(m.files, false)
+	var locs []*SourceLocation
+	for _, n := range g.gqlRuns {
+		loc := n.GetSourceLocation()
+		if loc != nil && !slices.ContainsFunc(locs, func(l *SourceLocation) bool { return *l == *loc }) {
+			locs = append(locs, loc)
+		}
+	}
+	return locs
+}
+
+// ContextRefusingGraphQL returns ctx for running code that may not send
+// GraphQL requests: where it would send one, reason is raised instead. A web
+// app's host, which sends the app's GraphQL for it, evaluates the app under it.
+// Reading an import's schema isn't refused.
+func ContextRefusingGraphQL(ctx context.Context, reason error) context.Context {
+	return querybuilder.ContextRefusing(ctx, reason)
 }

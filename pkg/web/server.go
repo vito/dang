@@ -530,7 +530,11 @@ func (v *visitor) handleLocked(ctx context.Context, mod *dang.Module, src string
 	return v.become(ctx, session, next)
 }
 
+// eval evaluates src in session. The host sends the app's GraphQL (see
+// perform), so its code may not: what checkSends finds is refused as the app
+// loads, and this holds for anything it can't see.
 func eval(ctx context.Context, session *dang.Session, src string) (dang.Value, error) {
+	ctx = dang.ContextRefusingGraphQL(ctx, errSendsGraphQL)
 	snippet, err := session.Check(ctx, "", src)
 	if err != nil {
 		return nil, err

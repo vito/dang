@@ -43,6 +43,7 @@ import (
 	"github.com/vektah/gqlparser/v2/gqlerror"
 	"github.com/vito/dang/v2/pkg/hm"
 	"github.com/vito/dang/v2/pkg/introspection"
+	"github.com/vito/dang/v2/pkg/querybuilder"
 )
 
 // queryPlan is a query block's static form, or a mutation block's, built
@@ -1097,6 +1098,9 @@ func (n *queryBlockNode) client(ctx context.Context, scope ValueScope) (graphql.
 // JSON: errors the server answered with included; failing to reach it is
 // err.
 func sendGraphQL(ctx context.Context, client graphql.Client, document, variables, operation string) (string, error) {
+	if err := querybuilder.Refusal(ctx); err != nil {
+		return "", err
+	}
 	var vars map[string]any
 	dec := json.NewDecoder(strings.NewReader(variables))
 	dec.UseNumber()

@@ -35,6 +35,11 @@ type LoadOptions struct {
 	// before LoadDir returns. By default the module is only declared (see
 	// LoadDir).
 	Eager bool
+
+	// Checked, if set, is called with the module once it type-checks,
+	// before any of it, or of the modules it imports, runs: an error it
+	// returns is LoadDir's (see JSOptions.Checked).
+	Checked func(*CheckedModule) error
 }
 
 // Module is a directory module loaded by LoadDir: its type and value
@@ -172,6 +177,11 @@ func LoadDir(ctx context.Context, dir string, opts LoadOptions) (*Module, error)
 	types := NewPreludeTypeScope("")
 	if err := InferDirectoryFiles(ctx, blocks, types, hm.NewSimpleFresher()); err != nil {
 		return nil, withSourceText(ConvertInferError(err), m.sources)
+	}
+	if opts.Checked != nil {
+		if err := opts.Checked(&CheckedModule{types: types, files: blocks, sources: m.sources}); err != nil {
+			return nil, err
+		}
 	}
 
 	values := newDirectoryValueScope(types)

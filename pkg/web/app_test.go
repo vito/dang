@@ -3,10 +3,13 @@ package web
 import (
 	"context"
 	"maps"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"regexp"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/vito/dang/v2/pkg/dang"
@@ -267,6 +270,91 @@ func TestLibraryClients(t *testing.T) {
 				})
 			}
 		})
+	}
+}
+
+// sendsApp is the app of usersFiles loading from the library with load, whose
+// result is made a message there and then.
+func sendsApp(load string) string {
+	return strings.Replace(usersFiles["app/main.dang"], "emit Users.names.map { ns => Loaded(ns) }", load, 1)
+}
+
+// Only its host sends an app's GraphQL. Code that would send some itself, the
+// app's or a library's, by the library's own client, is refused as the app
+// loads: on the server where the JS backend refuses it, so not in what the app
+// never reaches of a library.
+func TestSendsGraphQLItself(t *testing.T) {
+	const direct = "\npub now: [{{name: String!}}!]! {\n  Test.users.{{name}}\n}\n"
+	configured := with(usersFiles, "app/dang.toml", usersFiles["app/dang.toml"]+testImport)
+	users := func(src string) string { return usersFiles["users/main.dang"] + src }
+	reached := sendsApp("names = Users.now.map { u => u.name }")
+	for name, tc := range map[string]struct {
+		files map[string]string
+		// at is where the server says it is, "" for an app accepted.
+		at string
+	}{
+		"a library's, reached":   {with(configured, "users/main.dang", users(direct), "app/main.dang", reached), filepath.Join("users", "main.dang") + ":13:14"},
+		"a library's, unreached": {with(configured, "users/main.dang", users(direct)), ""},
+		"a library's GraphQL.run": {
+			with(configured, "users/main.dang", users(strings.Replace(direct, "Test.users.{{name}}", "GraphQL.run(GraphQL.query { users.{{name}} })", 1)), "app/main.dang", reached),
+			filepath.Join("users", "main.dang") + ":13:3",
+		},
+		// Loading the library runs it.
+		"a library's top level": {with(configured, "users/main.dang", users("\nlet all = Test.users.{{name}}\n")), filepath.Join("users", "main.dang") + ":12:22"},
+		"its own, uncalled":     {with(configured, "app/main.dang", "import Test\n"+usersFiles["app/main.dang"]+"let all: Int! { users.{{name}}.length }\n"), filepath.Join("app", "main.dang")},
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir := writeApp(t, tc.files)
+			server, js := commands["serve --server"](t, dir), commands["serve"](t, dir)
+			if tc.at == "" {
+				if server != nil || js != nil {
+					t.Fatalf("on the server: %v\nin JS: %v\nwant both to accept it", server, js)
+				}
+				return
+			}
+			refuses(t, server, tc.at, "a web app doesn't send GraphQL itself", "query block")
+			refuses(t, js, "main.dang:", "GraphQL")
+		})
+	}
+}
+
+// What the check as the app loads can't see still sends nothing: here, what is
+// passed to a function the JS backend refuses, whose arguments its compiler,
+// which does the looking, never gets to.
+func TestSendsGraphQLUnseen(t *testing.T) {
+	var requests atomic.Int64
+	api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		requests.Add(1)
+		_, _ = w.Write([]byte(`{"data": {"users": [{"name": "ann"}]}}`))
+	}))
+	t.Cleanup(api.Close)
+	config := strings.Replace(testImport, "http://127.0.0.1:1/query", api.URL, 1)
+	for name, body := range map[string]string{
+		"a selection": "Test.users.{{name}}",
+		"GraphQL.run": "GraphQL.run(GraphQL.query { users.{{name}} })",
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir := writeApp(t, with(usersFiles,
+				"users/dang.toml", config,
+				"users/main.dang", "import Test\n\npub now: String! {\n  YAML.encode("+body+")\n}\n",
+				"app/dang.toml", usersFiles["app/dang.toml"]+config,
+				"app/main.dang", sendsApp("names = [Users.now]"),
+			))
+			host, err := NewHost(context.Background(), dir, Options{Server: true, Logf: t.Logf})
+			if err != nil {
+				t.Fatalf("seen as the app loads, so this tests nothing: %v", err)
+			}
+			t.Cleanup(host.Close)
+			rec := httptest.NewRecorder()
+			host.ServeHTTP(rec, httptest.NewRequest("GET", "/", nil))
+			if rec.Code != http.StatusInternalServerError {
+				t.Errorf("the page: %d %s, want its error", rec.Code, rec.Body)
+			}
+			contains(t, rec.Body.String(), "a web app doesn't send GraphQL itself")
+		})
+	}
+	if n := requests.Load(); n != 0 {
+		t.Errorf("the import got %d requests, want none", n)
 	}
 }
 

@@ -376,6 +376,9 @@ type jsGen struct {
 	pending []*jsDecl
 	fnID    int
 	errs    []string
+	// gqlRuns is the GraphQL the program would run itself, which is refused
+	// (see runsGraphQL).
+	gqlRuns []SourceLocatable
 
 	// callBreaks gives the blocks passed to one call, by name and trailing,
 	// one break id: a `break` in any of them exits that call.

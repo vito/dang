@@ -484,7 +484,25 @@ func (q *QueryBuilder) take(data any) error {
 	return decodeJSON(marshalled, q.bind)
 }
 
+type refusalKey struct{}
+
+// ContextRefusing returns ctx for code that may not send requests: Execute
+// returns reason instead.
+func ContextRefusing(ctx context.Context, reason error) context.Context {
+	return context.WithValue(ctx, refusalKey{}, reason)
+}
+
+// Refusal is why no request may be sent under ctx (see ContextRefusing), or
+// nil.
+func Refusal(ctx context.Context) error {
+	reason, _ := ctx.Value(refusalKey{}).(error)
+	return reason
+}
+
 func (q *QueryBuilder) Execute(ctx context.Context) error {
+	if err := Refusal(ctx); err != nil {
+		return err
+	}
 	if q.client == nil {
 		debug.PrintStack()
 		return fmt.Errorf("no client configured for selection")

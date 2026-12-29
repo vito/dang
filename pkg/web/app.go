@@ -29,6 +29,25 @@ func CheckApp(dir string) func(*dang.CheckedModule) error {
 	}
 }
 
+// errSendsGraphQL is a web app's code sending GraphQL itself.
+var errSendsGraphQL = errors.New("a web app doesn't send GraphQL itself: it describes a query in a query block, which its host sends (Web's query and fetch)")
+
+// checkSends checks that neither the app nor what it reaches of the modules it
+// imports sends GraphQL itself, as Test.users.{{name}} or GraphQL.run(q) does.
+// It would send it with the module's own client rather than the app's, and
+// keep the visitor waiting for the response. The JS backend refuses the same
+// code, so this is for the server.
+func checkSends(m *dang.CheckedModule) error {
+	var sends []string
+	for _, loc := range m.GraphQLRuns() {
+		sends = append(sends, fmt.Sprintf("%s:%d:%d: %s", loc.Filename, loc.Line, loc.Column, errSendsGraphQL))
+	}
+	if len(sends) == 0 {
+		return nil
+	}
+	return errors.New(strings.Join(sends, "\n"))
+}
+
 func checkDir(dir string) error {
 	info, err := os.Stat(dir)
 	if err != nil {

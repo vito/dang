@@ -46,7 +46,9 @@
 // Every GraphQL request goes to the app's own import of its name, whichever
 // module describes it: an app is refused when it is loaded if its dang.toml
 // doesn't configure an import that it, or a native module it imports, queries
-// (see checkClients).
+// (see checkClients). Its code never sends one itself: the JS backend doesn't
+// compile code that would, and on the server it is refused too (see
+// checkSends).
 //
 // The page is styled with the app directory's style.css, or else a default
 // (style.css here).
@@ -147,13 +149,18 @@ func NewHost(ctx context.Context, dir string, opts Options) (*Host, error) {
 	services := context.WithoutCancel(ctx)
 	start := time.Now()
 	if opts.Server {
-		mod, err := dang.LoadDir(services, dir, dang.LoadOptions{})
+		var refused error
+		mod, err := dang.LoadDir(dang.ContextRefusingGraphQL(services, errSendsGraphQL), dir, dang.LoadOptions{Checked: func(m *dang.CheckedModule) error {
+			if refused = CheckApp(dir)(m); refused == nil {
+				refused = checkSends(m)
+			}
+			return refused
+		}})
+		if refused != nil {
+			return nil, refused
+		}
 		if err != nil {
 			return nil, fmt.Errorf("loading %s: %w", dir, err)
-		}
-		if err := CheckApp(dir)(mod.Checked()); err != nil {
-			mod.Close()
-			return nil, err
 		}
 		opts.logf("loaded %s in %s", dir, time.Since(start).Round(time.Millisecond))
 		// The app's GraphQL imports, which its queries are sent with.

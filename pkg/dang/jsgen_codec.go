@@ -646,7 +646,7 @@ func (g *jsGen) builtinStatic(fn *jsFn, sc *jsScope, s *Select, c *FunCall, call
 		return g.failAt(s, "%s", msg), true
 	}
 	if mod == GraphQLModule && (def.Name == "run" || def.Name == "send") {
-		return g.failAt(s, "GraphQL.%s sends a request from the interpreter and waits for the response; compiled to JS, a program's queries and mutations are sent by its host", def.Name), true
+		return g.runsGraphQL(s, "GraphQL.%s sends a request from the interpreter and waits for the response; compiled to JS, a program's queries and mutations are sent by its host", def.Name), true
 	}
 	helper := "$B[" + jsQuote(mod.Named) + "]." + def.Name
 	if c == nil && !called {
