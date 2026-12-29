@@ -250,7 +250,11 @@
       let held = [];
       while (queue.length) {
         const [route, body] = queue.shift();
-        const res = await post(route, body, page + "." + ++posts);
+        // Every post says which view is on the page. The server keeps that
+        // one, and the one it replies with, until the next: the events that
+        // wait are all from this view, since a reply's is rendered only when
+        // none does.
+        const res = await post(route, { version: version(), ...body }, page + "." + ++posts);
         let cmds = res ? res.commands : [];
         if (res) html = res.html;
         try {

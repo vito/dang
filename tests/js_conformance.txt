@@ -490,4 +490,5 @@ pass test_variance.dang
 pass test_variance_methods.dang
 pass test_weak_bindings.dang
 pass test_web_commands.dang
+pass test_web_views.dang
 pass test_write_target_after_value.dang

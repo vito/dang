@@ -476,6 +476,50 @@ func TestClientInFlight(t *testing.T) {
 	})
 }
 
+// Events that outrun their replies are all handled, each once and in the view
+// it was fired from, however many there are: typed in one go, or while the
+// connection is cut, whether the server hears of an event before the cut or
+// only after.
+func TestClientBurst(t *testing.T) {
+	up := newUpstream(t)
+	const text = "the quick brown fox jumps"
+	onHosts(t, flightApp(t, up), func(t *testing.T, name string, host http.Handler) {
+		cut := []string{"/event", "/event", "/event"}
+		for when, h := range map[string]http.Handler{
+			"connected":               host,
+			"before the server hears": cuts(host, false, cut...),
+			"before the reply":        cuts(host, true, cut...),
+		} {
+			t.Run(when, func(t *testing.T) {
+				page := open(t, h)
+				page.run(`const text = "` + text + `";
+					for (let i = 1; i <= text.length; i++) fire("0", "input", {value: text.slice(0, i)});
+					for (let i = 0; i < 20; i++) fire("2", "click")`)
+				page.until("count 20, draft "+text+"<", `<input value="`+text+`"`)
+				if got := page.run(`return document.querySelector("input").value`); got != text {
+					t.Errorf("the input holds %q, want %q", got, text)
+				}
+				if got, want := page.run(`return document.getElementById("app").firstElementChild.dataset.version`), fmt.Sprint(len(text)+20); got != want {
+					t.Errorf("%v events were handled, want %s", got, want)
+				}
+				page.noErrors()
+				if name != "server" {
+					return // The page shows each view before the next event.
+				}
+				// All from the view with a on top, where the second click on
+				// its button isn't one on b.
+				page.run(`for (let i = 0; i < 20; i++) fire("2", "click")
+					fire("4.0.0", "click"); fire("4.0.0", "click"); fire("2", "click")`)
+				page.until("count 41", "remove b", "remove c")
+				if html := page.run("return html()").(string); strings.Contains(html, "remove a") {
+					t.Errorf("a wasn't removed:\n%s", html)
+				}
+				page.noErrors()
+			})
+		}
+	})
+}
+
 // Answers are handled as they come, not as they were asked for; and queries
 // that never answer, more than a browser opens connections for, hold up no
 // event.

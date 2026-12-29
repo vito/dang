@@ -1,0 +1,75 @@
+import HTML
+import Web
+
+# Which view an event is handled in: the one it was fired from, for as long as
+# the runtime has it, and never another.
+
+type Next {}
+type Drop { row: Int! }
+union Msg = Next | Drop
+
+# Each Next puts a new row where the last one's first was, so the button at a
+# path drops another row in every view.
+type Rows implements Component[Msg!] {
+  top: Int! = 0
+  dropped: [Int!]! = []
+
+  update(msg: Msg!): Rows! {
+    case (msg) {
+      n: Next! => { top += 1 }
+      d: Drop! => { dropped += [d.row] }
+    }
+    self
+  }
+
+  view: View[Msg!]! {
+    div { [top, top - 1].map { row => button("drop ${row}", onClick: Drop(row)) } }
+  }
+}
+
+let after(r: Runtime[Msg!]!, n: Int!): Runtime[Msg!]! {
+  Int.range(0, n).reduce(r) { r, i => r.dispatch(Next) }
+}
+
+let dropped(r: Runtime[Msg!]!): [Int!]! {
+  case (r.app) {
+    rows: Rows! => rows.dropped
+    else => []
+  }
+}
+
+let began: Runtime[Msg!]! = start(Rows)
+
+# The last 16 views are remembered, and one from further back is not taken for
+# another.
+assert { dropped(after(began, 16).fire(0, "0", "click")) == [0] }
+assert { dropped(after(began, 17).fire(0, "0", "click")) == [] }
+assert { after(began, 17).fire(0, "0", "click").version == 17 }
+
+# A view kept stays, however many events come from it: 40 here, each handled
+# in it. So does the one that was newest then, and none between them.
+let shown = after(began, 3).keep(3)
+let burst = Int.range(0, 40).reduce(shown) { r, i => r.fire(3, "1", "click").keep(3) }
+assert { burst.version == 43 }
+assert { dropped(burst) == Int.range(0, 40).map { i => 2 } }
+let later = after(burst, 40)
+assert { dropped(later.fire(3, "0", "click"))[40] == 3 }
+assert { dropped(later.fire(43, "1", "click"))[40] == 2 }
+assert { later.fire(42, "0", "click").version == later.version }
+
+# Only two are kept: the next keep lets go of what it doesn't name.
+let moved = after(later.keep(43), 40)
+assert { moved.fire(3, "0", "click").version == moved.version }
+assert { moved.fire(43, "0", "click").version == moved.version + 1 }
+assert { moved.fire(later.version, "0", "click").version == moved.version + 1 }
+
+# One the runtime no longer has can't be kept, nor one it is yet to make.
+let lost = after(moved.keep(3), 40)
+assert { lost.fire(3, "0", "click").version == lost.version }
+assert { after(began.keep(5), 40).fire(5, "0", "click").version == 40 }
+assert { after(began.keep(-1), 40).fire(-1, "0", "click").version == 40 }
+
+# Keeping changes neither the view nor the commands to perform.
+assert { shown.html == after(began, 3).html and shown.version == 3 }
+
+print("ok")

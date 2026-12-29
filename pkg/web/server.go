@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"html"
 	"net/http"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -108,7 +109,9 @@ func newVisitor(ctx context.Context, mod *dang.Module) (*visitor, error) {
 	if err != nil {
 		return nil, err
 	}
-	runtime, err := eval(ctx, session, "app")
+	// The page shows its first view, whatever is handled before it sends
+	// anything.
+	runtime, err := eval(ctx, session, "app.keep(app.version)")
 	if err != nil {
 		return nil, err
 	}
@@ -235,21 +238,38 @@ func fireSrc(ev wireEvent) string {
 }
 
 // wireAnswer is what the client sends when it performed a command that
-// answers: the command's id, and its result as JSON text.
+// answers: the command's id, and its result as JSON text; and the version of
+// the view on the page.
 type wireAnswer struct {
-	ID     int    `json:"id"`
-	Result string `json:"result"`
+	ID      int    `json:"id"`
+	Result  string `json:"result"`
+	Version int    `json:"version"`
 }
 
 func answerSrc(a wireAnswer) string {
 	return fmt.Sprintf("app.answer(%d, %s)", a.ID, dangString(a.Result))
 }
 
+// wireSync is what the client sends to ask for what is new: the version of the
+// view on the page.
+type wireSync struct {
+	Version int `json:"version"`
+}
+
+// keepSrc is the snippet src, which evaluates to a runtime, keeping two of its
+// views: the one of the given version, which the page shows, and its newest,
+// which the reply takes there. The page renders a reply's view only when no
+// event waits to be posted, so whatever it posts next comes from one of the
+// two, however many events waited and answers were handled meanwhile.
+func keepSrc(src string, version int) string {
+	return src + ".keep(" + strconv.Itoa(version) + ")"
+}
+
 // event fires a DOM event on the visitor's runtime.
 func (srv *server) event(w http.ResponseWriter, r *http.Request) {
 	var ev wireEvent
 	srv.serve(w, r, &ev, func(ctx context.Context, v *visitor, key string) (string, *response, error) {
-		res, err := v.handle(ctx, srv.mod, key, fireSrc(ev))
+		res, err := v.handle(ctx, srv.mod, key, keepSrc(fireSrc(ev), ev.Version))
 		return ev.Type + " " + ev.Path, res, err
 	})
 }
@@ -263,12 +283,20 @@ func (srv *server) answer(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// sync hands the client the runtime's view and commands as they are, changing
-// nothing: it asks after a query command it had performed settles, for what
-// its answer made.
+// sync hands the client the runtime's view and commands as they are,
+// dispatching nothing: it asks after a query command it had performed settles,
+// for what its answer made.
 func (srv *server) sync(w http.ResponseWriter, r *http.Request) {
-	srv.serve(w, r, &struct{}{}, func(ctx context.Context, v *visitor, key string) (string, *response, error) {
-		res, err := v.once(ctx, key, func() error { return nil })
+	var s wireSync
+	srv.serve(w, r, &s, func(ctx context.Context, v *visitor, key string) (string, *response, error) {
+		res, err := v.once(ctx, key, func() error {
+			// Its view is the same, and its commands are in the outbox.
+			next, _, err := v.evalLocked(ctx, srv.mod, keepSrc("app", s.Version))
+			if err == nil {
+				v.runtime = next
+			}
+			return err
+		})
 		return "sync", res, err
 	})
 }
@@ -287,7 +315,7 @@ func (v *visitor) answer(ctx context.Context, mod *dang.Module, key string, a wi
 		if isQuery {
 			return fmt.Errorf("command %d is a query or a mutation, which the server answers: post its id to /perform", a.ID)
 		}
-		return v.handleLocked(ctx, mod, answerSrc(a))
+		return v.handleLocked(ctx, mod, keepSrc(answerSrc(a), a.Version))
 	})
 }
 
@@ -322,14 +350,7 @@ func (v *visitor) once(ctx context.Context, key string, step func() error) (*res
 // requestLocked is the request of the query command sent with id, if it is
 // one the runtime waits for the answer of. v.mu is held.
 func (v *visitor) requestLocked(ctx context.Context, mod *dang.Module, id int) (string, bool, error) {
-	session, err := mod.NewSession(ctx)
-	if err != nil {
-		return "", false, err
-	}
-	if err := session.Rebind("app", v.runtime); err != nil {
-		return "", false, err
-	}
-	req, err := eval(ctx, session, fmt.Sprintf("app.request(%d)", id))
+	req, _, err := v.evalLocked(ctx, mod, fmt.Sprintf("app.request(%d)", id))
 	if err != nil {
 		return "", false, err
 	}
@@ -508,19 +529,8 @@ func (v *visitor) handle(ctx context.Context, mod *dang.Module, key, src string)
 }
 
 // handleLocked is handle, with v.mu held, leaving what it made to be taken.
-//
-// It evaluates src in a session of its own: every snippet joining a session
-// adds a frame to it, so one kept for the visitor would hold every runtime it
-// ever had.
 func (v *visitor) handleLocked(ctx context.Context, mod *dang.Module, src string) error {
-	session, err := mod.NewSession(ctx)
-	if err != nil {
-		return err
-	}
-	if err := session.Rebind("app", v.runtime); err != nil {
-		return err
-	}
-	next, err := eval(ctx, session, src)
+	next, session, err := v.evalLocked(ctx, mod, src)
 	if err != nil {
 		return err
 	}
@@ -528,6 +538,22 @@ func (v *visitor) handleLocked(ctx context.Context, mod *dang.Module, src string
 		return err
 	}
 	return v.become(ctx, session, next)
+}
+
+// evalLocked evaluates src with the visitor's runtime bound as app, in a
+// session of its own, which it returns too: every snippet joining a session
+// adds a frame to it, so one kept for the visitor would hold every runtime it
+// ever had. v.mu is held.
+func (v *visitor) evalLocked(ctx context.Context, mod *dang.Module, src string) (dang.Value, *dang.Session, error) {
+	session, err := mod.NewSession(ctx)
+	if err != nil {
+		return nil, nil, err
+	}
+	if err := session.Rebind("app", v.runtime); err != nil {
+		return nil, nil, err
+	}
+	val, err := eval(ctx, session, src)
+	return val, session, err
 }
 
 // eval evaluates src in session. The host sends the app's GraphQL (see

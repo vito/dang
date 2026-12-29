@@ -57,6 +57,9 @@ type Runtime[m] {
   """
   past: [View[m]!]! = []
 
+  # The views kept beside past's, however old they get (see keep).
+  let kept: [{{version: Int!, view: View[m]!}}!]! = []
+
   """
   The commands the last message emitted, for the host to perform, each with
   the id its answer goes back with (see answer).
@@ -76,8 +79,8 @@ type Runtime[m] {
   """
   The runtime after a DOM event in the view of the given version, at path:
   the child indexes from the view's root to the element with the handler,
-  joined with ".". An event nothing handles, or from a view too old to
-  remember, leaves it as it is, sending nothing.
+  joined with ".". An event nothing handles, or from a view no longer
+  remembered (see past and keep), leaves it as it is, sending nothing.
   """
   fire(
     version: Int!,
@@ -98,6 +101,22 @@ type Runtime[m] {
     } else {
       dispatch(h.decode(e))
     }
+  }
+
+  """
+  The runtime keeping two views until it is next told which: the one of the
+  given version, which its page shows, and tree, which the page is being sent.
+  For a host whose page is a connection away, called with each thing the page
+  sends: until the page sends another, its events come from one of the two,
+  however many messages are dispatched meanwhile.
+  """
+  keep(version: Int!): Runtime[m]! {
+    let shown = viewAt(version)
+    kept = [{{version: self.version, view: tree}}]
+    if (shown != null and version != self.version) {
+      kept += [{{version, view: shown}}]
+    }
+    self
   }
 
   """
@@ -200,7 +219,8 @@ type Runtime[m] {
     if (v == version) {
       tree
     } else if (v < version) {
-      past[version - v - 1]
+      let k = kept.find { k => k.version == v }
+      if (k == null) { past[version - v - 1] } else { k.view }
     } else {
       null
     }

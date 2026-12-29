@@ -122,9 +122,8 @@ const summarize = (xs) => {
     result.typeEmpty = summarize(
       await measure(page, 200, `const el = document.querySelector(".new-todo"); el.value = "draft " + i; el.dispatchEvent(new Event("input", { bubbles: true }));`),
     );
-    // Wait for each todo: on the server, events typed faster than it
-    // answers leave the page's view behind, and once it is more versions
-    // behind than the runtime remembers, its events are dropped.
+    // Wait for each todo, so that every one is added to a page that shows
+    // those before it.
     const addStart = Date.now();
     for (let i = 0; i < 100; i++) {
       await page.fill(".new-todo", "todo " + i);

@@ -160,6 +160,42 @@ func TestPerformNoQuery(t *testing.T) {
 	contains(t, view, `data-version="1"`)
 }
 
+// The view on the page takes its events however many answers are handled
+// before they come, which the page has yet to hear of: the one it said it
+// shows, or, should the reply reach it, the one it was sent.
+func TestPerformBehindPage(t *testing.T) {
+	const asks = 20
+	for _, shows := range []struct {
+		what    string
+		version int
+	}{{"shows", 0}, {"was sent", 2 * asks}} {
+		t.Run(shows.what, func(t *testing.T) {
+			f := newFlight(t, requestTimeout)
+			ids := make([]int, asks)
+			for i := range ids {
+				who := fmt.Sprintf("u%d", i)
+				f.up.release(who)
+				ids[i] = f.ask(0, who)
+			}
+			for _, id := range ids {
+				if rec := <-f.perform(context.Background(), id); rec.Code != http.StatusNoContent {
+					t.Fatalf("performing %d: %d %s", id, rec.Code, rec.Body)
+				}
+			}
+			// The first row there was a: here it is the last greeting.
+			view, _ := f.send("/event", wireEvent{Version: shows.version, Path: "4.0.0", Type: "click"})
+			contains(t, view, fmt.Sprintf(`data-version="%d"`, 3*asks+1), "remove hello u0", "remove hello u19", "remove b", "remove c")
+			if strings.Contains(view, "remove a") {
+				t.Errorf("a wasn't removed:\n%s", view)
+			}
+			// One it neither shows nor was sent is no longer known.
+			if again, _ := f.send("/event", wireEvent{Version: 7, Path: "4.0.0", Type: "click"}); again != view {
+				t.Errorf("an event from a view forgotten was handled:\n%s", again)
+			}
+		})
+	}
+}
+
 // A client that goes away once its query is sent changes nothing: the request
 // goes on, once, and the runtime takes its answer.
 func TestPerformDisconnect(t *testing.T) {
