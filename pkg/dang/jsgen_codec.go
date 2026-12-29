@@ -21,7 +21,9 @@ func (g *jsGen) coerce(fn *jsFn, sc *jsScope, c *Coerce, auto bool) string {
 	}
 	v := g.exprAuto(fn, sc, c.Expr, auto)
 	if c.handoff != nil {
-		v = g.handOff(fn, sc, c, v)
+		kept := g.kept
+		g.keep, g.kept = nil, nil
+		v = g.handOff(sc, c, v, kept)
 	}
 	if !coerceAtRuntime(c) {
 		// Anything else is a String becoming a custom scalar, if anything.
@@ -120,6 +122,13 @@ func branchesHoldDecoded(n Node) bool {
 		return holdsDecoded(t)
 	}
 	return false
+}
+
+// mayBeDecoded reports whether t is Decoded or Decoded!, or a type variable,
+// which may stand for one.
+func mayBeDecoded(t hm.Type) bool {
+	_, isVar := typeVarOf(t)
+	return isVar || isDecodedType(t)
 }
 
 // isDecodedType reports whether t is Decoded or Decoded!.
@@ -461,8 +470,29 @@ func (g *jsGen) objectDesc(t *Type, none string) string {
 			g.descLocal[g.descBuilding[n-1]] = d
 		}
 	}
-	return fmt.Sprintf(`{k: "obj", nm: %s, mk: %s, p: [%s], kn: {%s}}`,
-		jsQuote(t.Name()), mk, strings.Join(ps, ", "), strings.Join(known, ", "))
+	return fmt.Sprintf(`{k: "obj", nm: %s, mk: %s, p: [%s], kn: {%s}%s}`,
+		jsQuote(t.Name()), mk, strings.Join(ps, ", "), strings.Join(known, ", "), g.descArgs(t, c))
+}
+
+// descArgs is the part of the descriptor of t, of the class c, saying what the
+// type parameters of the instances made by it stand for, which it passes their
+// factory. Those that are type variables where the decoding code is aren't
+// known here.
+func (g *jsGen) descArgs(t *Type, c *jsClass) string {
+	vars := classVars(c)
+	if len(vars) == 0 {
+		return ""
+	}
+	args := make([]string, len(vars))
+	for i, cv := range vars {
+		args[i] = "void 0"
+		if targs := t.TypeArgs(); cv.index < len(targs) && len(targs[cv.index].FreeTypeVar()) == 0 && !recordHoldsVars(targs[cv.index]) {
+			args[i] = g.typeConst(targs[cv.index])
+		} else {
+			g.classNodes(c).made[cv.index].lose("decoding data into " + t.String())
+		}
+	}
+	return ", y: [" + strings.Join(args, ", ") + "]"
 }
 
 // descTable is the program's $D table: each entry built on first use, after
@@ -527,7 +557,7 @@ func (g *jsGen) blockImport(fn *jsFn, sc *jsScope, n *ImportDecl) {
 		return
 	}
 	sub := g.importedModule(n)
-	fn.emit(g.loadOf(sub) + "();")
+	fn.emit(g.loadCall(sub))
 	sc.vars[n.Name.Name] = &jsVar{ns: sub}
 	sc.imports = append(sc.imports, sub)
 }

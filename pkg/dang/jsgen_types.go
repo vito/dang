@@ -2,6 +2,7 @@ package dang
 
 import (
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 
@@ -17,10 +18,12 @@ import (
 //
 //   - A function whose signature has type variables takes what each stands for
 //     in the call, after its parameters, in the order its signature first
-//     mentions them (see fnTypeVars). So do the factory of a generic type,
-//     whose instances keep them ($targs), and a function value: where one is
-//     handed off as another type, an adapter works out its own from the
-//     slot's (see handOff), as the interpreter's fnView does.
+//     mentions them (see fnTypeVars). So does the factory of a generic type,
+//     whose instances keep them ($targs).
+//   - A call of a function value, whose own signature isn't known there, passes
+//     which call it is instead (see valueSite). A reference to a generic
+//     function reads what its type variables are in each off a table (see
+//     valueSig) that the compiler works out as the interpreter's fnView does.
 //   - In a program with a pattern that needs it, lists, maps and records
 //     record the type they are built with ($ty), as the interpreter's do (see
 //     recordedElemType).
@@ -462,10 +465,15 @@ func (g *jsGen) callTypeArgs(sc *jsScope, at SourceLocatable, sig *hm.FunctionTy
 		nodes = g.fnNodes(callee)
 	} else {
 		for range vars {
-			nodes = append(nodes, g.anyValue)
+			nodes = append(nodes, g.ifaceTypes)
 		}
 	}
-	if site == nil || site.checked == nil {
+	var checked *hm.FunctionType
+	if site != nil {
+		checked = site.checked
+	}
+	read := callTypes(sig, checked)
+	if read == nil {
 		args := make([]string, len(vars))
 		for i := range vars {
 			args[i] = "void 0"
@@ -473,7 +481,7 @@ func (g *jsGen) callTypeArgs(sc *jsScope, at SourceLocatable, sig *hm.FunctionTy
 		}
 		return args
 	}
-	return g.passTypes(sc, vars, callTypes(sig, site.checked), nodes, why)
+	return g.passTypes(sc, vars, read, nodes, why)
 }
 
 // ctorTypeArgs is the JS of the types a call of c's factory, making a value of
@@ -529,27 +537,148 @@ func (g *jsGen) loseClass(c *jsClass, why string) {
 	}
 }
 
-// useAsValue notes that a generic function is referred to as a value at n:
-// kept says that its type variables stay the reference's own, to be passed
-// where it is called or handed off. Else nothing passes them.
-func (g *jsGen) useAsValue(n SourceLocatable, fb *FunctionBase, c *jsClass, kept bool) {
-	why := "the reference at " + srcLoc(n)
-	var nodes []*typeNode
-	if fb != nil {
-		nodes = g.fnNodes(fb)
-	} else if c != nil && len(classVars(c)) > 0 {
-		nodes = g.classNodes(c).made
-	}
-	for _, node := range nodes {
-		node.deps = append(node.deps, g.anyValue)
-		if !kept {
-			node.lose(why)
-		}
-	}
+// valueSite is a call or a handoff of a function value: one of the types it is
+// used as. A generic function it may be reads off the site's number what its
+// own type variables are there, and off what the site passes along with it
+// what those in scope there (vars) are.
+type valueSite struct {
+	at      SourceLocatable
+	checked *hm.FunctionType
+	vars    []hm.TypeVariable
+	nodes   []*typeNode
+	unknown bool
 }
 
-// keepRef notes that n, about to be compiled, is where a reference to a
-// generic function keeps its type variables its own: a binding, or a handoff.
+// valueSig is the signature that a function value reads sites by: that of the
+// generic function it is, or of the slot it was handed to.
+type valueSig struct {
+	typ   *hm.FunctionType
+	nodes []*typeNode
+}
+
+// siteArg is the JS a use at n of a function value as checked passes it after
+// its arguments: nothing in a program with no function values that ask.
+func (g *jsGen) siteArg(sc *jsScope, n SourceLocatable, checked *hm.FunctionType) []string {
+	if !g.passSites {
+		return nil
+	}
+	site := &valueSite{at: n, checked: checked}
+	if checked == nil {
+		site.unknown = true
+	}
+	var types []string
+	var uses [][]*typeNode
+	if checked != nil {
+		typeVarsOf(checked, func(tv hm.TypeVariable) {
+			if slices.ContainsFunc(site.vars, func(v hm.TypeVariable) bool { return v.Unbounded() == tv.Unbounded() }) {
+				return
+			}
+			if v, ok := g.typeVar(sc, tv); ok {
+				site.vars = append(site.vars, tv)
+				types = append(types, v.js)
+				uses = append(uses, v.uses)
+			}
+		})
+	}
+	id := slices.IndexFunc(g.sites, func(s *valueSite) bool {
+		return s.unknown == site.unknown && slices.Equal(s.vars, site.vars) &&
+			(checked == nil || s.checked.Eq(checked) && checked.Eq(s.checked))
+	})
+	if id < 0 {
+		id = len(g.sites)
+		for range site.vars {
+			site.nodes = append(site.nodes, &typeNode{})
+		}
+		g.sites = append(g.sites, site)
+	}
+	for i, u := range uses {
+		g.sites[id].nodes[i].deps = append(g.sites[id].nodes[i].deps, u...)
+	}
+	if len(types) == 0 {
+		return []string{fmt.Sprint(id)}
+	}
+	return []string{fmt.Sprintf("[%d, %s]", id, strings.Join(types, ", "))}
+}
+
+// sigTable names the table by which a function value of type typ reads sites,
+// for its type variables, whose nodes are nodes.
+func (g *jsGen) sigTable(typ *hm.FunctionType, nodes []*typeNode) string {
+	g.needsSites = true
+	id := slices.IndexFunc(g.sigs, func(s valueSig) bool { return s.typ == typ && len(nodes) > 0 && s.nodes[0] == nodes[0] })
+	if id < 0 {
+		id = len(g.sigs)
+		g.sigs = append(g.sigs, valueSig{typ, nodes})
+	}
+	return fmt.Sprintf("$G%d", id)
+}
+
+// siteTables defines the tables of the program's function values: what the type
+// variables of each are at each site that may use it.
+func (g *jsGen) siteTables() string {
+	var b strings.Builder
+	for i, sig := range g.sigs {
+		var entries []string
+		for id, site := range g.sites {
+			if site.unknown {
+				for _, n := range sig.nodes {
+					n.lose("the call at " + srcLoc(site.at))
+				}
+				continue
+			}
+			if len(paramNames(sig.typ)) != len(paramNames(site.checked)) {
+				continue
+			}
+			if _, exact := readInstance(sig.typ, site.checked); !exact && fitInstance(sig.typ, site.checked) == nil {
+				// No value of this type is used there.
+				continue
+			}
+			read := callTypes(sig.typ, site.checked)
+			if read == nil {
+				continue
+			}
+			sc := newJSScope(nil)
+			for v, tv := range site.vars {
+				sc.vars[typeKey(tv)] = &jsVar{js: fmt.Sprintf("s[%d]", v+1), node: site.nodes[v]}
+			}
+			types := g.passTypes(sc, fnTypeVars(sig.typ), read, sig.nodes, "the call at "+srcLoc(site.at))
+			entry := "[" + strings.Join(types, ", ") + "]"
+			if strings.Contains(entry, "s[") {
+				entry = "(s) => " + entry
+			}
+			entries = append(entries, fmt.Sprintf("%d: %s", id, entry))
+		}
+		fmt.Fprintf(&b, "const $G%d = {%s};\n", i, strings.Join(entries, ", "))
+	}
+	return b.String()
+}
+
+// asValue is v, a function of type typ that takes what its type variables
+// stand for, as a function value, which a call passes its site.
+func (g *jsGen) asValue(v string, typ *hm.FunctionType, nodes []*typeNode) string {
+	if len(fnTypeVars(typ)) == 0 {
+		return v
+	}
+	return fmt.Sprintf("$poly(%s, %d, %s)", v, fnWidth(typ), g.sigTable(typ, nodes))
+}
+
+// closureValue is js, the function fb, as a function value.
+func (g *jsGen) closureValue(js string, fb *FunctionBase) string {
+	return g.asValue(js, fb.Inferred, g.fnNodes(fb))
+}
+
+// ifaceValue is v, a member read through an interface that declares it as typ,
+// as a function value.
+func (g *jsGen) ifaceValue(v string, typ *hm.FunctionType) string {
+	nodes := make([]*typeNode, len(fnTypeVars(typ)))
+	for i := range nodes {
+		nodes[i] = &typeNode{}
+		g.ifaceTypes.deps = append(g.ifaceTypes.deps, nodes[i])
+	}
+	return g.asValue(v, typ, nodes)
+}
+
+// keepRef notes that n, about to be compiled, is handed off: a reference to a
+// generic function in it is left for the handoff to adapt.
 func (g *jsGen) keepRef(n Node) {
 	for {
 		switch v := n.(type) {
@@ -565,17 +694,36 @@ func (g *jsGen) keepRef(n Node) {
 		}
 		break
 	}
-	g.keep = n
+	g.keep, g.kept = n, nil
 }
 
-// refersTo notes the reference n to a function, if it is one.
-func (g *jsGen) refersTo(fn *jsFn, sc *jsScope, n Node) {
-	kept := g.keep == n
-	if fb, c := g.referent(fn, sc, n); fb != nil || c != nil {
-		g.useAsValue(n, fb, c, kept)
-	} else if !kept && len(fnTypeVars(jsFnType(n.GetInferredType()))) > 0 {
-		g.anyValue.lose("the reference at " + srcLoc(n))
+// reference is v, the JS of the function n refers to, as a function value; or
+// as it is, where keepRef says a handoff makes one of it.
+func (g *jsGen) reference(fn *jsFn, sc *jsScope, n Node, v string) string {
+	if fnTypeOf(n.GetInferredType()) == nil {
+		return v
 	}
+	fb, c := g.referent(fn, sc, n)
+	var sig valueSig
+	if fb != nil {
+		sig = valueSig{fb.Inferred, g.fnNodes(fb)}
+	} else if c != nil && len(classVars(c)) > 0 {
+		sig.typ = c.od.Inferred.constructorType
+		for _, cv := range classVars(c) {
+			sig.nodes = append(sig.nodes, g.classNodes(c).made[cv.index])
+		}
+	}
+	if g.nameFns {
+		v = g.named(fn, sc, n, v, fb, c)
+	}
+	if sig.typ == nil {
+		return v
+	}
+	if g.keep == n {
+		g.kept = &sig
+		return v
+	}
+	return g.asValue(v, sig.typ, sig.nodes)
 }
 
 // viewed is recv, a value of type recvType, of c's, as its methods see it: with
@@ -640,44 +788,44 @@ func (g *jsGen) throughInterface(n SourceLocatable, iface *Type, name string) {
 	}
 }
 
-// handOff adapts v, a function value of type sig (n's), to the type it is
-// handed off as: taking the slot's parameters in the slot's order, and passing
-// the function what its own type variables are in terms of the slot's (see
-// fnHandoff).
-func (g *jsGen) handOff(fn *jsFn, sc *jsScope, n *Coerce, v string) string {
+// handOff adapts v, a function value of n's, to the type it is handed off as:
+// taking the slot's parameters in the slot's order, and passing the function
+// what its own type variables are in terms of the slot's (see fnHandoff). sig
+// is the function's signature where it is a generic one that is known (see
+// keepRef).
+func (g *jsGen) handOff(sc *jsScope, n *Coerce, v string, sig *valueSig) string {
 	from, to := fnTypeOf(n.handoff.from), fnTypeOf(n.handoff.to)
 	if from == nil {
 		return v
 	}
-	sig, nodes := g.valueSig(fn, sc, n.Expr)
-	if sig == nil {
-		sig = from
-	}
-	vars := fnTypeVars(sig)
 	if to == nil {
 		// A slot of a type variable's: used at the type it has.
-		to = from
+		if sig != nil {
+			return g.asValue(v, sig.typ, sig.nodes)
+		}
+		return v
 	}
-	own, slot := paramNames(sig), paramNames(to)
-	slotOf := map[string]string{}
-	for have, want := range n.Relabel {
-		slotOf[have] = want
+	own, slot := paramNames(from), paramNames(to)
+	if sig != nil {
+		own = paramNames(sig.typ)
 	}
 	order := make([]int, len(own))
 	same := true
 	for i, name := range own {
-		if want, ok := slotOf[name]; ok {
+		if want, ok := n.Relabel[name]; ok {
 			name = want
 		}
 		order[i] = slices.Index(slot, name)
 		same = same && order[i] == i
 	}
-	block := sig.Block() != nil
+	block := from.Block() != nil
 	if block && len(own) != len(slot) {
 		same = false
 	}
-	if same && len(vars) == 0 {
-		return v
+	_, written := unwrapGrouped(n.Expr).(*BlockArg)
+	generic := sig != nil && len(fnTypeVars(sig.typ)) > 0
+	if same && !generic && (written || sig != nil || !g.passSites) {
+		return g.relabeled(v, n.Relabel)
 	}
 	asc := newJSScope(sc)
 	params := make([]string, len(slot))
@@ -686,11 +834,6 @@ func (g *jsGen) handOff(fn *jsFn, sc *jsScope, n *Coerce, v string) string {
 	}
 	if to.Block() != nil {
 		params = append(params, "$b")
-	}
-	for i, tv := range fnTypeVars(to) {
-		js := fmt.Sprintf("$t%d", i)
-		asc.vars[typeKey(tv)] = &jsVar{js: js, node: g.anyValue}
-		params = append(params, js)
 	}
 	args := make([]string, len(own))
 	for i, at := range order {
@@ -706,23 +849,138 @@ func (g *jsGen) handOff(fn *jsFn, sc *jsScope, n *Coerce, v string) string {
 			args = append(args, "void 0")
 		}
 	}
-	args = append(args, g.passTypes(asc, vars, callTypes(sig, from), nodes, "the reference at "+srcLoc(n))...)
-	return "$adapt(" + v + ", ($f) => (" + strings.Join(params, ", ") + ") => $f(" + strings.Join(args, ", ") + "))"
+	if vars := fnTypeVars(to); len(vars) > 0 && !written {
+		nodes := make([]*typeNode, len(vars))
+		for i, tv := range vars {
+			nodes[i] = &typeNode{}
+			asc.vars[typeKey(tv)] = &jsVar{js: fmt.Sprintf("$t[%d]", i), node: nodes[i]}
+		}
+		params = append(params, "$s", "$t = $types("+g.sigTable(to, nodes)+", $s)")
+	}
+	switch {
+	case generic:
+		vars := fnTypeVars(sig.typ)
+		args = append(args, g.passTypes(asc, vars, callTypes(sig.typ, from), sig.nodes, "the reference at "+srcLoc(n))...)
+	case !written && sig == nil:
+		args = append(args, g.siteArg(asc, n, from)...)
+	}
+	return g.relabeled("$adapt("+v+", ($f) => ("+strings.Join(params, ", ")+") => $f("+strings.Join(args, ", ")+"))", n.Relabel)
 }
 
-// valueSig is the signature of the function n refers to, as the function is
-// called, with its nodes; or n's own type.
-func (g *jsGen) valueSig(fn *jsFn, sc *jsScope, n Node) (*hm.FunctionType, []*typeNode) {
-	if fb, c := g.referent(fn, sc, n); fb != nil && fb.Inferred != nil {
-		return fb.Inferred, g.fnNodes(fb)
-	} else if c != nil && c.od != nil && c.od.Inferred != nil && c.od.Inferred.constructorType != nil {
-		var nodes []*typeNode
-		for _, cv := range classVars(c) {
-			nodes = append(nodes, g.classNodes(c).made[cv.index])
-		}
-		return c.od.Inferred.constructorType, nodes
+// relabeled is v, a function value whose parameters take on a slot's names, as
+// it shows.
+func (g *jsGen) relabeled(v string, rename map[string]string) string {
+	if !g.nameFns || len(rename) == 0 {
+		return v
 	}
-	return jsFnType(staticType(n)), nil
+	var pairs []string
+	for _, have := range slices.Sorted(maps.Keys(rename)) {
+		pairs = append(pairs, jsPropName(have)+": "+jsQuote(rename[have]))
+	}
+	return "$relabel(" + v + ", {" + strings.Join(pairs, ", ") + "})"
+}
+
+// named is v, the function n refers to (fb, or c's constructor, where it is
+// known), knowing how the interpreter shows it. One that already knows keeps
+// that: only what is read off a value is a block or function made elsewhere.
+func (g *jsGen) named(fn *jsFn, sc *jsScope, n Node, v string, fb *FunctionBase, c *jsClass) string {
+	label := ""
+	if fb != nil {
+		label = fnLabel(fb)
+	} else if c != nil {
+		label = "constructor:" + c.od.Name.Name
+	}
+	switch s := n.(type) {
+	case *Symbol:
+		switch ref := g.resolve(fn, sc, s.Name); ref.kind {
+		case refBuiltin:
+			label = "builtin:" + s.Name
+		case refTop:
+			if ref.decl.kind == jsDeclScalar {
+				label = "scalar:" + s.Name
+			}
+		}
+	case *Select:
+		if ns, _ := g.namespaceOf(fn, sc, s.Receiver); ns != nil {
+			break
+		}
+		recvType := s.Receiver.GetInferredType()
+		if _, ok := builtinStatic(s.staticOwner, s.Field.Name); s.staticOwner != nil && ok && g.staticsOf(s.staticOwner) == nil {
+			label = "builtin:" + s.Field.Name
+		} else if _, ok := g.builtinNamespace(fn, sc, s.Receiver); ok {
+			label = "builtin:" + s.Field.Name
+		} else if md := g.scalarMethod(recvType, s.Field.Name); s.staticOwner == nil && md != nil {
+			label = "bound_scalar_method(" + label + ")"
+		} else if _, ok := g.builtinMethod(recvType, s.Field.Name); s.staticOwner == nil && ok {
+			label = "bound_builtin_method(builtin:" + s.Field.Name + ")"
+		} else if _, self := unwrapGrouped(s.Receiver).(*SelfKeyword); label != "" && !self {
+			label = "bound_method(" + label + ")"
+		} else if label == "" {
+			if tt := namedType(recvType); tt != nil && tt.Kind == InterfaceKind {
+				return v // (see $bind)
+			}
+			// A function read out of a field.
+			return "$readFn(" + v + ", " + jsQuote(valueLabel(fnTypeOf(n.GetInferredType()))) + ", " + fmt.Sprint(!isRecordModule(namedType(recvType))) + ")"
+		}
+	}
+	if label == "" {
+		label = valueLabel(fnTypeOf(n.GetInferredType()))
+	}
+	return "$named(" + v + ", " + jsQuote(label) + ")"
+}
+
+// fnLabel is how the interpreter shows the function fb, and valueLabel how it
+// shows a block passed as one of type ft.
+func fnLabel(fb *FunctionBase) string {
+	params := make([]string, len(fb.Args))
+	for i, a := range fb.Args {
+		params[i] = a.Name.Name
+	}
+	return "function([" + strings.Join(params, " ") + "])"
+}
+
+func valueLabel(ft *hm.FunctionType) string {
+	return "function([" + strings.Join(paramNames(ft), " ") + "])"
+}
+
+// showsFns notes that values of type t are displayed, where they may be
+// functions.
+func (g *jsGen) showsFns(t hm.Type) {
+	found := false
+	seen := map[*Type]bool{}
+	var walk func(hm.Type)
+	walk = func(t hm.Type) {
+		if t == nil || found {
+			return
+		}
+		t = unwrapNonNull(hm.ResolveWeak(t))
+		switch v := t.(type) {
+		case hm.TypeVariable, hm.NullableTypeVariable, *hm.FunctionType, hm.NullableFunctionType:
+			found = true
+		case *hm.UnionType:
+			for _, o := range v.Options {
+				walk(o)
+			}
+		case *Type:
+			if seen[v] {
+				return
+			}
+			seen[v] = true
+			if elem, ok := collectionElem(v); ok {
+				walk(elem)
+			} else if isRecordModule(v) {
+				for _, f := range v.AsRecord().Fields {
+					ft, _ := f.Value.Type()
+					if fnTypeOf(ft) == nil {
+						// A record doesn't show those of its own.
+						walk(ft)
+					}
+				}
+			}
+		}
+	}
+	walk(t)
+	g.needsNames = g.needsNames || found
 }
 
 // referent is the function, or the type whose constructor it is, that n refers
@@ -760,6 +1018,9 @@ func (g *jsGen) referent(fn *jsFn, sc *jsScope, n Node) (*FunctionBase, *jsClass
 		}
 		if md := g.scalarMethod(v.Receiver.GetInferredType(), v.Field.Name); md != nil {
 			return funcBase(md.class.methods[v.Field.Name]), nil
+		}
+		if tt := namedType(v.Receiver.GetInferredType()); tt == nil || tt.Canonical != nil {
+			return nil, nil
 		}
 		if c, ok := g.classForType(v.Receiver.GetInferredType()); ok {
 			return funcBase(c.methods[v.Field.Name]), nil
@@ -1090,7 +1351,7 @@ func (g *jsGen) implTypes(d *jsDecl, iface *Type, name string, ft *hm.FunctionTy
 	}
 	sc := &jsScope{vars: map[string]*jsVar{}, class: c, self: "this"}
 	for i, tv := range fnTypeVars(ft) {
-		sc.vars[typeKey(tv)] = &jsVar{js: types[i], node: g.anyValue}
+		sc.vars[typeKey(tv)] = &jsVar{js: types[i], node: g.ifaceTypes}
 	}
 	return g.passTypes(sc, vars, view.args, g.fnNodes(fb), "a call through "+iface.String())
 }

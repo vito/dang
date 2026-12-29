@@ -121,7 +121,8 @@ func (g *jsGen) scalarMember(md *jsDecl, recv string, called bool) string {
 	if called {
 		return md.js + "(" + recv + ")"
 	}
-	return "$bindBuiltin(" + md.js + ", " + recv + ")"
+	f := md.node.(*FieldDecl).funDecl()
+	return fmt.Sprintf("$bindGeneric(%s, %s, %d)", md.js, recv, fnWidth(f.FunctionBase.Inferred))
 }
 
 // joinArgs prepends a receiver to a compiled argument list.
@@ -219,6 +220,10 @@ func (g *jsGen) emitScalarHook(d *jsDecl) string {
 	fn.class = c
 	boundary := &jsScope{vars: map[string]*jsVar{}, class: c, self: "null"}
 	sc := newJSScope(boundary)
+	if g.handles {
+		// It has no row to declare what it emits.
+		fn.emitRow = []string{}
+	}
 	params := g.params(fn, sc, &FunctionBase{Args: nd.Args})
 	last := g.blockForms(fn, sc, nd.BodyBlock.Forms)
 	fn.emit("return " + last + ";")

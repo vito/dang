@@ -94,6 +94,17 @@ function $emitsHere(f) {
   };
 }
 
+// $unhandled runs f, which is written outside every handle.
+function $unhandled(f) {
+  const saved = $handlers;
+  $handlers = null;
+  try {
+    return f();
+  } finally {
+    $handlers = saved;
+  }
+}
+
 function $runtimeError(msg) {
   throw new $Raised(new $RuntimeError(msg));
 }
@@ -488,13 +499,73 @@ function $set(o, k, v) {
 
 function $call0(f, ...types) { return f == null ? null : f(...types); }
 
+// $bind is o's method k as a function value, and $bindBuiltin a builtin's: f of
+// r, taking width arguments, then types. $bindGeneric is one passed them by the
+// call (see $poly), and $bindTyped is f, whose results record the type t.
 function $bind(o, k) { return (...a) => o[k](...a); }
-function $bindBuiltin(f, r, ...types) { return (...a) => f(r, ...a, ...types); }
-function $bindTyped(t, f, r) { return (...a) => $as(f(r, ...a), t); }
+function $bindBuiltin(f, r, width, ...types) {
+  return (...a) => {
+    a.length = width;
+    return f(r, ...a, ...types);
+  };
+}
+function $bindGeneric(f, r) { return (...a) => f(r, ...a); }
+function $bindTyped(t, f) { return (...a) => $as(f(...a), t); }
 
 // $adapt is the function f as another type, which wrap makes of it: with its
 // parameters in another order, or passing it what its type variables are.
-function $adapt(f, wrap) { return f == null ? f : wrap(f); }
+function $adapt(f, wrap) {
+  if (f == null) return f;
+  const g = wrap(f);
+  if ($fnNames.has(f)) $fnNames.set(g, $fnNames.get(f));
+  return g;
+}
+
+// $poly is f, a generic function taking width arguments and then what its type
+// variables stand for, as a function value: a call of one passes its site
+// instead, which table reads them by (see valueSite in jsgen_types.go).
+function $poly(f, width, table) {
+  return $adapt(f, (f) => (...a) => {
+    const site = a[width];
+    a.length = width;
+    return f(...a, ...$types(table, site));
+  });
+}
+function $types(table, site) {
+  if (site === undefined) return [];
+  const types = table[typeof site === "number" ? site : site[0]];
+  return typeof types === "function" ? types(site) : types || [];
+}
+
+// $fnNames holds how functions show, for those that may be shown: $named says
+// it of f, unless it is known already, $relabel gives f the parameter names it
+// is handed off with, and $readFn is f read out of an object's field (bound), or
+// a record's.
+const $fnNames = new WeakMap();
+function $named(f, name) {
+  if (typeof f === "function" && name !== undefined && !$fnNames.has(f)) $fnNames.set(f, name);
+  return f;
+}
+function $relabel(f, names) {
+  const have = $fnNames.get(f);
+  if (have === undefined) return f;
+  const g = (...a) => f(...a);
+  $fnNames.set(g, have.replace(/\[(.*)\]/, (_, ps) => "[" + ps.split(" ").map((p) => (Object.prototype.hasOwnProperty.call(names, p) ? names[p] : p)).join(" ") + "]"));
+  return g;
+}
+function $readFn(f, name, bound) {
+  $named(f, name);
+  const have = $fnNames.get(f);
+  if (!bound || have === undefined || !have.startsWith("function(")) return f;
+  return $named((...a) => f(...a), "bound_method(" + have + ")");
+}
+// $ifaceFn is f, the member k of o, read through an interface: a method of its
+// class ($fns), or the function a block field holds.
+function $ifaceFn(f, o, k) {
+  if (!Object.prototype.hasOwnProperty.call(o, k)) return $named(f, "bound_method(" + o.$fns[k] + ")");
+  const have = $fnNames.get($readFn(o[k], undefined, true));
+  return have === undefined ? f : $named(f, have);
+}
 
 // ---- enums ----
 
@@ -712,7 +783,9 @@ function $reprAs(s, v) {
       if (s === "?" || s === undefined) $dispUnknown();
       return String(v);
     case "boolean": return String(v);
-    case "function": return "<function>";
+    case "function":
+      if (!$fnNames.has(v)) $unsupported("showing a block or function written where nothing names it");
+      return $fnNames.get(v);
   }
   const unknown = s === "?" || s === undefined;
   if (Array.isArray(v)) {
@@ -2075,6 +2148,23 @@ function $numInt(s) {
   return Number(r.n);
 }
 
+// $matInt is a number that data at path spells s as an Int, or raises what the
+// interpreter does. One that is an Int there and that JS can't hold stops the
+// program.
+function $matInt(s, path) {
+  const n = $numInt(s);
+  if (n !== undefined) return n;
+  const r = $rat(s);
+  // $rat gives up on huge exponents: a number too big even for a Float is an
+  // integer all the same.
+  if (r ? r.d === 1n : Math.abs(Number(s)) === Infinity) {
+    if (r && $isInt64(r.n)) $intRange(path, s);
+    $runtimeError($matErr(path, "integer " + s + " is out of range for Int"));
+  }
+  $runtimeError($matErr(path, "expected integral number for Int, got " + $goQuote(s)));
+}
+function $isInt64(n) { return n >= -(2n ** 63n) && n < 2n ** 63n; }
+
 // $numFloat is Go's strconv.ParseFloat: a number, or undefined on error.
 function $numFloat(s) {
   if (/^[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?$/.test(s)) {
@@ -2102,7 +2192,7 @@ class $Num { constructor(s) { this.s = s; } }
 function $canonNum(s) {
   if ($jsonNumRe.test(s)) return s;
   const r = $rat(s);
-  if (r && r.d === 1n && r.n >= -(2n ** 63n) && r.n < 2n ** 63n) return r.n.toString();
+  if (r && r.d === 1n && $isInt64(r.n)) return r.n.toString();
   const f = $numFloat(s);
   if (f === undefined || !Number.isFinite(f)) throw new $DataError("number " + s + " has no finite value");
   return $goG(f);
@@ -2651,13 +2741,7 @@ function $matRaw(raw, t, path, naming, strict) {
       return raw;
     case "int": {
       if (!(raw instanceof $Num)) fail("expected int, got " + $dataKind(raw));
-      const n = $numInt(raw.s);
-      if (n === undefined) {
-        const r = $rat(raw.s);
-        if (r && r.d === 1n && r.n >= -(2n ** 63n) && r.n < 2n ** 63n) $intRange(path, raw.s);
-        fail("expected integral number for Int, got " + $goQuote(raw.s));
-      }
-      return n;
+      return $matInt(raw.s, path);
     }
     case "float": {
       if (!(raw instanceof $Num)) fail("expected number, got " + $dataKind(raw));
@@ -2701,7 +2785,7 @@ function $matRaw(raw, t, path, naming, strict) {
     case "obj": {
       if (!(raw instanceof Map)) fail("expected object for " + d.nm + ", got " + $dataKind(raw));
       if (strict) $noteUnknown(strict, raw, d.kn[naming] || [], path);
-      const args = [];
+      const args = new Array(d.p.length);
       d.p.forEach((p, i) => {
         const fp = $joinField(path, p.n);
         if (p.b) {
@@ -2724,7 +2808,7 @@ function $matRaw(raw, t, path, naming, strict) {
       });
       // The decode will raise its unknown keys: don't run the constructor.
       if ($strictFailed(strict)) return null;
-      return d.mk(...args);
+      return d.y ? d.mk(...args, ...d.y) : d.mk(...args);
     }
   }
   fail("cannot materialize decoded data as " + d.nm);
@@ -2755,7 +2839,7 @@ function $shape(raw, t, naming, strict) {
       if ($numInt(raw.s) !== undefined) return true;
       // An Int the interpreter holds and JS can't: it would match.
       const r = $rat(raw.s);
-      if (r && r.d === 1n && r.n >= -(2n ** 63n) && r.n < 2n ** 63n) $intRange("", raw.s);
+      if (r && r.d === 1n && $isInt64(r.n)) $intRange("", raw.s);
       return false;
     }
     case "float": {
@@ -2820,13 +2904,10 @@ function $print(s) {
 
 // $prop reads a member through an interface that declares it as a value:
 // an implementation may provide it as a method whose parameters all have
-// defaults, which the read calls.
+// defaults, or a block field, which the read calls.
 function $prop(o, k) {
   const v = o[k];
-  if (typeof v === "function" && !(o.constructor.$fields || []).includes(k) && !Object.prototype.hasOwnProperty.call(o, k)) {
-    return v.call(o);
-  }
-  return v;
+  return typeof v === "function" ? v.call(o) : v;
 }
 
 // ---- GraphQL ----
@@ -2868,13 +2949,7 @@ function $gqMat(raw, s, path) {
     switch (s) {
       case "i": {
         if (!(raw instanceof $Num)) fail("expected int, got " + $dataKind(raw));
-        const n = $numInt(raw.s);
-        if (n === undefined) {
-          const r = $rat(raw.s);
-          if (r && r.d === 1n && r.n >= -(2n ** 63n) && r.n < 2n ** 63n) $intRange(path, raw.s);
-          fail("expected integral number for Int, got " + $goQuote(raw.s));
-        }
-        return n;
+        return $matInt(raw.s, path);
       }
       case "f": {
         if (!(raw instanceof $Num)) fail("expected number, got " + $dataKind(raw));

@@ -635,6 +635,14 @@ func (g *jsGen) emitClass(d *jsDecl) string {
 		floatArg = ", " + shapes
 	}
 	fmt.Fprintf(&b, "$meta(%s, %s, [%s], [%s]%s);\n", name, jsQuote(c.od.Name.Name), strings.Join(fields, ", "), strings.Join(pub, ", "), floatArg)
+	if g.nameFns {
+		// What its methods take, for one read through an interface to show.
+		var params []string
+		for _, m := range c.order {
+			params = append(params, jsPropName(m)+": "+jsQuote(fnLabel(&c.methods[m].FunctionBase)))
+		}
+		fmt.Fprintf(&b, "%s.prototype.$fns = {%s};\n", name, strings.Join(params, ", "))
+	}
 	if g.recordTypes && c.od.Inferred != nil {
 		fmt.Fprintf(&b, "%s.prototype.$ty = %s;\n", name, g.typeConst(c.od.Inferred))
 	}
@@ -692,7 +700,7 @@ func (g *jsGen) emitMethods(b *strings.Builder, d *jsDecl, c *jsClass) {
 // the interpreter evaluates the body.
 func (g *jsGen) loadImports(fn *jsFn, c *jsClass) {
 	for _, m := range c.imports {
-		fn.emit(g.loadOf(m) + "();")
+		fn.emit(g.loadCall(m))
 	}
 }
 
@@ -858,6 +866,10 @@ func (g *jsGen) emitNewFactory(c *jsClass, fn *jsFn, sc *jsScope, name string) s
 		letSelf = "self = " + made + ";"
 		typeCode := &jsScope{parent: typeScope, vars: map[string]*jsVar{}, class: c, self: "(self ?? " + made + ")"}
 		g.nestedTypesIn(fn, typeScope, typeCode, c, append(fieldNodes(c.stored), nd)...)
+	}
+	if g.handles {
+		// It has no row to declare what it emits.
+		fn.emitRow = []string{}
 	}
 	paramLines := fn.capture(func() {
 		// As a function's: an explicit null takes the default too.
@@ -1153,7 +1165,7 @@ func funcBase(fd *FunDecl) *FunctionBase {
 }
 
 // declFunc is the function a call of a top-level function calls, or nil where
-// it isn't known.
+// it isn't known: d then holds a function value.
 func declFunc(d *jsDecl) *FunctionBase {
 	if d.mod.assigned[d.name] {
 		// A call may be of what a statement put in its place.

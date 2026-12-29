@@ -124,13 +124,20 @@ func CompileJS(ctx context.Context, path string, opts JSOptions) (string, error)
 		blocks = []*FileBlock{node}
 	}
 	g := newJSGen(opts)
-	out, err := g.program(blocks, !info.IsDir())
-	if g.needsTypes {
+	for {
+		out, err := g.program(blocks, !info.IsDir())
+		if g.recordTypes == g.needsTypes && g.passSites == g.needsSites && g.nameFns == g.needsNames {
+			return out, err
+		}
+		// Something in it needs values to say more than they do: again,
+		// with them saying it.
+		last := g
 		g = newJSGen(opts)
-		g.recordTypes = true
-		out, err = g.program(blocks, !info.IsDir())
+		g.recordTypes = last.recordTypes || last.needsTypes
+		g.passSites = last.passSites || last.needsSites
+		g.nameFns = last.nameFns || last.needsNames
+		g.needsTypes, g.needsSites, g.needsNames = g.recordTypes, g.passSites, g.nameFns
 	}
-	return out, err
 }
 
 // jsModule is one compiled module: the main module, or a native Dang module
@@ -285,14 +292,31 @@ type jsGen struct {
 	patternTypes map[int]bool
 	typeTests    []string
 	// nodes and classTypes follow what each generic function's and type's
-	// type variables stand for, and anyValue what calls of function values
+	// type variables stand for, and ifaceTypes what calls through interfaces
 	// pass.
 	nodes      map[*FunctionBase][]*typeNode
 	classTypes map[*jsClass]*classNodes
-	anyValue   *typeNode
-	// keep is a reference to a generic function in a place that keeps its
-	// type variables its own (see useAsValue).
+	ifaceTypes *typeNode
+	// passSites has calls of function values say which they are, which a
+	// reference to a generic function needs (needsSites), as recordTypes:
+	// sites are those calls, and sigs what reads them.
+	passSites  bool
+	needsSites bool
+	sites      []*valueSite
+	sigs       []valueSig
+	// builtinSigs are those of builtin functions.
+	builtinSigs map[string]valueSig
+	// keep is a reference to a generic function that a handoff is to adapt,
+	// and kept its signature, once compiled (see keepRef).
 	keep Node
+	kept *valueSig
+	// nameFns has functions know how they show, which a program that may show
+	// one needs (needsNames), as recordTypes.
+	nameFns    bool
+	needsNames bool
+	// handles is set in a program with a handle, which what runs once must be
+	// kept out of (see outsideHandlers).
+	handles bool
 	// arms are the patterns decided by recorded types, and builders what
 	// builds values whose types depend on type variables.
 	arms     []typeArm
@@ -333,7 +357,8 @@ func newJSGen(opts JSOptions) *jsGen {
 		patternTypes: map[int]bool{},
 		nodes:        map[*FunctionBase][]*typeNode{},
 		classTypes:   map[*jsClass]*classNodes{},
-		anyValue:     &typeNode{},
+		ifaceTypes:   &typeNode{},
+		builtinSigs:  map[string]valueSig{},
 
 		emitKeys:  map[*Type]string{},
 		emitNames: map[string]int{},
@@ -397,6 +422,11 @@ func (g *jsGen) addModule(name string, files []*FileBlock, script bool) *jsModul
 		for _, form := range f.Forms {
 			g.addForm(jsFiles[i], form)
 		}
+		f.Walk(func(n Node) bool {
+			_, handle := n.(*HandleExpr)
+			g.handles = g.handles || handle
+			return true
+		})
 	}
 	for i, f := range files {
 		g.addLocalTypes(jsFiles[i], f)
@@ -587,6 +617,7 @@ func (g *jsGen) program(blocks []*FileBlock, script bool) (string, error) {
 	}
 
 	aliases := g.ifaceAliasJS()
+	tables := g.siteTables()
 	if g.recordTypes {
 		g.checkArms()
 	}
@@ -598,6 +629,7 @@ func (g *jsGen) program(blocks []*FileBlock, script bool) (string, error) {
 	out.WriteString(jsRuntime)
 	out.WriteString("\n// ---- compiled Dang ----\n")
 	out.WriteString(g.typeTable())
+	out.WriteString(tables)
 	out.WriteString(strings.Join(g.bases, ""))
 	out.WriteString(descs)
 	out.WriteString(body.String())
@@ -696,12 +728,11 @@ func (g *jsGen) emitDecl(d *jsDecl) string {
 		if f.Value == nil {
 			init = "null"
 		} else {
-			g.keepRef(f.Value)
 			init = g.expr(fn, newJSScope(nil), f.Value)
 		}
 		fn.emit("return " + init + ";")
-		return fmt.Sprintf("let %s$v = $UNSET;\nfunction %s() {\n  if (%s$v === $UNSET) {\n    %s$v = $INIT;\n    %s$v = (() => {\n%s    })();\n  } else if (%s$v === $INIT) {\n    $raise(%s);\n  }\n  return %s$v;\n}\n",
-			d.js, d.js, d.js, d.js, d.js, fn.body(3), d.js, jsQuote("cycle initializing "+d.name), d.js)
+		return fmt.Sprintf("let %s$v = $UNSET;\nfunction %s() {\n  if (%s$v === $UNSET) {\n    %s$v = $INIT;\n    %s$v = %s;\n  } else if (%s$v === $INIT) {\n    $raise(%s);\n  }\n  return %s$v;\n}\n",
+			d.js, d.js, d.js, d.js, d.js, g.outsideHandlers("() => {\n"+fn.body(3)+"    }"), d.js, jsQuote("cycle initializing "+d.name), d.js)
 	case jsDeclClass:
 		return g.emitClass(d)
 	case jsDeclEnum:
@@ -725,6 +756,24 @@ func (g *jsGen) emitDecl(d *jsDecl) string {
 		return g.emitLoad(d)
 	}
 	return ""
+}
+
+// outsideHandlers is the JS calling f, a function of no parameters running what
+// is written at the top of a module, whoever gets there first: what it emits
+// goes to no handler around them.
+func (g *jsGen) outsideHandlers(f string) string {
+	if g.handles {
+		return "$unhandled(" + f + ")"
+	}
+	return "(" + f + ")()"
+}
+
+// loadCall is the statement loading the module m where code imports it.
+func (g *jsGen) loadCall(m *jsModule) string {
+	if g.handles {
+		return "$unhandled(" + g.loadOf(m) + ");"
+	}
+	return g.loadOf(m) + "();"
 }
 
 // loadOf returns the function loading the module m, queueing it.
@@ -784,7 +833,11 @@ func (g *jsGen) topFunction(d *jsDecl, f *FunDecl) string {
 	if d.mod.assigned[d.name] {
 		// A statement may replace it. Hoisted all the same: one may call it
 		// before this is reached.
-		return fmt.Sprintf("var %s = %s$0;\nfunction %s$0(%s) {\n%s}\n", d.js, d.js, d.js, params, fn.body(1))
+		v := g.closureValue(d.js+"$0", &f.FunctionBase)
+		if g.nameFns {
+			v = "$named(" + v + ", " + jsQuote("function(["+strings.Join(paramNames(f.FunctionBase.Inferred), " ")+"])") + ")"
+		}
+		return fmt.Sprintf("var %s = %s;\nfunction %s$0(%s) {\n%s}\n", d.js, v, d.js, params, fn.body(1))
 	}
 	return fmt.Sprintf("function %s(%s) {\n%s}\n", d.js, params, fn.body(1))
 }

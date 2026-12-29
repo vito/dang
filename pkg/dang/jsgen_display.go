@@ -29,6 +29,7 @@ import (
 
 // display renders a value as interpolation and toString do.
 func (g *jsGen) display(sc *jsScope, js string, t hm.Type) string {
+	g.showsFns(t)
 	nn := isNonNull(t)
 	switch {
 	case isType(t, StringType) && nn:
@@ -257,8 +258,7 @@ func (g *jsGen) ctorArgs(fn *jsFn, sc *jsScope, c *FunCall, params []string, cls
 			if i >= len(args) || args[i] == "" || p.IsBlockParam {
 				continue
 			}
-			pt := p.GetInferredType()
-			if nullTakesDefault(p, pt) && !nullTakesDefault(p, inst.ctorTypeFor(pt)) {
+			if nullTakesDefault(p, p.GetInferredType()) && !nullTakesDefault(p, memberType(inst, p.Name.Name)) {
 				// A field of the type parameter that is Decoded here: it
 				// holds null as data, which the factory doesn't take for
 				// a missing argument.
