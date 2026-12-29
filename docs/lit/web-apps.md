@@ -110,12 +110,15 @@ answer to a command.
   few connections a browser opens to one server (six, over HTTP/1.1) are shared
   by its tabs, so slow queries in several tabs can hold up their events.
 - **An event goes to the view it was fired from,** even if others have followed,
-  and never to another's handler. With `--server`, the server keeps the view the
-  page shows and the one it last sent, so events that outrun the connection are
-  all handled, however many. Otherwise a runtime remembers the last 16 views, and
-  ignores an event from further back. In the browser that takes more than 16
-  answers handled ahead of an event, as when an update emits 17 `loadItem`s and
-  then a `focus` that takes the visitor out of a field they changed.
+  and never to another's handler. That holds for an event showing a view sets
+  off, too: a field the visitor was editing may change as it is taken away, and
+  its own `onChange` hears of it. With `--server`, the server keeps the view the
+  page shows, any other it has an event from, and the one it last sent, so events
+  that outrun the connection are all handled, however many. Otherwise a runtime
+  remembers the last 16 views, and ignores an event from further back. In the
+  browser that takes more than 16 answers handled ahead of an event, as when an
+  update emits 17 `loadItem`s and then a `focus` that takes the visitor out of a
+  field they changed.
 - **An import is sent a request once.** If its response is lost, or takes more
   than two minutes, its command is answered with an error, for `rescuing` to
   handle: whether the import ran it isn't known.

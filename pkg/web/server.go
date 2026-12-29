@@ -110,7 +110,7 @@ func newVisitor(ctx context.Context, mod *dang.Module) (*visitor, error) {
 	}
 	// The page shows its first view, whatever is handled before it sends
 	// anything.
-	runtime, err := eval(ctx, session, "app.keep(app.version)")
+	runtime, err := eval(ctx, session, "app.keep([app.version])")
 	if err != nil {
 		return nil, err
 	}
@@ -225,7 +225,18 @@ type wireEvent struct {
 	Value   string `json:"value"`
 	Checked bool   `json:"checked"`
 	Key     string `json:"key"`
+	wireViews
 }
+
+// wireViews is the part of each of the client's posts that says which views the
+// page's next events may come from, by their versions: the one it shows, and
+// the one before while an event waits that rendering this one fired.
+type wireViews struct {
+	Views []int `json:"views"`
+}
+
+// maxViews is how many views a page may have the server keep.
+const maxViews = 2
 
 // call is a snippet to evaluate on a visitor's runtime, bound as app. The
 // strings it takes are bound too, as arg0, arg1 and so on. A client may have
@@ -244,31 +255,28 @@ func fireCall(ev wireEvent) call {
 }
 
 // wireAnswer is what the client sends when it performed a command that
-// answers: the command's id, and its result as JSON text; and the version of
-// the view on the page.
+// answers: the command's id, and its result as JSON text.
 type wireAnswer struct {
-	ID      int    `json:"id"`
-	Result  string `json:"result"`
-	Version int    `json:"version"`
-}
-
-// wireSync is what the client sends to ask for what is new: the version of the
-// view on the page.
-type wireSync struct {
-	Version int `json:"version"`
+	ID     int    `json:"id"`
+	Result string `json:"result"`
+	wireViews
 }
 
 func answerCall(a wireAnswer) call {
 	return call{src: fmt.Sprintf("app.answer(%d, arg0)", a.ID), args: []string{a.Result}}
 }
 
-// keeping is c, which evaluates to a runtime, keeping two of its views: the one
-// of the given version, which the page shows, and its newest, which the reply
-// takes there. The page renders a reply's view only when no event waits to be
-// posted, so whatever it posts next comes from one of the two, however many
-// events waited and answers were handled meanwhile.
-func (c call) keeping(version int) call {
-	c.src += ".keep(" + strconv.Itoa(version) + ")"
+// keeping is c, which evaluates to a runtime, keeping the views the page says
+// its events may come from, and its newest, which the reply takes there. The
+// page renders a reply's view only when no event waits to be posted, so whatever
+// it posts next comes from one of these, however many events waited and answers
+// were handled meanwhile.
+func (c call) keeping(page wireViews) call {
+	var versions []string
+	for _, v := range page.Views[:min(len(page.Views), maxViews)] {
+		versions = append(versions, strconv.Itoa(v))
+	}
+	c.src += ".keep([" + strings.Join(versions, ", ") + "])"
 	return c
 }
 
@@ -276,7 +284,7 @@ func (c call) keeping(version int) call {
 func (srv *server) event(w http.ResponseWriter, r *http.Request) {
 	var ev wireEvent
 	srv.serve(w, r, &ev, func(ctx context.Context, v *visitor, key string) (string, *response, error) {
-		res, err := v.handle(ctx, srv.mod, key, fireCall(ev).keeping(ev.Version))
+		res, err := v.handle(ctx, srv.mod, key, fireCall(ev).keeping(ev.wireViews))
 		return ev.Type + " " + ev.Path, res, err
 	})
 }
@@ -294,11 +302,11 @@ func (srv *server) answer(w http.ResponseWriter, r *http.Request) {
 // dispatching nothing: it asks after a query command it had performed settles,
 // for what its answer made.
 func (srv *server) sync(w http.ResponseWriter, r *http.Request) {
-	var s wireSync
+	var s wireViews
 	srv.serve(w, r, &s, func(ctx context.Context, v *visitor, key string) (string, *response, error) {
 		res, err := v.once(ctx, key, func() error {
 			// Its view is the same, and its commands are in the outbox.
-			next, _, err := v.evalLocked(ctx, srv.mod, call{src: "app"}.keeping(s.Version))
+			next, _, err := v.evalLocked(ctx, srv.mod, call{src: "app"}.keeping(s))
 			if err == nil {
 				v.runtime = next
 			}
@@ -322,7 +330,7 @@ func (v *visitor) answer(ctx context.Context, mod *dang.Module, key string, a wi
 		if isQuery {
 			return fmt.Errorf("command %d is a query or a mutation, which the server answers: post its id to /perform", a.ID)
 		}
-		return v.handleLocked(ctx, mod, answerCall(a).keeping(a.Version))
+		return v.handleLocked(ctx, mod, answerCall(a).keeping(a.wireViews))
 	})
 }
 

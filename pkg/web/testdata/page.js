@@ -9,7 +9,8 @@
 // ...}. The page has, besides what the scripts use:
 //
 //   fire(path, type, {value, checked, key, version}): fires a DOM event at the
-//     element with that data-path, as if from the view of the given version;
+//     element with that data-path, as if from the view of the given version
+//     (input edits a field, for the change it fires if it has the focus);
 //   html(): the view; until(text): waits for the view to contain it;
 //   effects: the storage commands performed, in order; errors: what was
 //   reported; warnings: what was warned of; storage: what is stored.
@@ -39,14 +40,30 @@ class Node {
   }
   remove() {
     if (!this.parentNode) return;
+    this.leave();
     this.parentNode.childNodes.splice(this.parentNode.childNodes.indexOf(this), 1);
     this.parentNode = null;
   }
   replaceWith(n) {
     n.remove();
+    this.leave();
     this.parentNode.childNodes.splice(this.parentNode.childNodes.indexOf(this), 1, n);
     n.parentNode = this.parentNode;
     this.parentNode = null;
+  }
+  // As in Chromium, a field that was edited and has the focus fires change as
+  // it is taken from the page, where it still is then.
+  leave() {
+    const el = document.activeElement;
+    for (let n = el; n; n = n.parentNode) {
+      if (n !== this) continue;
+      document.activeElement = null;
+      if (el.edited) {
+        el.edited = false;
+        el.dispatchEvent({ type: "change", preventDefault() {} });
+      }
+      return;
+    }
   }
   get textContent() {
     return this.childNodes.map((n) => n.textContent).join("");
@@ -252,6 +269,8 @@ const storage = {};
       const now = app.firstElementChild.dataset.version;
       if (version !== undefined) app.firstElementChild.dataset.version = version;
       const ev = { type, key, preventDefault() {} };
+      if (type === "input") el.edited = true;
+      if (type === "change") el.edited = false;
       el.dispatchEvent(ev);
       // Left as it is if handling the event rendered another view.
       if (version !== undefined && app.firstElementChild.dataset.version === String(version)) app.firstElementChild.dataset.version = now;

@@ -78,8 +78,9 @@ func (f *flight) send(route string, body any) (string, string) {
 // returning the query command's id.
 func (f *flight) ask(version int, who string) int {
 	f.t.Helper()
-	f.send("/event", wireEvent{Version: version, Path: "0", Type: "input", Value: who})
-	_, cmds := f.send("/event", wireEvent{Version: version, Path: "1", Type: "click"})
+	page := wireViews{[]int{version}}
+	f.send("/event", wireEvent{Version: version, Path: "0", Type: "input", Value: who, wireViews: page})
+	_, cmds := f.send("/event", wireEvent{Version: version, Path: "1", Type: "click", wireViews: page})
 	var sent []wireCommand
 	if err := json.Unmarshal([]byte(cmds), &sent); err != nil {
 		f.t.Fatal(err)
@@ -183,7 +184,7 @@ func TestPerformBehindPage(t *testing.T) {
 				}
 			}
 			// The first row there was a: here it is the last greeting.
-			view, _ := f.send("/event", wireEvent{Version: shows.version, Path: "4.0.0", Type: "click"})
+			view, _ := f.send("/event", wireEvent{Version: shows.version, Path: "4.0.0", Type: "click", wireViews: wireViews{[]int{shows.version}}})
 			contains(t, view, fmt.Sprintf(`data-version="%d"`, 3*asks+1), "remove hello u0", "remove hello u19", "remove b", "remove c")
 			if strings.Contains(view, "remove a") {
 				t.Errorf("a wasn't removed:\n%s", view)

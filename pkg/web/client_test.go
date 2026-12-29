@@ -589,6 +589,87 @@ func TestClientAnswersFail(t *testing.T) {
 	})
 }
 
+// leavingFiles are an app of two inputs that Done replaces, the first with a
+// field whose change means something else, the second with an element that
+// takes none. It lists the changes, by the handler they reached. Later has Done
+// come as the first of 20 answers.
+var leavingFiles = map[string]string{"app/main.dang": `import HTML
+import Web
+
+type Rename { which: String!; to: String! }
+type Color { to: String! }
+type Typed { text: String! }
+type Done {}
+type Later {}
+union Msg = Rename | Color | Typed | Done | Later
+
+type App implements Component[Msg!] {
+  text: String! = "old"
+  done: Boolean! = false
+  seen: [String!]! = []
+
+  update(msg: Msg!): App! {
+    case (msg) {
+      r: Rename! => { seen += ["${r.which}=${r.to}"] }
+      c: Color! => { seen += ["color=${c.to}"] }
+      t: Typed! => { text = t.text }
+      d: Done! => { done = true }
+      l: Later! => {
+        Int.range(0, 20).each { i => emit loadItem("K") { v => Done } }
+      }
+    }
+    self
+  }
+
+  let field(which: String!): View[Msg!]! {
+    input(
+      value: text,
+      onInput: { v => Typed(v) },
+      onChange: { v => Rename(which, v) },
+      onKeydown: ["Enter": Done, "Escape": Later],
+    )
+  }
+
+  view: View[Msg!]! {
+    section {[
+      if (done) { textarea("color", onChange: { v => Color(v) }) } else { field("first") },
+      if (done) { p("no field") } else { field("second") },
+      p("saw ${seen.join(" ")}."),
+    ]}
+  }
+}
+
+let app = start(App)
+`}
+
+// An event that rendering a view fires is one of the view before it: a field
+// that was being edited fires change as it is taken away. Its handler takes it,
+// not the one at its place now, nor none.
+func TestClientChangeAsFieldLeaves(t *testing.T) {
+	onHosts(t, writeApp(t, leavingFiles), func(t *testing.T, name string, host http.Handler) {
+		for i, field := range []string{"first", "second"} {
+			keys := []string{"Enter"}
+			if name == "server" {
+				// The change waits behind 19 answers, each making a view. (In the
+				// page, more answers than views are remembered lose it.)
+				keys = append(keys, "Escape")
+			}
+			for _, key := range keys {
+				t.Run(field+" "+key, func(t *testing.T) {
+					page := open(t, host)
+					page.run(fmt.Sprintf(`document.querySelector("section").childNodes[%d].focus()
+						fire("%[1]d", "input", {value: "new"}); fire("%[1]d", "keydown", {key: %q})`, i, key))
+					page.until("no field", "saw "+field+"=new.")
+					// The new view's handlers take its events.
+					page.run(`fire("0", "change", {value: "red"})`)
+					page.until("saw " + field + "=new color=red.")
+					page.noErrors()
+				})
+			}
+		}
+	})
+}
+
 // bigFiles are an app that loads what is stored, adds to it, and stores it.
 var bigFiles = map[string]string{"app/main.dang": `import HTML
 import Web

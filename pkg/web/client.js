@@ -26,8 +26,11 @@
 
   // The version of the view on the page, which the runtime finds the
   // event's handler in: the element at a path then may not be the one there
-  // now.
-  const version = () => Number(app.firstElementChild?.dataset.version || 0);
+  // now. While a view is being rendered, that is the one before it: rendering
+  // fires events of its own (a field being edited fires change as it is
+  // removed), from the elements of the view it takes away.
+  let leaving = null;
+  const version = () => leaving ?? Number(app.firstElementChild?.dataset.version || 0);
 
   for (const type of types) {
     app.addEventListener(type, (ev) => {
@@ -51,10 +54,29 @@
     });
   }
 
+  // What an event is delivered by, on the elements the page keeps from one
+  // view to the next: set once the rest of the view is there, so that until
+  // then they are all the leaving view's, as version is.
+  const delivery = ["data-version", "data-on", "data-path"];
+  let deliveries = [];
+
   const render = (html) => {
     const next = document.createElement("template");
     next.innerHTML = html;
-    morphChildren(app, next.content);
+    leaving = version();
+    try {
+      morphChildren(app, next.content);
+    } finally {
+      for (const [el, name, value] of deliveries) put(el, name, value);
+      deliveries = [];
+      leaving = null;
+    }
+  };
+
+  // put sets an attribute, or with null removes it.
+  const put = (el, name, value) => {
+    if (value === null) el.removeAttribute(name);
+    else if (el.getAttribute(name) !== value) el.setAttribute(name, value);
   };
 
   // The commands the app emitted (Web's Cmd), [{id, module, name, args}],
@@ -250,11 +272,14 @@
       let held = [];
       while (queue.length) {
         const [route, body] = queue.shift();
-        // Every post says which view is on the page. The server keeps that
-        // one, and the one it replies with, until the next: the events that
-        // wait are all from this view, since a reply's is rendered only when
-        // none does.
-        const res = await post(route, { version: version(), ...body }, page + "." + ++posts);
+        // Every post says which views the next events may be from. The server
+        // keeps those, and the one it replies with, until the next post. They
+        // are the view on the page, since a reply's is rendered only when no
+        // event waits, and the one before it, if rendering fired an event
+        // that waits still.
+        const waiting = queue.filter(([route]) => route === "/event").map(([, ev]) => ev.version);
+        const views = [...new Set([...waiting, version()])];
+        const res = await post(route, { ...body, views }, page + "." + ++posts);
         let cmds = res ? res.commands : [];
         if (res) html = res.html;
         try {
@@ -341,11 +366,10 @@
       return;
     }
     if (x.nodeType !== Node.ELEMENT_NODE) return;
-    for (const { name } of [...x.attributes]) {
-      if (!y.hasAttribute(name)) x.removeAttribute(name);
-    }
-    for (const { name, value } of [...y.attributes]) {
-      if (x.getAttribute(name) !== value) x.setAttribute(name, value);
+    for (const name of new Set([...x.attributes, ...y.attributes].map((a) => a.name))) {
+      const value = y.getAttribute(name);
+      if (delivery.includes(name)) deliveries.push([x, name, value]);
+      else put(x, name, value);
     }
     // Attributes set what a field starts with; what it holds is a property.
     if (x.tagName === "INPUT") {

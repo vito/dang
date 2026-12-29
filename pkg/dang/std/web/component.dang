@@ -104,18 +104,19 @@ type Runtime[m] {
   }
 
   """
-  The runtime keeping two views until it is next told which: the one of the
-  given version, which its page shows, and tree, which the page is being sent.
-  For a host whose page is a connection away, called with each thing the page
-  sends: until the page sends another, its events come from one of the two,
+  The runtime keeping some views until it is next told which: those of the
+  given versions, which its page shows or has events from, and tree, which the
+  page is being sent. For a host whose page is a connection away, called with
+  each thing the page sends: what it sends next comes from one of these,
   however many messages are dispatched meanwhile.
   """
-  keep(version: Int!): Runtime[m]! {
-    let shown = viewAt(version)
-    kept = [{{version: self.version, view: tree}}]
-    if (shown != null and version != self.version) {
-      kept += [{{version, view: shown}}]
+  keep(versions: [Int!]!): Runtime[m]! {
+    let keeping: [{{version: Int!, view: View[m]!}}!]! = [{{version, view: tree}}]
+    versions.each { v =>
+      let seen = viewAt(v)
+      if (seen != null and v != version) { keeping += [{{version: v, view: seen}}] }
     }
+    kept = keeping
     self
   }
 

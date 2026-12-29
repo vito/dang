@@ -436,6 +436,19 @@ func TestQueryAnswersRefused(t *testing.T) {
 	}
 }
 
+// A client has the server keep two views at most, however many it names.
+func TestKeepingFewViews(t *testing.T) {
+	for want, views := range map[string][]int{
+		"app.keep([])":     nil,
+		"app.keep([1])":    {1},
+		"app.keep([1, 2])": {1, 2, 3, 4},
+	} {
+		if got := (call{src: "app"}).keeping(wireViews{views}).src; got != want {
+			t.Errorf("naming %v: got %s, want %s", views, got, want)
+		}
+	}
+}
+
 func TestVisitorsAreIndependent(t *testing.T) {
 	srv := load(t, "counters")
 	_, first := visit(t, srv)
