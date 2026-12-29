@@ -57,7 +57,7 @@ func TestMustUseInScripts(t *testing.T) {
 			want: "this mutation is never sent: its value is dropped here",
 		},
 		"a command not emitted before another command": {
-			src:  "import Web\n\npub save: Int! emits Cmd[String!] {\n  saveItem(\"k\", \"a\")\n  emit saveItem(\"k\", \"b\")\n  1\n}",
+			src:  "import Web\n\npub save: Int! emits Cmd[String!]! {\n  saveItem(\"k\", \"a\")\n  emit saveItem(\"k\", \"b\")\n  1\n}",
 			want: commandDropped,
 		},
 		"a command or a query": {
