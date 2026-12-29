@@ -657,14 +657,7 @@ func (s *jsScanner) word(newline bool) {
 		return
 	}
 	if f.key {
-		// In an object, a name alone is a variable's too.
-		kind := jsName
-		if f.kind == jsObjectFrame {
-			if rest := strings.TrimLeft(s.src[end:], " \t\r\n"); rest != "" && strings.ContainsRune(",}=", rune(rest[0])) {
-				kind = jsWord
-			}
-		}
-		s.emit(kind, end, newline)
+		s.emit(jsName, end, newline)
 		s.state = jsAtOperator
 		return
 	}
@@ -814,6 +807,12 @@ func (s *jsScanner) punct(p string, newline bool) error {
 	f := s.top()
 	control := s.control
 	s.control = ""
+	if f.kind == jsObjectFrame && f.key && (p == "," || p == "}" || p == "=") {
+		// In an object, a name alone is a variable's too: { a, b = 1 }.
+		if last := &s.toks[len(s.toks)-1]; last.kind == jsName {
+			last.kind = jsWord
+		}
+	}
 	switch p {
 	case "{":
 		s.brace(newline)

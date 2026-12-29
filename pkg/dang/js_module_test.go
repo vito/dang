@@ -57,6 +57,12 @@ func TestInlineESModule(t *testing.T) {
 				"const r = /[/]export {\\/`/g, q = 4 / 2 / 1;\nif (s) /`/.test(s)\nconst d = {} / 1, e = (1) / 2 / 3\n{}\n/`/.test(s)\n",
 			exports: map[string]string{},
 		},
+		"destructured": {
+			src: "const { b, a /* the a */ } = o\nconst {\n  c // the c\n  ,\n  d /* = */ = 1, e: { f /* } */ }, ...g\n} = o\n" +
+				"export { a, b, c, d, f, g }\n",
+			exports: map[string]string{"a": "a", "b": "b", "c": "c", "d": "d", "f": "f", "g": "g"},
+			body:    "const { b, a /* the a */ } = o\nconst {\n  c // the c\n  ,\n  d /* = */ = 1, e: { f /* } */ }, ...g\n} = o\n;\n",
+		},
 		"beyond ASCII": {
 			src:     "\ufeffconst r = /`/g\ufeff; const é = \"ü\", 𠮷 = 1\u00a0\nexport const ñ = é\n",
 			exports: map[string]string{"ñ": "ñ"},
@@ -92,6 +98,7 @@ func TestInlineESModule(t *testing.T) {
 		"string name":         {src: "const a = 1\nexport { a as \"b c\" }\n", err: "line 2: unsupported export a as \"b c\""},
 		"duplicate":           {src: "export function f() {}\nexport { f };\n", err: "line 2: f is exported twice"},
 		"undeclared":          {src: "const a = { b: 1 }.b\nexport { b };\n", err: "line 2: b is exported but not declared"},
+		"undeclared key":      {src: "const { b /* , */ : a } = o\nexport { a, b };\n", err: "line 2: b is exported but not declared"},
 		"nested":              {src: "{\n  export const a = 1\n}\n", err: "line 2: unexpected export"},
 		"unterminated":        {src: "export { f,\n", err: "line 1: { is never closed"},
 		"unterminated text":   {src: "\nconst a = `export {\n", err: "line 2: a template is never closed"},
