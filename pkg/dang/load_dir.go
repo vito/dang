@@ -553,6 +553,14 @@ func (s *Session) Rebind(name string, value Value) error {
 	return nil
 }
 
+// BindString declares name in the session as a String! of the given value, as a
+// snippet declaring it would. The value is never source: a host hands text it
+// was sent to a snippet this way, whatever it holds and however long it is.
+func (s *Session) BindString(name, value string) {
+	s.types.Add(name, hm.NewScheme(nil, NonNull(StringType)))
+	s.values.Bind(name, StringValue{Val: value}, PrivateVisibility)
+}
+
 // assignsOutside reports whether r writes a binding the snippet didn't
 // declare itself. Assigning a handle to the snippet's own local runs
 // nothing, so its result keeps Describe's "not evaluated" hint.

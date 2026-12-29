@@ -13,7 +13,6 @@ import (
 	"strings"
 	"sync"
 	"time"
-	"unicode"
 
 	"github.com/Khan/genqlient/graphql"
 	"github.com/vito/dang/v2/pkg/dang"
@@ -228,13 +227,20 @@ type wireEvent struct {
 	Key     string `json:"key"`
 }
 
-// fireSrc is the snippet firing ev on the runtime bound as app. The event's
-// strings go into it as literals that escape every character but letters,
-// digits and spaces, so nothing the client sends can be anything but a
-// string.
-func fireSrc(ev wireEvent) string {
-	return fmt.Sprintf("app.fire(%d, %s, %s, value: %s, checked: %t, key: %s)",
-		ev.Version, dangString(ev.Path), dangString(ev.Type), dangString(ev.Value), ev.Checked, dangString(ev.Key))
+// call is a snippet to evaluate on a visitor's runtime, bound as app. The
+// strings it takes are bound too, as arg0, arg1 and so on. A client may have
+// sent them: they are never source, and a long one costs no parsing.
+type call struct {
+	src  string
+	args []string
+}
+
+// fireCall fires ev on the runtime.
+func fireCall(ev wireEvent) call {
+	return call{
+		src:  fmt.Sprintf("app.fire(%d, arg0, arg1, value: arg2, checked: %t, key: arg3)", ev.Version, ev.Checked),
+		args: []string{ev.Path, ev.Type, ev.Value, ev.Key},
+	}
 }
 
 // wireAnswer is what the client sends when it performed a command that
@@ -246,30 +252,31 @@ type wireAnswer struct {
 	Version int    `json:"version"`
 }
 
-func answerSrc(a wireAnswer) string {
-	return fmt.Sprintf("app.answer(%d, %s)", a.ID, dangString(a.Result))
-}
-
 // wireSync is what the client sends to ask for what is new: the version of the
 // view on the page.
 type wireSync struct {
 	Version int `json:"version"`
 }
 
-// keepSrc is the snippet src, which evaluates to a runtime, keeping two of its
-// views: the one of the given version, which the page shows, and its newest,
-// which the reply takes there. The page renders a reply's view only when no
-// event waits to be posted, so whatever it posts next comes from one of the
-// two, however many events waited and answers were handled meanwhile.
-func keepSrc(src string, version int) string {
-	return src + ".keep(" + strconv.Itoa(version) + ")"
+func answerCall(a wireAnswer) call {
+	return call{src: fmt.Sprintf("app.answer(%d, arg0)", a.ID), args: []string{a.Result}}
+}
+
+// keeping is c, which evaluates to a runtime, keeping two of its views: the one
+// of the given version, which the page shows, and its newest, which the reply
+// takes there. The page renders a reply's view only when no event waits to be
+// posted, so whatever it posts next comes from one of the two, however many
+// events waited and answers were handled meanwhile.
+func (c call) keeping(version int) call {
+	c.src += ".keep(" + strconv.Itoa(version) + ")"
+	return c
 }
 
 // event fires a DOM event on the visitor's runtime.
 func (srv *server) event(w http.ResponseWriter, r *http.Request) {
 	var ev wireEvent
 	srv.serve(w, r, &ev, func(ctx context.Context, v *visitor, key string) (string, *response, error) {
-		res, err := v.handle(ctx, srv.mod, key, keepSrc(fireSrc(ev), ev.Version))
+		res, err := v.handle(ctx, srv.mod, key, fireCall(ev).keeping(ev.Version))
 		return ev.Type + " " + ev.Path, res, err
 	})
 }
@@ -291,7 +298,7 @@ func (srv *server) sync(w http.ResponseWriter, r *http.Request) {
 	srv.serve(w, r, &s, func(ctx context.Context, v *visitor, key string) (string, *response, error) {
 		res, err := v.once(ctx, key, func() error {
 			// Its view is the same, and its commands are in the outbox.
-			next, _, err := v.evalLocked(ctx, srv.mod, keepSrc("app", s.Version))
+			next, _, err := v.evalLocked(ctx, srv.mod, call{src: "app"}.keeping(s.Version))
 			if err == nil {
 				v.runtime = next
 			}
@@ -315,7 +322,7 @@ func (v *visitor) answer(ctx context.Context, mod *dang.Module, key string, a wi
 		if isQuery {
 			return fmt.Errorf("command %d is a query or a mutation, which the server answers: post its id to /perform", a.ID)
 		}
-		return v.handleLocked(ctx, mod, keepSrc(answerSrc(a), a.Version))
+		return v.handleLocked(ctx, mod, answerCall(a).keeping(a.Version))
 	})
 }
 
@@ -350,7 +357,7 @@ func (v *visitor) once(ctx context.Context, key string, step func() error) (*res
 // requestLocked is the request of the query command sent with id, if it is
 // one the runtime waits for the answer of. v.mu is held.
 func (v *visitor) requestLocked(ctx context.Context, mod *dang.Module, id int) (string, bool, error) {
-	req, _, err := v.evalLocked(ctx, mod, fmt.Sprintf("app.request(%d)", id))
+	req, _, err := v.evalLocked(ctx, mod, call{src: fmt.Sprintf("app.request(%d)", id)})
 	if err != nil {
 		return "", false, err
 	}
@@ -441,7 +448,7 @@ func (v *visitor) perform(ctx context.Context, mod *dang.Module, clients map[str
 
 	v.mu.Lock()
 	defer v.mu.Unlock()
-	p.err = v.handleLocked(ctx, mod, answerSrc(wireAnswer{ID: id, Result: result}))
+	p.err = v.handleLocked(ctx, mod, answerCall(wireAnswer{ID: id, Result: result}))
 	if p.err == nil {
 		// Answered: the runtime no longer holds it, and says so itself.
 		delete(v.performs, id)
@@ -482,6 +489,12 @@ type response struct {
 	Commands []json.RawMessage `json:"commands"`
 }
 
+// maxPost bounds the body of a client's post. An answer may be anything the
+// page has stored, which the app could save and so has to be able to load: a
+// browser stores about 5 Mi UTF-16 units for a site, and here, as JSON in JSON,
+// each takes up to 7 bytes.
+const maxPost = 40 << 20
+
 // serve decodes the request's JSON into req and responds with what run, doing
 // what it asks of the visitor, returns: what it did, for the log, and the
 // response, nil for none. run is given the post's key (see once).
@@ -495,7 +508,7 @@ func (srv *server) serve(w http.ResponseWriter, r *http.Request, req any, run fu
 		http.Error(w, "unknown visitor; reload the page", http.StatusGone)
 		return
 	}
-	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10)).Decode(req); err != nil {
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxPost)).Decode(req); err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
@@ -521,16 +534,16 @@ func (srv *server) serve(w http.ResponseWriter, r *http.Request, req any, run fu
 	}
 }
 
-// handle evaluates src, a snippet returning the visitor's runtime after an
-// event or an answer, and takes the new runtime's view and commands. If src
-// fails, the visitor keeps the runtime it had.
-func (v *visitor) handle(ctx context.Context, mod *dang.Module, key, src string) (*response, error) {
-	return v.once(ctx, key, func() error { return v.handleLocked(ctx, mod, src) })
+// handle evaluates c, a call returning the visitor's runtime after an event or
+// an answer, and takes the new runtime's view and commands. If c fails, the
+// visitor keeps the runtime it had.
+func (v *visitor) handle(ctx context.Context, mod *dang.Module, key string, c call) (*response, error) {
+	return v.once(ctx, key, func() error { return v.handleLocked(ctx, mod, c) })
 }
 
 // handleLocked is handle, with v.mu held, leaving what it made to be taken.
-func (v *visitor) handleLocked(ctx context.Context, mod *dang.Module, src string) error {
-	next, session, err := v.evalLocked(ctx, mod, src)
+func (v *visitor) handleLocked(ctx context.Context, mod *dang.Module, c call) error {
+	next, session, err := v.evalLocked(ctx, mod, c)
 	if err != nil {
 		return err
 	}
@@ -540,11 +553,10 @@ func (v *visitor) handleLocked(ctx context.Context, mod *dang.Module, src string
 	return v.become(ctx, session, next)
 }
 
-// evalLocked evaluates src with the visitor's runtime bound as app, in a
-// session of its own, which it returns too: every snippet joining a session
-// adds a frame to it, so one kept for the visitor would hold every runtime it
-// ever had. v.mu is held.
-func (v *visitor) evalLocked(ctx context.Context, mod *dang.Module, src string) (dang.Value, *dang.Session, error) {
+// evalLocked evaluates c on the visitor's runtime, in a session of its own,
+// which it returns too: every snippet joining a session adds a frame to it, so
+// one kept for the visitor would hold every runtime it ever had. v.mu is held.
+func (v *visitor) evalLocked(ctx context.Context, mod *dang.Module, c call) (dang.Value, *dang.Session, error) {
 	session, err := mod.NewSession(ctx)
 	if err != nil {
 		return nil, nil, err
@@ -552,7 +564,10 @@ func (v *visitor) evalLocked(ctx context.Context, mod *dang.Module, src string) 
 	if err := session.Rebind("app", v.runtime); err != nil {
 		return nil, nil, err
 	}
-	val, err := eval(ctx, session, src)
+	for i, arg := range c.args {
+		session.BindString(fmt.Sprintf("arg%d", i), arg)
+	}
+	val, err := eval(ctx, session, c.src)
 	return val, session, err
 }
 
@@ -578,21 +593,6 @@ func evalString(ctx context.Context, session *dang.Session, src string) (string,
 		return "", fmt.Errorf("%s: expected a String, got %s", src, val)
 	}
 	return s.Val, nil
-}
-
-// dangString writes s as a Dang string literal.
-func dangString(s string) string {
-	var b strings.Builder
-	b.WriteByte('"')
-	for _, r := range s {
-		if r < unicode.MaxASCII && (unicode.IsLetter(r) || unicode.IsDigit(r) || r == ' ') {
-			b.WriteRune(r)
-		} else {
-			fmt.Fprintf(&b, `\U%08x`, r)
-		}
-	}
-	b.WriteByte('"')
-	return b.String()
 }
 
 func newID() string {

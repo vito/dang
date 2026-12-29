@@ -357,11 +357,11 @@ func startServer(t testing.TB, script jsScript) *serverRun {
 	return r
 }
 
-func (r *serverRun) handle(t testing.TB, src string) response {
+func (r *serverRun) handle(t testing.TB, c call) response {
 	t.Helper()
-	res, err := r.v.handle(r.ctx, r.mod, "", src)
+	res, err := r.v.handle(r.ctx, r.mod, "", c)
 	if err != nil {
-		t.Fatalf("%s: %v", src, err)
+		t.Fatalf("%+v: %v", c, err)
 	}
 	return *res
 }
@@ -380,7 +380,7 @@ func (r *serverRun) event(t testing.TB, ev jsEvent) {
 		}
 		r.host.clock += ms
 	default:
-		r.host.render(t, r.handle(t, fireSrc(ev)))
+		r.host.render(t, r.handle(t, fireCall(ev)))
 	}
 }
 

@@ -216,6 +216,31 @@ func TestSessionRebind(t *testing.T) {
 	require.ErrorContains(t, second.Rebind("nope", state), "nope is not bound")
 }
 
+// A string bound in a session is its snippets' only, whatever it holds: what
+// the module declares by that name, of another type, stays the module's.
+func TestSessionBindString(t *testing.T) {
+	ctx := context.Background()
+	m, err := LoadDir(ctx, writeModule(t, map[string]string{
+		"main.dang": "let arg = 1\nlet next: Int! { arg + 1 }\n",
+	}), LoadOptions{})
+	require.NoError(t, err)
+	defer m.Close()
+
+	s, err := m.NewSession(ctx)
+	require.NoError(t, err)
+	for _, text := range []string{"a \"b\" ${raise \"c\"} \\ \n", "again"} {
+		s.BindString("arg", text)
+		snippet, err := s.Check(ctx, "", `arg + "!" + toString(next)`)
+		require.NoError(t, err)
+		val, err := snippet.Eval(ctx)
+		require.NoError(t, err)
+		require.Equal(t, StringValue{Val: text + "!2"}, val)
+	}
+	val, _, err := m.Eval(ctx, "", "arg")
+	require.NoError(t, err)
+	require.Equal(t, IntValue{Val: 1}, val)
+}
+
 // A declaration may snapshot a binding statements write later, whether it
 // runs as a module's top level (lazily bound, then run in source order) or
 // as a snippet (eagerly, in source order), with the same values either way.

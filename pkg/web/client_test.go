@@ -588,3 +588,81 @@ func TestClientAnswersFail(t *testing.T) {
 		}
 	})
 }
+
+// bigFiles are an app that loads what is stored, adds to it, and stores it.
+var bigFiles = map[string]string{"app/main.dang": `import HTML
+import Web
+
+type Load {}
+type Loaded { value: String }
+type Typed { text: String! }
+type Add {}
+union Msg = Load | Loaded | Typed | Add
+
+type App implements Component[Msg!] {
+  text: String! = ""
+  what: String! = "nothing"
+
+  update(msg: Msg!): App! {
+    case (msg) {
+      l: Load! => { emit loadItem("K") { v => Loaded(v) } }
+      l: Loaded! => {
+        text = l.value ?? ""
+        what = "loaded"
+      }
+      t: Typed! => {
+        text = t.text
+        what = "typed"
+      }
+      a: Add! => {
+        text += "+"
+        what = "saved"
+        emit saveItem("K", text)
+      }
+    }
+    self
+  }
+
+  view: View[Msg!]! {
+    section {[
+      button("load", onClick: Load),
+      button("add", onClick: Add),
+      textarea("", onInput: { v => Typed(v) }),
+      p("${what} ${text.length}"),
+    ]}
+  }
+}
+
+let app = start(App)
+`}
+
+// What an app could store it can load, and a field may hold as much: however
+// long it is, nothing of it is lost, and its length costs little time.
+func TestClientBig(t *testing.T) {
+	onHosts(t, writeApp(t, bigFiles), func(t *testing.T, _ string, host http.Handler) {
+		for what, text := range map[string]string{
+			"70 KB":   `"x".repeat(70000)`,
+			"escapes": `"\"\\\n${é😀".repeat(200000)`,
+		} {
+			t.Run(what, func(t *testing.T) {
+				page := open(t, host)
+				size := page.run("globalThis.big = " + text + "; storage.K = big; return [...big].length").(float64)
+				page.run(`fire("0", "click")`)
+				page.until(fmt.Sprintf("loaded %.0f<", size))
+				page.run(`fire("1", "click")`)
+				page.until(fmt.Sprintf("saved %.0f<", size+1))
+				if page.run(`return storage.K === big + "+"`) != true {
+					t.Error("what was stored isn't what was loaded, and more")
+				}
+				page.run(`fire("2", "input", {value: big})`)
+				page.until(fmt.Sprintf("typed %.0f<", size))
+				page.run(`fire("1", "click")`)
+				page.until(fmt.Sprintf("saved %.0f<", size+1))
+				if page.run(`return storage.K === big + "+"`) != true {
+					t.Error("what was stored isn't what was typed, and more")
+				}
+				page.noErrors()
+			})
+		}
+	})
+}

@@ -125,6 +125,10 @@ answer to a command.
   order, and are handled once it is back. They are lost with the page, if it is
   closed or reloaded first, and with its session, if the server has forgotten it
   or restarted.
+- **With `--server`, one event or answer is at most 40 MiB as sent,** which has
+  room for all a browser stores for a site (about 5 million characters), in one
+  `loadItem`. A larger one, from a field say, is refused, and the error goes to
+  the browser's console.
 - **An error handling a message drops that message.** The component stays as it
   was, the error goes to the browser's console, and the next message is
   handled.
