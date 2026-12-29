@@ -323,6 +323,10 @@ type jsGen struct {
 	// make part of a character needs (needsFuse), as recordTypes.
 	fuseBytes bool
 	needsFuse bool
+	// sends is set in a program that may encode a GraphQL scalar (see
+	// sendsScalars), and importsGQL in one that imports a schema.
+	sends      bool
+	importsGQL bool
 	// handles is set in a program with a handle, which what runs once must be
 	// kept out of (see outsideHandlers).
 	handles bool
@@ -502,6 +506,7 @@ func (g *jsGen) addForm(file *jsFile, form Node) {
 				file.impOrder = append(file.impOrder, name)
 			}
 			file.gql[name] = &jsGQL{name: name, schema: importedSchema(f)}
+			g.importsGQL = true
 			return
 		}
 		sub := g.importedModule(f)
@@ -646,6 +651,9 @@ func (g *jsGen) program(blocks []*FileBlock, script bool) (string, error) {
 	fmt.Fprintf(&out, "var %s = (() => {\n\"use strict\";\n", g.opts.Global)
 	out.WriteString(jsRuntime)
 	out.WriteString("\n// ---- compiled Dang ----\n")
+	if g.sends {
+		out.WriteString("$scalarTexts = new Set();\n")
+	}
 	out.WriteString(g.typeTable())
 	out.WriteString(tables)
 	out.WriteString(strings.Join(g.bases, ""))

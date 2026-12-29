@@ -11,6 +11,7 @@ package dang
 import (
 	"errors"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 
@@ -68,9 +69,17 @@ func (g *jsGen) gqlEnum(file *jsFile, name string) *jsDecl {
 		if q == nil || q.schema == nil {
 			continue
 		}
-		if t := q.schema.Types.Get(name); t != nil && t.Kind == introspection.TypeKindEnum {
-			return g.schemaTypeDecl(q.schema, name)
+		if d := g.schemaEnum(q.schema, name); d != nil {
+			return d
 		}
+	}
+	return nil
+}
+
+// schemaEnum is the declaration of a schema's enum named name, if it has one.
+func (g *jsGen) schemaEnum(schema *introspection.Schema, name string) *jsDecl {
+	if t := schema.Types.Get(name); t != nil && t.Kind == introspection.TypeKindEnum {
+		return g.schemaTypeDecl(schema, name)
 	}
 	return nil
 }
@@ -383,6 +392,51 @@ func (g *jsGen) gqlLeafSpec(n SourceLocatable, schema *introspection.Schema, nam
 	}
 	// A custom scalar is a string; one whose values aren't keeps their JSON.
 	return `"j"`
+}
+
+// sendsScalars reports whether data of type t, to be encoded, may have a
+// GraphQL scalar in it, whose value may be other than the string it is here
+// (see $sent in js/runtime.js), and notes that the program sends some.
+func (g *jsGen) sendsScalars(t hm.Type) bool {
+	seen := map[*Type]bool{}
+	var holds func(hm.Type) bool
+	holds = func(t hm.Type) bool {
+		if t == nil {
+			return true
+		}
+		switch v := unwrapNonNull(hm.ResolveWeak(t)).(type) {
+		case hm.TypeVariable, hm.NullableTypeVariable:
+			return true
+		case *hm.UnionType:
+			return slices.ContainsFunc(v.Options, holds)
+		case *Type:
+			if seen[v] {
+				return false
+			}
+			seen[v] = true
+			switch v.Kind {
+			case ScalarKind:
+				return holdsAnyData(v)
+			case InterfaceKind, UnionKind:
+				return true
+			}
+			if elem, ok := collectionElem(v); ok {
+				return holds(elem)
+			}
+			for _, scheme := range v.Bindings(PublicVisibility) {
+				if ft, mono := scheme.Type(); mono && fnTypeOf(ft) == nil && holds(ft) {
+					return true
+				}
+			}
+		}
+		return false
+	}
+	// Without a GraphQL import no value is one.
+	if !g.importsGQL || !holds(t) {
+		return false
+	}
+	g.sends = true
+	return true
 }
 
 // gqlConst hoists a spec to a constant, built once.

@@ -1,0 +1,44 @@
+# What a GraphQL import's types hold without a request: its enums' values,
+# input objects and scalars, written or decoded.
+import Other
+import Test
+
+# Two imports have a Status, so each is written with its import.
+let active = Test.Status.ACTIVE
+assert { toString([active]) == "[Status.ACTIVE]" }
+assert { [Test.Status.PENDING, active].contains(active) }
+assert { Other.Status.ARCHIVED != Other.Status.ACTIVE }
+
+let named: Test.Status! = JSON.decode("\"PENDING\"")
+assert { named == Test.Status.PENDING }
+
+let ada: Test.CreateUserInput! = JSON.decode("""{"name": "Ada", "email": "ada@example.com"}""")
+let bo: Test.CreateUserInput! = JSON.decode("""{"name": "Bo", "email": "bo@example.com", "age": 7}""")
+assert { [ada, bo].map { i => i.name } == ["Ada", "Bo"] }
+assert { ada.age == null }
+assert { bo == Test.CreateUserInput(name: "Bo", email: "bo@example.com", age: 7) }
+assert { toString([bo]) == "[CreateUserInput(name: \"Bo\", email: \"bo@example.com\", age: 7)]" }
+
+missing(data: String!): String! {
+  let input: Test.CreateUserInput! = JSON.decode(data)
+  input.email
+}
+
+assert {
+  (
+    missing("""{"name": "Ada"}""") rescue {
+      e: Error! => e.message
+    }
+  ).contains("email")
+}
+
+# A decoded input object is sent as one written is.
+let creates = GraphQL.mutation { Test.Mutation.createUser(input: bo).{{name}} }
+assert { creates.variables == "{\"v0\":{\"name\":\"Bo\",\"email\":\"bo@example.com\",\"age\":7}}" }
+
+# A scalar of the schema's holds any data, and reads as its JSON.
+let scalars = JSON.decode("""[42, "plain", {"b": [true], "a": 1.5}]""") :: [Test.Opaque!]!
+assert { scalars.map { s => toString(s) } == ["42", "plain", """{"a":1.5,"b":[true]}"""] }
+assert { JSON.encode(scalars[1]) == "\"plain\"" }
+
+print("GraphQL data tests passed!")

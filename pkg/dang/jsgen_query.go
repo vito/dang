@@ -40,6 +40,9 @@ func (g *jsGen) queryValue(fn *jsFn, sc *jsScope, p *queryPlan) string {
 		}
 		val := g.expr(afn, asc, v.node)
 		done()
+		if g.sendsScalars(staticType(v.node)) {
+			val = "$sent(" + val + ")"
+		}
 		t := fn.temp()
 		fn.emit(t + " = " + val + ";")
 		vals = append(vals, t)

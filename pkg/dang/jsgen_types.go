@@ -1359,7 +1359,7 @@ func (g *jsGen) leafTest(n SourceLocatable, subject string, p, pattern hm.Type, 
 			if jsKind(leaf) == kind && !covers(leaf) {
 				what := "an Int and a Float are both numbers"
 				if kind == "string" {
-					what = fmt.Sprintf("a %s and a %s are both strings", unwrapNonNull(p), unwrapNonNull(leaf))
+					what = fmt.Sprintf("%s and %s are both strings", unwrapNonNull(p), unwrapNonNull(leaf))
 				}
 				return g.failAt(n, "pattern %s can't be told from %s when compiled to JS, where %s: give the values records or types of their own to match", p, leaf, what)
 			}

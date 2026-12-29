@@ -830,6 +830,7 @@ function $reprAs(s, v) {
     return "[" + [...v].map(([k, x]) => $quote(k) + ": " + $reprAs(e, x)).join(", ") + "]";
   }
   if (v instanceof $Enum) return v.$enum.$name + "." + v.name;
+  if (v instanceof $Operation) return "<" + v.api + ": " + v.document + ">";
   const fs = s !== null && typeof s === "object" && !Array.isArray(s) ? s : null;
   if ($isRecord(v)) {
     const fields = Object.keys(v).filter((k) => typeof v[k] !== "function").map((k) => k + ": " + $reprField(v, k, fs)).join(", ");
@@ -2324,6 +2325,7 @@ function $encodeData(v, naming) {
   if (Array.isArray(v)) return v.map((x) => $encodeData(x, naming));
   if (v instanceof Map) return new $DataObj([...v].map(([k, x]) => [k, $encodeData(x, naming)]));
   if (v instanceof $Enum) return v.name;
+  if (v instanceof $Operation) return v.$data;
   const C = v.constructor;
   const record = $isRecord(v);
   const codec = !record && C && C.$codec && C.$codec[naming];
@@ -2810,10 +2812,11 @@ function $matRaw(raw, t, path, naming, strict) {
       return x;
     }
     case "scalar":
+      if (typeof raw !== "string" && d.any) return $scalarData(raw);
       if (typeof raw !== "string") fail("expected string for scalar " + d.nm + ", got " + $dataKind(raw));
       return d.h ? $hook(d, raw, path) : raw;
     case "rec": {
-      if (!(raw instanceof Map)) fail("expected object, got " + $dataKind(raw));
+      if (!(raw instanceof Map)) fail("expected object" + (d.nm ? " for " + d.nm : "") + ", got " + $dataKind(raw));
       if (strict) $noteUnknown(strict, raw, d.f.map((f) => f[0]), path);
       const o = {};
       for (const [n, ft] of d.f) {
@@ -2898,7 +2901,7 @@ function $shape(raw, t, naming, strict) {
     case "enum":
       return typeof raw === "string" && Object.prototype.hasOwnProperty.call(d.e, raw) && d.e[raw] instanceof $Enum;
     case "scalar":
-      return typeof raw === "string";
+      return typeof raw === "string" || !!d.any;
     case "rec":
     case "obj": {
       if (!(raw instanceof Map)) return false;
@@ -2972,6 +2975,30 @@ function $prop(o, k) {
 // value the schema lacks is a value of the enum all the same, and a union
 // member no fragment is on a record matching no type pattern.
 
+// $scalarData is a GraphQL scalar whose value isn't a string: it is held as
+// its JSON. The interpreter's says it is, and is sent back as the value; JS's
+// is a string like any other, so sending one is refused (see $sent), in a
+// program that sends any, which has $scalarTexts note them.
+let $scalarTexts = null;
+function $scalarData(raw) {
+  const s = $renderJSON(raw, true, true, "", 0);
+  if ($scalarTexts) $scalarTexts.add(s);
+  return s;
+}
+
+// $sent is v, data about to be encoded whose type has a GraphQL scalar in it.
+function $sent(v) {
+  if (typeof v === "string") {
+    if ($scalarTexts.has(v)) $unsupported("encoding a GraphQL scalar, " + v + ", that the server sent as a value other than a string");
+  } else if (v instanceof Map || Array.isArray(v)) {
+    for (const x of v.values()) $sent(x);
+  } else if (v !== null && typeof v === "object" && !(v instanceof $Enum) && !(v instanceof $Decoded)) {
+    for (const k of Object.keys(v)) $sent(v[k]);
+  }
+  return v;
+}
+function $sending(encode) { return (v, ...a) => encode($sent(v), ...a); }
+
 function $gqMat(raw, s, path) {
   if (s[0] === "!") {
     if (raw == null) $runtimeError($matErr(path, "null is not allowed for " + s[2]));
@@ -2998,7 +3025,7 @@ function $gqMat(raw, s, path) {
         if (typeof raw !== "boolean") fail("expected boolean, got " + $dataKind(raw));
         return raw;
       case "j":
-        return typeof raw === "string" ? raw : $renderJSON(raw, true, true, "", 0);
+        return typeof raw === "string" ? raw : $scalarData(raw);
     }
   }
   switch (s[0]) {
@@ -3036,21 +3063,38 @@ function $gqRec(raw, fields, floats, path) {
 // (see queryShapeJS). Nothing is sent: a host sends the request, and decode
 // reads the response it answers with.
 function $gqQuery(api, document, values, shape) {
-  return $gqOperation("Query", api, document, values, shape);
+  return new $Query("Query", api, document, values, shape);
 }
 
 // A mutation block builds a GraphQL.Mutation the same way: its document is
 // a mutation, named Mutation. It is as inert as a Query: a host sends it,
 // once.
 function $gqMutation(api, document, values, shape) {
-  return $gqOperation("Mutation", api, document, values, shape);
+  return new $Mutation("Mutation", api, document, values, shape);
 }
 
-function $gqOperation(name, api, document, values, shape) {
-  const variables = "{" + values.map((v, i) => '"v' + i + '":' + $jsonEncode("GraphQL argument", v)).join(",") + "}";
-  const request = '{"api":' + $jsonStr(api, true) + ',"query":' + $jsonStr(document, true) + ',"variables":' + variables + ',"operationName":"' + name + '"}';
-  return { api, document, variables, request, decode: (response) => $gqShape(shape, $gqData(response)) };
+// $Operation is what both are. As in the interpreter, one shows as its document,
+// without its arguments, encodes as its request ($data), and equals another
+// with the same API, document and variables ($fields).
+class $Operation {
+  constructor(name, api, document, values, shape) {
+    const variables = "{" + values.map((v, i) => '"v' + i + '":' + $jsonEncode("GraphQL argument", v)).join(",") + "}";
+    this.api = api;
+    this.document = document;
+    this.variables = variables;
+    this.request = '{"api":' + $jsonStr(api, true) + ',"query":' + $jsonStr(document, true) + ',"variables":' + variables + ',"operationName":"' + name + '"}';
+    this.decode = (response) => $gqShape(shape, $gqData(response));
+    $hide(this, "$data", new $DataObj([
+      ["api", api],
+      ["query", document],
+      ["variables", new $DataObj(values.map((v, i) => ["v" + i, $encodeData(v, "JSON")]))],
+      ["operationName", name],
+    ]));
+  }
 }
+$Operation.$fields = ["api", "document", "variables"];
+class $Query extends $Operation {}
+class $Mutation extends $Operation {}
 
 // $gqShape makes a shape's data of a response's data.
 function $gqShape(shape, data) {

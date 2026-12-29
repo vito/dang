@@ -835,6 +835,14 @@ func (g *jsGen) topRef(sc *jsScope, n SourceLocatable, d *jsDecl, called bool, s
 
 // --- selection ---
 
+// namespaceRef is what recv, a selection's receiver, refers to by name.
+func (g *jsGen) namespaceRef(fn *jsFn, sc *jsScope, recv Node) jsRef {
+	if sym, ok := unwrapGrouped(recv).(*Symbol); ok && sym.enumValue == nil {
+		return g.resolve(fn, sc, sym.Name)
+	}
+	return jsRef{}
+}
+
 // receiverKind classifies what a selection's receiver is.
 func (g *jsGen) namespaceOf(fn *jsFn, sc *jsScope, recv Node) (*jsModule, *jsDecl) {
 	sym, ok := unwrapGrouped(recv).(*Symbol)
@@ -880,6 +888,12 @@ func (g *jsGen) selectExpr(fn *jsFn, sc *jsScope, s *Select, auto bool) string {
 	}
 	if g.selectsGraphQLJS(fn, sc, s) {
 		return g.gqlOutsideQueryBlock(s)
+	}
+	if ref := g.namespaceRef(fn, sc, s.Receiver); ref.kind == refGQLNamespace {
+		if d := g.schemaEnum(ref.gql.schema, s.Field.Name); d != nil {
+			return g.topRef(sc, s, d, false, &s.callSite)
+		}
+		return g.failAt(s, "%s.%s is not supported as a value", ref.gql.name, s.Field.Name)
 	}
 	if ns, enum := g.namespaceOf(fn, sc, s.Receiver); ns != nil || enum != nil {
 		if enum != nil {
@@ -1505,6 +1519,11 @@ func keepsNullData(arg Node, checked *hm.FunctionType, params []string, idx int)
 // call, or nil for an auto-call, checked as site has it.
 func (g *jsGen) builtinCall(fn *jsFn, sc *jsScope, n SourceLocatable, def *BuiltinDef, helper, recv string, c *FunCall, site *callSite, extra []string) string {
 	g.splitsBytes(def)
+	if (def.Name == "encode" || def.Name == "toJSON") && c != nil && slices.ContainsFunc(c.Args, func(a Keyed[Node]) bool {
+		return g.sendsScalars(staticType(a.Value))
+	}) {
+		helper = "$sending(" + helper + ")"
+	}
 	var names []string
 	for _, p := range def.ParamTypes {
 		names = append(names, p.Name)
@@ -2050,6 +2069,9 @@ func (g *jsGen) namedTypeTest(n SourceLocatable, subject string, tt *Type) strin
 	case ErrorType:
 		return "$isError(" + subject + ")"
 	case BasicErrorType, RuntimeErrorType, AssertionErrorType, GraphQLErrorType:
+		return "(" + subject + " instanceof $" + tt.Named + ")"
+	}
+	if isGraphQLOperation(tt) {
 		return "(" + subject + " instanceof $" + tt.Named + ")"
 	}
 	if tt.SourceSchema != nil {

@@ -312,7 +312,13 @@ func (g *jsGen) namedDesc(t *Type) string {
 		if hook == "" {
 			hook = "null"
 		}
-		return fmt.Sprintf(`{k: "scalar", nm: %s, h: %s}`, jsQuote(t.Name()), hook)
+		data := ""
+		if holdsAnyData(t) {
+			data = ", any: true"
+		}
+		return fmt.Sprintf(`{k: "scalar", nm: %s, h: %s%s}`, jsQuote(t.Name()), hook, data)
+	case InputKind:
+		return g.inputDesc(t)
 	case ObjectKind:
 		if t.Named == "" {
 			return g.recordDesc(t)
@@ -320,6 +326,21 @@ func (g *jsGen) namedDesc(t *Type) string {
 		return g.objectDesc(t, none)
 	}
 	return none
+}
+
+// inputDesc describes a GraphQL input object, a record of its constructor's
+// parameters in the input's order.
+func (g *jsGen) inputDesc(t *Type) string {
+	var fields, names []string
+	for name := range t.Bindings(PublicVisibility) {
+		fields = append(fields, fmt.Sprintf("[%s, %d]", jsQuote(name), g.typeDesc(memberType(t, name))))
+		names = append(names, name)
+	}
+	fl := ""
+	if shapes := g.fieldShapes(nil, names, func(name string) hm.Type { return memberType(t, name) }); shapes != "" {
+		fl = ", fl: " + shapes
+	}
+	return fmt.Sprintf(`{k: "rec", nm: %s, f: [%s]%s}`, jsQuote(t.Name()), strings.Join(fields, ", "), fl)
 }
 
 func (g *jsGen) recordDesc(t *Type) string {
