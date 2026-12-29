@@ -25,7 +25,7 @@ package dang
 //	tap[a, r](xs: [a]!, &f(x: a): r): [a]! { xs.each { x => f(x) }; xs }
 //
 // Any other callee may read what its block returns, whatever its signature
-// says of it: assert tests it, and `show[r](&b: r)` shows it. So may one that
+// says of it: map collects it, and `show[r](&b: r)` shows it. So may one that
 // reads it on some path only, or that captures its parameter, and one only
 // known by its type: an interface's method or a function value. Reading a
 // query or a mutation is a use of it.
@@ -35,8 +35,9 @@ package dang
 // makes it yield null, which is caught where the result is used, but a
 // statement's result is used nowhere, so the value would silently do
 // nothing. `else => {}` ignores the rest on purpose. Where a callee may read
-// the null, it is a result as any other: `assert { case (n) { 1 => true } }`
-// fails for 2.
+// the null, it is a result as any other: `show { case (n) { 1 => "one" } }`
+// shows null for 2. Whether the callee takes a null is its signature's to say:
+// assert's block returns a Boolean!, so there the same case is a type error.
 
 import (
 	"context"

@@ -143,7 +143,7 @@ let chained_method_test = user(id: "User:1").posts(first: 2).{{
   pageInfo.{{hasNextPage, endCursor}}
 }}
 
-assert { chained_method_test.pageInfo.hasNextPage }
+assert { chained_method_test.pageInfo.hasNextPage == true }
 assert { chained_method_test.posts[0].title == "First Post" }
 assert { chained_method_test.posts[0].content == "Hello World!" }
 assert { chained_method_test.posts[1].title == "Third Post" }

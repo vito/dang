@@ -11,10 +11,10 @@ import (
 
 func registerAssert() {
 	Builtin("assert").
-		Doc("asserts that the block evaluates to a truthy value, raising an AssertionError otherwise").
+		Doc("asserts that the block returns true, raising an AssertionError if it returns false").
 		Example(`assert { 1 + 1 == 2 }`).
 		Params("message", StringType, NullValue{}).
-		Block(hm.NewFnType(NewRecordType(""), TypeVar('a'))).
+		Block(hm.NewFnType(NewRecordType(""), NonNull(BooleanType))).
 		Returns(Nullable(TypeVar('n'))).
 		Impl(func(ctx context.Context, args Args) (Value, error) {
 			if args.Block == nil {
@@ -27,7 +27,11 @@ func registerAssert() {
 				return nil, fmt.Errorf("assert block: %w", err)
 			}
 
-			if isTruthy(result) {
+			boolVal, ok := result.(BoolValue)
+			if !ok {
+				return nil, fmt.Errorf("assert block must return Boolean!, got %T", result)
+			}
+			if boolVal.Val {
 				return NullValue{}, nil
 			}
 
@@ -108,7 +112,7 @@ func (d *assertDiag) eval(node Node) (Value, bool) {
 // expr. Operands of logical operators (and, or, !) are named by their source
 // expression and have their own children listed beneath them, indented, so
 // a failing `a.contains("x") and b == 2` shows which side was false and why.
-// known is expr's truthiness when the assertion ran, if known.
+// known is what expr, if it is a Boolean, gave when the assertion ran, if known.
 func (d *assertDiag) writeValues(w *strings.Builder, expr Node, known *bool, indent string) {
 	for {
 		g, ok := expr.(*Grouped)
@@ -137,13 +141,13 @@ func (d *assertDiag) writeValues(w *strings.Builder, expr Node, known *bool, ind
 }
 
 // writeOperands writes the operands of a logical operator, mirroring its
-// short-circuit evaluation: once an operand's truthiness equals stopOn, the
-// remaining operands are reported as not evaluated rather than run.
+// short-circuit evaluation: once an operand gives stopOn, the remaining
+// operands are reported as not evaluated rather than run.
 //
-// known is the truthiness the whole expression had when the assertion ran,
-// if known (the asserted expression itself was falsy). A falsy `or` or a
-// truthy `and` cannot have short-circuited, so all of its operands ran; this
-// keeps the report accurate when an operand can't be re-evaluated, e.g.
+// known is what the whole expression gave when the assertion ran, if known
+// (the asserted expression itself was false). An `or` that is false or an
+// `and` that is true cannot have short-circuited, so all of its operands ran;
+// this keeps the report accurate when an operand can't be re-evaluated, e.g.
 // because it refers to a `let` local to the assert block.
 func (d *assertDiag) writeOperands(w *strings.Builder, operands []Node, stopOn *bool, known *bool, indent string) {
 	allRan := stopOn == nil || (known != nil && *known != *stopOn)
@@ -161,7 +165,8 @@ func (d *assertDiag) writeOperands(w *strings.Builder, operands []Node, stopOn *
 			}
 			continue
 		}
-		val, ok := d.eval(operand)
+		val, _ := d.eval(operand)
+		boolVal, ok := val.(BoolValue)
 		if !ok {
 			fmt.Fprintf(w, "%s%s: (unavailable)\n", indent, name)
 			// Without its value there's no telling whether the operator
@@ -169,16 +174,15 @@ func (d *assertDiag) writeOperands(w *strings.Builder, operands []Node, stopOn *
 			unknown = !allRan
 			continue
 		}
-		truthy := isTruthy(val)
 		if !literal {
 			fmt.Fprintf(w, "%s%s: %s\n", indent, name, Repr(val))
 			// Only break down operands that explain the result (the false
 			// side of a failed `and`), keeping output and re-runs down.
-			if stopOn == nil || known == nil || truthy == *known {
-				d.writeValues(w, operand, &truthy, indent+"  ")
+			if stopOn == nil || known == nil || boolVal.Val == *known {
+				d.writeValues(w, operand, &boolVal.Val, indent+"  ")
 			}
 		}
-		if !allRan && truthy == *stopOn {
+		if !allRan && boolVal.Val == *stopOn {
 			stopped = true
 		}
 	}
@@ -186,7 +190,7 @@ func (d *assertDiag) writeOperands(w *strings.Builder, operands []Node, stopOn *
 
 // assertLogicalOperands returns the operands of a logical operator, with
 // chains of the same operator (a and b and c) flattened. stopOn is the
-// truthiness at which evaluation short-circuits, or nil for `!`.
+// operand's value at which evaluation short-circuits, or nil for `!`.
 func assertLogicalOperands(expr Node) (operands []Node, stopOn *bool, ok bool) {
 	stopOnFalse, stopOnTrue := false, true
 	switch n := expr.(type) {

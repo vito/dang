@@ -56,7 +56,7 @@ Error 5:
 [1m[31mError:[0m this query is never fetched: its value is dropped here; a query block only describes a read: run it, `GraphQL.run(...)`
   [2m[34m--> errors/case_unused_in_dropped_block.dang:54:20[0m
  [2m    |[0m
- [2m 52 | assert { GraphQL.query { hello(name: "ann") } }[0m
+ [2m 52 | [1, 2].map { i => GraphQL.query { hello(name: "ann") } }[0m
  [2m 53 | [0m
  [2m[34m[1m 54 | [0m[1, 2].each { i => GraphQL.query { hello(name: "ann") } }
 [2m                          [31m^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^[0m

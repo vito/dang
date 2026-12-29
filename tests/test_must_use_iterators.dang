@@ -25,7 +25,7 @@ let collect[a, r](xs: [a]!, &f(x: a): r): [r]! { xs.map { x => f(x) } }
 assert { (collect([1]) { x => GraphQL.query { hello(name: "ann") } }).length == 1 }
 
 let holds(&f: Boolean): Int! {
-  assert { f }
+  assert { f == true }
   1
 }
 

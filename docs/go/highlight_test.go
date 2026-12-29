@@ -182,7 +182,7 @@ func TestSignaturesShowNullableResults(t *testing.T) {
 	}
 	for name, want := range map[string]string{
 		"print":      "print(value: a): Null",
-		"assert":     "assert(message: String = null, &block: a): Null",
+		"assert":     "assert(message: String = null, &block: Boolean!): Null",
 		"List.find":  "find(&block(item: a): Boolean!): a?",
 		"List.maxBy": "maxBy[a, k: Ordered](&block(item: a): k!): a?",
 		"Map.get":    "get(key: String!): a?",

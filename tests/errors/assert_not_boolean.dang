@@ -1,0 +1,64 @@
+# assert's block returns a Boolean!: there is no truthiness, as for `if`.
+import Test
+
+type User {
+  name: String!
+}
+
+type Add {
+  text: String!
+}
+
+type Clear {}
+
+union Msg = Add | Clear
+
+let maybeEnabled: Boolean = true
+let maybeUser: User = User("ada")
+let user = User("ada")
+let count = 1
+let msg: Msg! = Add("x")
+
+assert { null }
+assert { maybeEnabled }
+assert { count }
+assert { 1.5 }
+assert { "ada" }
+assert { [true] }
+assert { ["a": true] }
+assert { {{ok: true}} }
+assert { user }
+assert { maybeUser }
+assert { &toString }
+
+# A GraphQL operation only describes a request.
+assert { GraphQL.query { hello(name: "ann") } }
+assert { GraphQL.mutation { Mutation.deleteUser(id: "User:1") } }
+
+# Paths that give null
+assert { if (count == 1) { true } }
+assert {
+  case (msg) {
+    a: Add! => a.text == "x"
+  }
+}
+assert { if (count == 1) { true } else { "no" } }
+
+# Only the block's own value counts, wherever it comes from.
+assert {
+  let ok = true
+  count
+}
+assert {
+  if (count == 1) { continue 1 }
+  true
+}
+
+# The message changes nothing, nor does another name.
+assert("message") { count }
+
+let check = &assert
+check { count }
+
+# A wrapper's type variable may stand for anything.
+verify[a](&f: a): Boolean { assert { f } }

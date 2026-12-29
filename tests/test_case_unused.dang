@@ -84,19 +84,23 @@ assert { index == null }
 
 let big = 0
 
-# So is one that a callee reads as its block's result, though its type says
-# nothing of it (see errors/assert_case_not_taken.dang).
+# So is one that a callee reads as its block's result, a builtin (map) or not,
+# though its type says nothing of it.
 shown[r](&block: r): String! { toString(block) }
 
 assert {
-  case (big) {
-    0 => true
-  }
+  [0, 1].map { n =>
+    case (n) {
+      0 => true
+    }
+  } == [true, null]
 }
 assert {
-  case (msg) {
-    a: Add! => a.text == "x"
-  }
+  shown {
+    case (big) {
+      0 => true
+    }
+  } == "true"
 }
 assert {
   shown {
@@ -120,6 +124,21 @@ assert {
       }
     } else { "other" }
   } == "null"
+}
+
+# assert reads one too, but takes no null (see
+# errors/assert_case_not_taken.dang): compare it, or have a missing match fail.
+assert {
+  let matched = case (msg) {
+    a: Add! => a.text == "x"
+  }
+  matched == true
+}
+assert {
+  case (msg) {
+    a: Add! => a.text == "x"
+    else => false
+  }
 }
 
 # A case without an operand is a chain of conditions, like if's: it has no
