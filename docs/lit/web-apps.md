@@ -44,14 +44,19 @@ Where it stops as it runs:
   read by `toInt` or decoded from JSON or a GraphQL response
 - recursion deeper than the JS engine's stack, which may hold fewer calls than
   the 10,000 the interpreter allows: a few thousand, through a block such as
-  `map`'s
+  `map`'s. The JS backend's error is for code that runs as the program loads:
+  in an exported function the host calls, one nothing in the program catches
+  may reach the host as the engine's own, such as `RangeError: Maximum call
+  stack size exceeded`
 - comparing a GraphQL scalar whose value came as something other than a string,
   such as the number `42`, with the string `"42"`, inside a list or record or as
   a value of a union, where nothing says whether that is the scalar's or a
   String
 - displaying a whole number whose type says it may be an Int or a Float, as in
-  `toString(if (x) { 2 } else { 2.0 })`, or in a list that may be of either.
-  Elsewhere a Float shows its `.0` wherever it goes
+  `toString(if (x) { 2 } else { 2.0 })`, or in a list that may be of either. In
+  a generic function, so does one beside a value whose type the call leaves
+  open: `if (x == null) { 0 } else { x }`, called with a bare `null`. Elsewhere
+  a Float shows its `.0` wherever it goes
 - a regexp JS can't match as RE2 does: case-insensitivity that changes after
   the pattern's start (`a(?i)b`); `\b`, or a negated class of letters inside
   brackets, case-insensitively; a repetition of what can match empty
