@@ -3172,27 +3172,48 @@ function $jsString(v) {
   }
 }
 
+// $ffiCall is the innermost call into JS running ($ffi). Its stop is what Dang
+// code under it threw that no rescue may take ($ffiDang), if any.
+let $ffiCall = null;
+
 // $ffi calls f, JS code, with args, converted already: a JS throw raises a
 // JSError holding the thrown value as its cause, while a Dang error (or
-// return or break) that a Dang callback raised passes through unchanged.
+// return or break) that a Dang callback raised passes through unchanged. What
+// stops the program does so however f ends, as f may have caught it.
 function $ffi(f, ...args) {
+  const outer = $ffiCall, call = $ffiCall = { stop: null };
   try {
-    return f(...args);
+    const v = f(...args);
+    if (call.stop) throw call.stop;
+    return v;
   } catch (e) {
+    if (call.stop) {
+      if ($engineLimit(call.stop)) $gaveUp(call.stop);
+      throw call.stop;
+    }
     if (e instanceof $Raised || e instanceof $Return || e instanceof $Break || e instanceof $Unsupported) throw e;
     if (e instanceof Error) throw new $Raised($jsError($jsString(e.message), $jsString(e.name), e));
     throw new $Raised($jsError($jsString(e), "Error", e));
+  } finally {
+    $ffiCall = outer;
   }
 }
 
 // $ffiDang calls f, Dang code run under $ffi: what it throws is a Dang
-// error, or the JS engine giving up on it, but nothing JS code threw.
+// error, or the JS engine giving up on it, but nothing JS code threw. All but
+// a Dang error stops the call, which runs no more Dang code. That is noted
+// first, with no function called: the stack may be exhausted.
 function $ffiDang(f, ...args) {
+  if ($ffiCall !== null && $ffiCall.stop !== null) throw $ffiCall.stop;
   try {
     return f(...args);
   } catch (e) {
     if (e instanceof $Raised) throw e;
-    throw new $Raised($rescued(e));
+    const call = $ffiCall;
+    if (call !== null) call.stop = e;
+    const raised = new $Raised($rescued(e));
+    if (call !== null) call.stop = null;
+    throw raised;
   }
 }
 
@@ -3201,9 +3222,11 @@ function $defProp(o, k, v) {
 }
 
 // $toJSv converts a Dang value to plain JS data: an object to a plain object
-// of its public fields, leaving out null ones; an enum value to its name; a
-// scalar to its text; a list to an array; a map to a plain object; Decoded
-// data to what JSON.parse would give. Null stays null in lists and maps.
+// of its public fields, leaving out null ones, but for those it would come back
+// from JS without as another value ($nulls: their default isn't null); an enum
+// value to its name; a scalar to its text; a list to an array; a map to a plain
+// object; Decoded data to what JSON.parse would give, null data to null. Null
+// stays null in lists and maps.
 function $toJSv(v) {
   if (v === null || v === undefined) return null;
   switch (typeof v) {
@@ -3222,9 +3245,9 @@ function $toJSv(v) {
     for (const [k, x] of v) $defProp(o, k, $toJSv(x));
     return o;
   }
-  for (const k of $isRecord(v) ? Object.keys(v) : v.$class.$pub) {
-    const x = $toJSv(v[k]);
-    if (x !== null) $defProp(o, k, x);
+  const rec = $isRecord(v), nulls = !rec && v.$class.$nulls || [];
+  for (const k of rec ? Object.keys(v) : v.$class.$pub) {
+    if (v[k] != null || nulls.includes(k)) $defProp(o, k, $toJSv(v[k]));
   }
   return o;
 }
@@ -3257,18 +3280,15 @@ function $toJS(v) {
 // $toArg is what JS receives for an argument: a null one is undefined, as
 // if left out.
 function $toArg(v) {
-  const r = $toJS(v);
-  return r === null ? undefined : r;
+  return v == null ? undefined : $toJS(v);
 }
 
 // $ffiFn wraps a Dang function passed to JS: its arguments are checked and
 // decoded by the descriptors ts (named names), and its result converted.
 function $ffiFn(f, where, ts, names) {
   if (f == null) return undefined;
-  return (...a) => {
-    const args = ts.map((t, i) => $fromJS(a[i], t, where + " with " + names[i] + " ="));
-    return $ffiDang(() => $toJS(f(...args)));
-  };
+  return (...a) => $ffiDang(() =>
+    $toJS(f(...ts.map((t, i) => $fromJS(a[i], t, where + " with " + names[i] + " =")))));
 }
 
 function $jsDescribe(v) {
@@ -3350,6 +3370,7 @@ function $fromJSAt(v, t, where, path, nm) {
     $raise($jsError(where + " " + $jsDescribe(v) + (path ? " at " + path : "") + " for " + (nm || $jsTypeName(t)) + (why ? ": " + why : ""), "TypeError"));
   };
   if (d.k === "nn") {
+    if (v === null && $dsc(d.t).k === "dec") return $nullData();
     if (v === null || v === undefined) fail();
     return $fromJSAt(v, d.t, where, path, d.nm);
   }
@@ -3411,7 +3432,9 @@ function $fromJSAt(v, t, where, path, nm) {
         // A block takes its default: jsgen refuses a type that needs one.
         if (p.b) return undefined;
         const x = $jsField(v, p.n);
-        if ((x === undefined || x === null) && (p.d || p.nd)) return undefined;
+        // As when decoding ($matRaw), a null is null, not a field left out.
+        if (x === undefined ? p.d : x === null && p.nd) return undefined;
+        if (x === null && p.dn) return $nullData();
         return $fromJSAt(x, p.t, where, $joinField(path, p.n), null);
       });
       return $ffiDang(d.mk, ...args, ...(d.y || []));

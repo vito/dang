@@ -35,6 +35,7 @@ What it refuses to build, among what it can't compile yet:
   as in the interpreter
 - a GraphQL import in a block or a type's body, and an assignment through an
   import (`Util.count = 5`)
+- a `@js` binding that emits: JavaScript has no way to
 - YAML's and TOML's encoding and decoding, an Int literal past 2^53, and a
   member named `__proto__`
 

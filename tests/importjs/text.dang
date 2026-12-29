@@ -121,6 +121,43 @@ promises: Decoded! {
   )
 }
 
+type Slot {
+  x: Int = 5
+  y: Int!
+  note: String = null
+  data: Decoded! = JSON.decode("[1]")
+}
+
+@js(module: "./text.mjs")
+emptySlot: Slot! {
+  Slot(x: null, y: 1)
+}
+
+@js(module: "./text.mjs")
+newSlot: Slot! {
+  Slot(y: 1)
+}
+
+@js(module: "./text.mjs")
+sameSlot(s: Slot!): Slot! {
+  s
+}
+
+@js(module: "./text.mjs")
+slotKeys(s: Slot!): String! {
+  "x,y,data"
+}
+
+@js(module: "./text.mjs")
+sameData(d: Decoded!): Decoded! {
+  d
+}
+
+@js(module: "./text.mjs")
+orZero(&f(x: Int!): Int!): Int! {
+  f(1) rescue 0
+}
+
 @js(module: "./text.mjs")
 negate(n: Int!): Int! {
   -n

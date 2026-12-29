@@ -265,6 +265,11 @@ func TestJSBindingCompileErrors(t *testing.T) {
 			js:   "const one = await Promise.resolve(1);\nexport function f() { return one; }\n",
 			want: "line 1: top-level await isn't supported",
 		},
+		"emits": {
+			dang: "type Note {\n  text: String!\n}\n\n@js(module: \"./x.mjs\")\nf: Int! emits Note! {\n  emit Note(\"n\")\n  1\n}\n",
+			js:   "export function f() { return 1; }\n",
+			want: "@js binding f emits, which JS can't",
+		},
 		"not a function": {
 			dang: "@js(module: \"./x.mjs\")\npub f: Int! = 1\n",
 			js:   "export const f = 1;\n",

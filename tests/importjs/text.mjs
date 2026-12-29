@@ -81,6 +81,36 @@ export function promises() {
   return { done: [Promise.resolve(1)] };
 }
 
+// A slot whose x is null, one with no x, one as it came, and its keys.
+export function emptySlot() {
+  return { x: null, y: 1 };
+}
+
+export function newSlot() {
+  return { y: 1 };
+}
+
+export function sameSlot(s) {
+  return s;
+}
+
+export function slotKeys(s) {
+  return Object.keys(s).join(",");
+}
+
+export function sameData(d) {
+  return d;
+}
+
+// Takes a callback's error itself.
+export function orZero(f) {
+  try {
+    return f(1);
+  } catch {
+    return 0;
+  }
+}
+
 // JS has a negative zero, which no Int is.
 export function negate(n) {
   return -n;

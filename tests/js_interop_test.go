@@ -94,18 +94,34 @@ func TestJSInlinedModule(t *testing.T) {
 	}
 }
 
-// TestJSCallbackOverflow: a callback running out of the JS engine's stack
-// stops the program, as Dang code doing so anywhere does, rather than raising
-// a JSError a rescue could take for the binding's.
-func TestJSCallbackOverflow(t *testing.T) {
+// TestJSCallbackStops: a callback the JS backend can't answer for, as it runs
+// out of the JS engine's stack or of exact integers, stops the program, as Dang
+// code doing so anywhere does. Nothing takes that for an error it can handle:
+// not a rescue, nor the binding's own catch.
+func TestJSCallbackStops(t *testing.T) {
 	node, err := exec.LookPath("node")
 	if err != nil {
 		t.Skip("node is not installed")
 	}
-	dir := t.TempDir()
-	for name, content := range map[string]string{
-		"x.mjs": "export const call = (f) => f(1);\n",
-		"main.dang": `import JS
+	for callback, body := range map[string]string{
+		"overflow":             "deep(x)",
+		"past 2^53":            "9007199254740991 + x - 2",
+		"overflow, nested":     "call { y => deep(y) }",
+		"past 2^53, nested":    "call { y => 9007199254740991 + y - 2 }",
+		"then an error raised": "call { y => if (y == 1) { 9007199254740991 + y } else { raise \"no\" } }",
+		"then printing":        "if (x == 1) { 9007199254740991 + x } else { print(x)\n x }",
+	} {
+		for binding, js := range map[string]string{
+			"calls":       "(f) => f(1)",
+			"catches":     "(f) => { try { return f(1) } catch { return 0 } }",
+			"throws anew": "(f) => { try { return f(1) } catch { throw new Error('mine') } }",
+			"calls again": "(f) => { try { return f(1) } catch { try { return f(2) } catch { return 0 } } }",
+		} {
+			t.Run(callback+"/"+binding, func(t *testing.T) {
+				dir := t.TempDir()
+				for name, content := range map[string]string{
+					"x.mjs": "export const call = " + js + ";\n",
+					"main.dang": `import JS
 
 @js(module: "./x.mjs")
 call(&f(x: Int!): Int!): Int! {
@@ -116,15 +132,18 @@ deep(n: Int!): Int! {
   deep(n + 1) + 1
 }
 
-print(call { x => deep(x) } rescue { e: Error! => 0 })
+print(call { x => ` + body + ` } rescue { e: Error! => 0 })
 `,
-	} {
-		if err := os.WriteFile(filepath.Join(dir, name), []byte(content), 0o644); err != nil {
-			t.Fatal(err)
+				} {
+					if err := os.WriteFile(filepath.Join(dir, name), []byte(content), 0o644); err != nil {
+						t.Fatal(err)
+					}
+				}
+				got, stderr, err := buildAndRunJS(t, node, dir)
+				if err == nil || got != "" || !strings.Contains(stderr, jsRefusal) {
+					t.Errorf("want it to stop with %q, got %v\n%s\n%.600s", jsRefusal, err, got, stderr)
+				}
+			})
 		}
-	}
-	got, stderr, err := buildAndRunJS(t, node, dir)
-	if err == nil || got != "" || !strings.Contains(stderr, jsRefusal) {
-		t.Errorf("want it to stop with %q, got %v\n%s\n%s", jsRefusal, err, got, stderr)
 	}
 }

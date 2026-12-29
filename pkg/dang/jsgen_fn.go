@@ -649,6 +649,9 @@ func (g *jsGen) emitClass(d *jsDecl) string {
 		floatArg = ", " + shapes
 	}
 	fmt.Fprintf(&b, "$meta(%s, %s, [%s], [%s]%s);\n", name, jsQuote(c.od.Name.Name), strings.Join(fields, ", "), strings.Join(pub, ", "), floatArg)
+	if nulls := g.jsNullFields(c); len(nulls) > 0 {
+		fmt.Fprintf(&b, "%s.$nulls = [%s];\n", name, strings.Join(nulls, ", "))
+	}
 	if g.nameFns {
 		// What its methods take, for one read through an interface to show.
 		var params []string

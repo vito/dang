@@ -47,6 +47,9 @@ func (g *jsGen) jsBindingFunction(d *jsDecl, f *FunDecl, b *jsBinding) string {
 	if ft == nil {
 		return fail("@js binding %s has no inferred type", where)
 	}
+	if len(ft.Emits()) > 0 {
+		return fail("@js binding %s emits, which JS can't", where)
+	}
 	mod := g.inlineJSModule(b)
 	if mod == nil {
 		return fmt.Sprintf("function %s() {\n  $unsupported(%s);\n}\n", d.js, jsQuote("@js binding "+where))
@@ -119,6 +122,9 @@ func (g *jsGen) jsCallback(b *jsBinding, where, name, js string, cb *hm.Function
 	}
 	if cb.Block() != nil {
 		g.failAt(b.app, "@js binding %s: %s takes a block, which JS can't pass", where, name)
+	}
+	if len(cb.Emits()) > 0 {
+		g.failAt(b.app, "@js binding %s: %s emits, which JS can't let past", where, name)
 	}
 	if why := g.jsValueProblem(cb.Ret(false), false); why != "" {
 		g.failAt(b.app, "@js binding %s: %s returns %s: %s", where, name, cb.Ret(false), why)
@@ -242,6 +248,29 @@ func (g *jsGen) useJSError() {
 		}
 		return
 	}
+}
+
+// jsNullFields are the public fields of c that JS gets as null when they are,
+// rather than left out: an object JS gives back without one takes its default,
+// which isn't null.
+func (g *jsGen) jsNullFields(c *jsClass) []string {
+	binds := false
+	for dm := range g.byDang {
+		binds = binds || dm.std && dm.dir == stdModules["JS"]
+	}
+	if !binds {
+		return nil
+	}
+	var names []string
+	for _, p := range c.ctorParams() {
+		if p.Value == nil || p.IsBlockParam || nullTakesDefault(p, p.GetInferredType()) {
+			continue
+		}
+		if _, null := uncoerced(p.Value).(*Null); !null && c.isStored(p.Name.Name) {
+			names = append(names, jsQuote(p.Name.Name))
+		}
+	}
+	return names
 }
 
 // jsSetup is what the runtime needs to know of a program with bindings:
