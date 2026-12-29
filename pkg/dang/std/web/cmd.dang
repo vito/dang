@@ -62,30 +62,41 @@ type Cmd[m] {
   }
 
   """
-  The message for an error decoding (or next) raised, a failed query's, say.
-  A pure function, stored in the command; without one (see rescuing), the
-  error is the host's.
+  The message for an error decode or next raised, a failed query's, say. A
+  pure function, stored in the command; without one (see rescuing), the error
+  is the host's.
   """
   &fail(error: Error!): m = { e => raise e }
 
   """
   The command making f of an error its answer raises, a failed query's,
   instead of raising it: `query { ... }.map { r => Loaded(r) }.rescuing { e
-  => Failed(e.message) }`. For a chained command, the commands after it
-  rescue with f too.
+  => Failed(e.message) }`. For a chained command, that is an error of any
+  command in the chain. As with rescue, f gets what the command it is called
+  on raises: not an error a rescuing before it (or one within the chain) made
+  a message of, nor one that a map after it raises.
   """
   rescuing(&f(error: Error!): m): Cmd[m]! {
+    let c: Cmd[m]! = Cmd(module, name, args: args, answers: answers, chained: chained)
+    c.request = request
     if (chained) {
-      let c: Cmd[m]! = Cmd(module, name, args: args, answers: answers, chained: true)
-      c.request = request
       let rescued(result: String!): Cmd[m]! { next(result).rescuing { e => f(e) } }
+      let failed(error: Error!): m {
+        fail(error) rescue {
+          e: Error! => f(e)
+        }
+      }
       c.next = &rescued
-      c.fail = f
-      c
+      c.fail = &failed
     } else {
-      self.fail = f
-      self
+      let decoded(result: String!): m {
+        respond(result) rescue {
+          e: Error! => f(e)
+        }
+      }
+      c.decode = &decoded
     }
+    c
   }
 
   """
@@ -107,12 +118,15 @@ type Cmd[m] {
   map[b](&f(msg: m): b): Cmd[b]! {
     let c: Cmd[b]! = Cmd(module, name, args: args, answers: answers, chained: chained)
     c.request = request
-    let decoded(result: String!): b { f(decode(result)) }
-    let failed(error: Error!): b { f(fail(error)) }
-    let mapped(result: String!): Cmd[b]! { next(result).map { x => f(x) } }
-    c.decode = &decoded
-    c.fail = &failed
-    c.next = &mapped
+    if (chained) {
+      let mapped(result: String!): Cmd[b]! { next(result).map { x => f(x) } }
+      let failed(error: Error!): b { f(fail(error)) }
+      c.next = &mapped
+      c.fail = &failed
+    } else {
+      let decoded(result: String!): b { f(respond(result)) }
+      c.decode = &decoded
+    }
     c
   }
 
@@ -123,8 +137,15 @@ type Cmd[m] {
   the first; an error answering the first goes to the chain's rescuing
   (`a.andThen { ... }.rescuing { ... }`). A chained command chains on: f
   follows the last command of the chain.
+
+  It raises for a command nothing answers (saveItem, focus), which f would
+  never follow. Commands are performed in the order they are emitted, so emit
+  the next one after it instead.
   """
   andThen[b](&f(msg: m): Cmd[b]!): Cmd[b]! {
+    if (!answers) {
+      raise "${module}.${name} has no answer, so andThen can't follow it: commands are performed in order, so emit the next one after it"
+    }
     let c: Cmd[b]! = Cmd(module, name, args: args, answers: true, chained: true)
     c.request = request
     if (chained) {

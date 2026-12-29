@@ -45,8 +45,9 @@ assert { marks.map { c => c.respond("\"hi\"") } == ["HI?", "HI!"] }
 assert { marks[0]!.args == load.args and marks[0]!.answers }
 
 # An error an answer raises is the host's, unless a rescuing makes a message
-# of it, which a map after it maps too. The last rescuing is the one that
-# counts.
+# of it, which a map after it maps too. A rescuing gets what the command before
+# it raises, as rescue does: not what an earlier one handled, nor what a later
+# map raises.
 let raised(f: Cmd[String!]!): String! {
   f.respond("null") rescue {
     e: Error! => "raised: ${e.message}"
@@ -58,7 +59,21 @@ assert { raised(load.rescuing { e => "rescued" }.map { s => "${s}!" }) == "rescu
 assert {
   raised(load.map { s => "${s}!" }.rescuing { e => "rescued ${e.message}" }) == "rescued nothing under a"
 }
-assert { raised(load.rescuing { e => "first" }.rescuing { e => "second" }) == "second" }
+assert { raised(load.rescuing { e => "first" }.rescuing { e => "second" }) == "first" }
+let relayed = load.rescuing { e => raise "relayed ${e.message}" }
+assert { raised(relayed) == "raised: relayed nothing under a" }
+assert { raised(relayed.rescuing { e => "second: ${e.message}" }) == "second: relayed nothing under a" }
+assert {
+  raised(
+    load.rescuing { e => "first" }.map { s => s }.rescuing { e => "second" },
+  ) == "first"
+}
+let picky = load.rescuing { e => "first" }.map { s =>
+  if (s == "bad") { raise "refused ${s}" }
+  s
+}
+assert { picky.rescuing { e => "second: ${e.message}" }.respond("\"bad\"") == "second: refused bad" }
+assert { raised(picky.rescuing { e => "second" }) == "first" }
 assert { load.rescuing { e => "rescued" }.respond("\"fine\"") == "fine" }
 
 # A chained command's answer makes the next command; an error anywhere in the
@@ -80,6 +95,55 @@ let atFirst = safe.next("null").name rescue {
   e: Error! => safe.fail(e)
 }
 assert { atFirst == "rescued nothing under a" }
+
+# In a chain too: a rescuing within it, or before andThen, handles its own
+# command's error, and one on the whole chain what is left.
+let inner = answered("a").andThen { a =>
+  answered(a).rescuing { e => "inner ${e.message}" }
+}.rescuing { e => "outer ${e.message}" }
+assert { inner.next("\"x\"").respond("null") == "inner nothing under x" }
+assert {
+  (
+    inner.next("null").name rescue {
+      e: Error! => inner.fail(e)
+    }
+  ) == "outer nothing under a"
+}
+let before = answered("a").rescuing { e => "none" }.andThen { a => answered(a) }.rescuing { e =>
+  "outer ${e.message}"
+}
+assert { before.next("null").args == "{\"key\":\"none\"}" }
+assert { before.next("null").respond("null") == "outer nothing under none" }
+let twice = inner.rescuing { e => "last ${e.message}" }
+assert {
+  (
+    twice.next("null").name rescue {
+      e: Error! => twice.fail(e)
+    }
+  ) == "outer nothing under a"
+}
+
+# Nothing follows a command the host doesn't answer, which would never come:
+# chaining one on is an error, where it is written or as the chain gets there.
+let refused(f: Cmd[String!]!): String! {
+  f.andThen { s => answered(s) }.name rescue {
+    e: Error! => e.message
+  }
+}
+
+assert { refused(saveItem("k", "v")).hasPrefix("storage.save has no answer, so andThen can't follow it") }
+assert { refused(focus("#k").map { s => s }).hasPrefix("dom.focus has no answer") }
+assert { refused(load) == "load" }
+let saving = load.andThen { s => saveItem("k", s) }
+assert { saving.next("\"v\"").name == "save" }
+let past = saving.andThen { s => answered(s) }.rescuing { e => e.message }
+assert {
+  (
+    past.next("\"v\"").name rescue {
+      e: Error! => past.fail(e)
+    }
+  ).hasPrefix("storage.save has no answer")
+}
 
 # A command that answers nothing says so, naming what it was when it was made:
 # its default blocks see the values it was constructed with.
