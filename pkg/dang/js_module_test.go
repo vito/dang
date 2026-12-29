@@ -57,6 +57,11 @@ func TestInlineESModule(t *testing.T) {
 				"const r = /[/]export {\\/`/g, q = 4 / 2 / 1;\nif (s) /`/.test(s)\nconst d = {} / 1, e = (1) / 2 / 3\n{}\n/`/.test(s)\n",
 			exports: map[string]string{},
 		},
+		"beyond ASCII": {
+			src:     "\ufeffconst r = /`/g\ufeff; const é = \"ü\", 𠮷 = 1\u00a0\nexport const ñ = é\n",
+			exports: map[string]string{"ñ": "ñ"},
+			body:    "\ufeffconst r = /`/g\ufeff; const é = \"ü\", 𠮷 = 1\u00a0\nconst ñ = é\n",
+		},
 		"functions await": {
 			src: "const f = async () => { await 1 }\nconst g = async x => await x, h = 1\nclass C { async m() { await 1 } }\n" +
 				"const o = { async *m() { for await (const x of y) {} }, async: 1 }\n",

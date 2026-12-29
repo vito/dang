@@ -500,7 +500,7 @@ func (s *jsScanner) space() (bool, error) {
 			return false, s.errorf("<!-- and --> start comments in the classic script the module is inlined into; put spaces in them")
 		default:
 			r, n := utf8.DecodeRuneInString(rest)
-			if r != '\ufeff' && !unicode.IsSpace(r) {
+			if !jsSpace(r) {
 				return newline, nil
 			}
 			s.pos += n
@@ -509,10 +509,13 @@ func (s *jsScanner) space() (bool, error) {
 	return newline, nil
 }
 
+// jsSpace: JavaScript has a byte order mark be a space anywhere.
+func jsSpace(r rune) bool { return r == '\ufeff' || unicode.IsSpace(r) }
+
 // jsWordStart takes any character outside ASCII, which nothing else but
 // spaces, strings and comments may hold: node knows which a name may.
 func jsWordStart(r rune) bool {
-	return r == '$' || r == '_' || r == '\\' || r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= utf8.RuneSelf && !unicode.IsSpace(r)
+	return r == '$' || r == '_' || r == '\\' || r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= utf8.RuneSelf && !jsSpace(r)
 }
 
 func jsWordPart(r rune) bool {
