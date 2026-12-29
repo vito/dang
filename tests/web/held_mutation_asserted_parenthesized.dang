@@ -1,4 +1,4 @@
 import Test
 
 # A `!` in parentheses of its own is still on the object, and selected from.
-pub added: GraphQL.Mutation[String!]! = (Mutation.addUser(name: "x")!).name
+added: GraphQL.Mutation[String!]! = (Mutation.addUser(name: "x")!).name
