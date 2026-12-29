@@ -154,7 +154,7 @@ let genElement(e: ElementSpec!): String! {
       "aria: Map[String!] = null",
       "attrs: Map[String!] = null",
     ]
-    + (if (hasChildren) { ["&children: [Node[m]!]! = { [] }"] } else { [] })
+    + (if (hasChildren) { ["&children: [View[m]!]! = { [] }"] } else { [] })
     + tagEvents.filter { ev => ev.name == trails }.map { ev => ev.decl }
 
   let tail = if (e.void) {

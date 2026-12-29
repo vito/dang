@@ -309,7 +309,7 @@ html[m](
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  &children: [Node[m]!]! = { [] },
+  &children: [View[m]!]! = { [] },
 ): Element[m]! {
   Element(
     "html",
@@ -406,7 +406,7 @@ head[m](
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  &children: [Node[m]!]! = { [] },
+  &children: [View[m]!]! = { [] },
 ): Element[m]! {
   Element(
     "head",
@@ -503,7 +503,7 @@ title[m](
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  &children: [Node[m]!]! = { [] },
+  &children: [View[m]!]! = { [] },
 ): Element[m]! {
   Element(
     "title",
@@ -933,7 +933,7 @@ style[m](
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  &children: [Node[m]!]! = { [] },
+  &children: [View[m]!]! = { [] },
 ): Element[m]! {
   Element(
     "style",
@@ -1033,7 +1033,7 @@ body[m](
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  &children: [Node[m]!]! = { [] },
+  &children: [View[m]!]! = { [] },
 ): Element[m]! {
   Element(
     "body",
@@ -1130,7 +1130,7 @@ article[m](
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  &children: [Node[m]!]! = { [] },
+  &children: [View[m]!]! = { [] },
 ): Element[m]! {
   Element(
     "article",
@@ -1227,7 +1227,7 @@ section[m](
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  &children: [Node[m]!]! = { [] },
+  &children: [View[m]!]! = { [] },
 ): Element[m]! {
   Element(
     "section",
@@ -1324,7 +1324,7 @@ nav[m](
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  &children: [Node[m]!]! = { [] },
+  &children: [View[m]!]! = { [] },
 ): Element[m]! {
   Element(
     "nav",
@@ -1421,7 +1421,7 @@ aside[m](
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  &children: [Node[m]!]! = { [] },
+  &children: [View[m]!]! = { [] },
 ): Element[m]! {
   Element(
     "aside",
@@ -1518,7 +1518,7 @@ h1[m](
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  &children: [Node[m]!]! = { [] },
+  &children: [View[m]!]! = { [] },
 ): Element[m]! {
   Element(
     "h1",
@@ -1615,7 +1615,7 @@ h2[m](
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  &children: [Node[m]!]! = { [] },
+  &children: [View[m]!]! = { [] },
 ): Element[m]! {
   Element(
     "h2",
@@ -1712,7 +1712,7 @@ h3[m](
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  &children: [Node[m]!]! = { [] },
+  &children: [View[m]!]! = { [] },
 ): Element[m]! {
   Element(
     "h3",
@@ -1809,7 +1809,7 @@ h4[m](
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  &children: [Node[m]!]! = { [] },
+  &children: [View[m]!]! = { [] },
 ): Element[m]! {
   Element(
     "h4",
@@ -1906,7 +1906,7 @@ h5[m](
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  &children: [Node[m]!]! = { [] },
+  &children: [View[m]!]! = { [] },
 ): Element[m]! {
   Element(
     "h5",
@@ -2003,7 +2003,7 @@ h6[m](
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  &children: [Node[m]!]! = { [] },
+  &children: [View[m]!]! = { [] },
 ): Element[m]! {
   Element(
     "h6",
@@ -2100,7 +2100,7 @@ hgroup[m](
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  &children: [Node[m]!]! = { [] },
+  &children: [View[m]!]! = { [] },
 ): Element[m]! {
   Element(
     "hgroup",
@@ -2197,7 +2197,7 @@ header[m](
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  &children: [Node[m]!]! = { [] },
+  &children: [View[m]!]! = { [] },
 ): Element[m]! {
   Element(
     "header",
@@ -2294,7 +2294,7 @@ footer[m](
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  &children: [Node[m]!]! = { [] },
+  &children: [View[m]!]! = { [] },
 ): Element[m]! {
   Element(
     "footer",
@@ -2391,7 +2391,7 @@ address[m](
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  &children: [Node[m]!]! = { [] },
+  &children: [View[m]!]! = { [] },
 ): Element[m]! {
   Element(
     "address",
@@ -2488,7 +2488,7 @@ main[m](
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  &children: [Node[m]!]! = { [] },
+  &children: [View[m]!]! = { [] },
 ): Element[m]! {
   Element(
     "main",
@@ -2585,7 +2585,7 @@ search[m](
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  &children: [Node[m]!]! = { [] },
+  &children: [View[m]!]! = { [] },
 ): Element[m]! {
   Element(
     "search",
@@ -2682,7 +2682,7 @@ p[m](
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  &children: [Node[m]!]! = { [] },
+  &children: [View[m]!]! = { [] },
 ): Element[m]! {
   Element(
     "p",
@@ -2874,7 +2874,7 @@ pre[m](
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  &children: [Node[m]!]! = { [] },
+  &children: [View[m]!]! = { [] },
 ): Element[m]! {
   Element(
     "pre",
@@ -2972,7 +2972,7 @@ blockquote[m](
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  &children: [Node[m]!]! = { [] },
+  &children: [View[m]!]! = { [] },
 ): Element[m]! {
   Element(
     "blockquote",
@@ -3073,7 +3073,7 @@ ol[m](
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  &children: [Node[m]!]! = { [] },
+  &children: [View[m]!]! = { [] },
 ): Element[m]! {
   Element(
     "ol",
@@ -3173,7 +3173,7 @@ ul[m](
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  &children: [Node[m]!]! = { [] },
+  &children: [View[m]!]! = { [] },
 ): Element[m]! {
   Element(
     "ul",
@@ -3270,7 +3270,7 @@ menu[m](
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  &children: [Node[m]!]! = { [] },
+  &children: [View[m]!]! = { [] },
 ): Element[m]! {
   Element(
     "menu",
@@ -3368,7 +3368,7 @@ li[m](
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  &children: [Node[m]!]! = { [] },
+  &children: [View[m]!]! = { [] },
 ): Element[m]! {
   Element(
     "li",
@@ -3466,7 +3466,7 @@ dl[m](
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  &children: [Node[m]!]! = { [] },
+  &children: [View[m]!]! = { [] },
 ): Element[m]! {
   Element(
     "dl",
@@ -3563,7 +3563,7 @@ dt[m](
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  &children: [Node[m]!]! = { [] },
+  &children: [View[m]!]! = { [] },
 ): Element[m]! {
   Element(
     "dt",
@@ -3660,7 +3660,7 @@ dd[m](
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  &children: [Node[m]!]! = { [] },
+  &children: [View[m]!]! = { [] },
 ): Element[m]! {
   Element(
     "dd",
@@ -3757,7 +3757,7 @@ figure[m](
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  &children: [Node[m]!]! = { [] },
+  &children: [View[m]!]! = { [] },
 ): Element[m]! {
   Element(
     "figure",
@@ -3854,7 +3854,7 @@ figcaption[m](
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  &children: [Node[m]!]! = { [] },
+  &children: [View[m]!]! = { [] },
 ): Element[m]! {
   Element(
     "figcaption",
@@ -3951,7 +3951,7 @@ div[m](
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  &children: [Node[m]!]! = { [] },
+  &children: [View[m]!]! = { [] },
 ): Element[m]! {
   Element(
     "div",
@@ -4056,7 +4056,7 @@ a[m](
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  &children: [Node[m]!]! = { [] },
+  &children: [View[m]!]! = { [] },
 ): Element[m]! {
   Element(
     "a",
@@ -4161,7 +4161,7 @@ em[m](
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  &children: [Node[m]!]! = { [] },
+  &children: [View[m]!]! = { [] },
 ): Element[m]! {
   Element(
     "em",
@@ -4258,7 +4258,7 @@ strong[m](
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  &children: [Node[m]!]! = { [] },
+  &children: [View[m]!]! = { [] },
 ): Element[m]! {
   Element(
     "strong",
@@ -4355,7 +4355,7 @@ small[m](
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  &children: [Node[m]!]! = { [] },
+  &children: [View[m]!]! = { [] },
 ): Element[m]! {
   Element(
     "small",
@@ -4452,7 +4452,7 @@ s[m](
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  &children: [Node[m]!]! = { [] },
+  &children: [View[m]!]! = { [] },
 ): Element[m]! {
   Element(
     "s",
@@ -4549,7 +4549,7 @@ cite[m](
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  &children: [Node[m]!]! = { [] },
+  &children: [View[m]!]! = { [] },
 ): Element[m]! {
   Element(
     "cite",
@@ -4647,7 +4647,7 @@ q[m](
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  &children: [Node[m]!]! = { [] },
+  &children: [View[m]!]! = { [] },
 ): Element[m]! {
   Element(
     "q",
@@ -4745,7 +4745,7 @@ dfn[m](
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  &children: [Node[m]!]! = { [] },
+  &children: [View[m]!]! = { [] },
 ): Element[m]! {
   Element(
     "dfn",
@@ -4842,7 +4842,7 @@ abbr[m](
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  &children: [Node[m]!]! = { [] },
+  &children: [View[m]!]! = { [] },
 ): Element[m]! {
   Element(
     "abbr",
@@ -4939,7 +4939,7 @@ ruby[m](
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  &children: [Node[m]!]! = { [] },
+  &children: [View[m]!]! = { [] },
 ): Element[m]! {
   Element(
     "ruby",
@@ -5036,7 +5036,7 @@ rt[m](
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  &children: [Node[m]!]! = { [] },
+  &children: [View[m]!]! = { [] },
 ): Element[m]! {
   Element(
     "rt",
@@ -5133,7 +5133,7 @@ rp[m](
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  &children: [Node[m]!]! = { [] },
+  &children: [View[m]!]! = { [] },
 ): Element[m]! {
   Element(
     "rp",
@@ -5231,7 +5231,7 @@ data[m](
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  &children: [Node[m]!]! = { [] },
+  &children: [View[m]!]! = { [] },
 ): Element[m]! {
   Element(
     "data",
@@ -5330,7 +5330,7 @@ time[m](
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  &children: [Node[m]!]! = { [] },
+  &children: [View[m]!]! = { [] },
 ): Element[m]! {
   Element(
     "time",
@@ -5428,7 +5428,7 @@ code[m](
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  &children: [Node[m]!]! = { [] },
+  &children: [View[m]!]! = { [] },
 ): Element[m]! {
   Element(
     "code",
@@ -5525,7 +5525,7 @@ var[m](
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  &children: [Node[m]!]! = { [] },
+  &children: [View[m]!]! = { [] },
 ): Element[m]! {
   Element(
     "var",
@@ -5622,7 +5622,7 @@ samp[m](
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  &children: [Node[m]!]! = { [] },
+  &children: [View[m]!]! = { [] },
 ): Element[m]! {
   Element(
     "samp",
@@ -5719,7 +5719,7 @@ kbd[m](
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  &children: [Node[m]!]! = { [] },
+  &children: [View[m]!]! = { [] },
 ): Element[m]! {
   Element(
     "kbd",
@@ -5816,7 +5816,7 @@ sub[m](
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  &children: [Node[m]!]! = { [] },
+  &children: [View[m]!]! = { [] },
 ): Element[m]! {
   Element(
     "sub",
@@ -5913,7 +5913,7 @@ sup[m](
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  &children: [Node[m]!]! = { [] },
+  &children: [View[m]!]! = { [] },
 ): Element[m]! {
   Element(
     "sup",
@@ -6010,7 +6010,7 @@ i[m](
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  &children: [Node[m]!]! = { [] },
+  &children: [View[m]!]! = { [] },
 ): Element[m]! {
   Element(
     "i",
@@ -6107,7 +6107,7 @@ b[m](
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  &children: [Node[m]!]! = { [] },
+  &children: [View[m]!]! = { [] },
 ): Element[m]! {
   Element(
     "b",
@@ -6204,7 +6204,7 @@ u[m](
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  &children: [Node[m]!]! = { [] },
+  &children: [View[m]!]! = { [] },
 ): Element[m]! {
   Element(
     "u",
@@ -6301,7 +6301,7 @@ mark[m](
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  &children: [Node[m]!]! = { [] },
+  &children: [View[m]!]! = { [] },
 ): Element[m]! {
   Element(
     "mark",
@@ -6398,7 +6398,7 @@ bdi[m](
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  &children: [Node[m]!]! = { [] },
+  &children: [View[m]!]! = { [] },
 ): Element[m]! {
   Element(
     "bdi",
@@ -6495,7 +6495,7 @@ bdo[m](
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  &children: [Node[m]!]! = { [] },
+  &children: [View[m]!]! = { [] },
 ): Element[m]! {
   Element(
     "bdo",
@@ -6592,7 +6592,7 @@ span[m](
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  &children: [Node[m]!]! = { [] },
+  &children: [View[m]!]! = { [] },
 ): Element[m]! {
   Element(
     "span",
@@ -6881,7 +6881,7 @@ ins[m](
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  &children: [Node[m]!]! = { [] },
+  &children: [View[m]!]! = { [] },
 ): Element[m]! {
   Element(
     "ins",
@@ -6982,7 +6982,7 @@ del[m](
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  &children: [Node[m]!]! = { [] },
+  &children: [View[m]!]! = { [] },
 ): Element[m]! {
   Element(
     "del",
@@ -7081,7 +7081,7 @@ picture[m](
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  &children: [Node[m]!]! = { [] },
+  &children: [View[m]!]! = { [] },
 ): Element[m]! {
   Element(
     "picture",
@@ -7418,7 +7418,7 @@ iframe[m](
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  &children: [Node[m]!]! = { [] },
+  &children: [View[m]!]! = { [] },
 ): Element[m]! {
   Element(
     "iframe",
@@ -7634,7 +7634,7 @@ object[m](
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  &children: [Node[m]!]! = { [] },
+  &children: [View[m]!]! = { [] },
 ): Element[m]! {
   Element(
     "object",
@@ -7748,7 +7748,7 @@ video[m](
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  &children: [Node[m]!]! = { [] },
+  &children: [View[m]!]! = { [] },
 ): Element[m]! {
   Element(
     "video",
@@ -7863,7 +7863,7 @@ audio[m](
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  &children: [Node[m]!]! = { [] },
+  &children: [View[m]!]! = { [] },
 ): Element[m]! {
   Element(
     "audio",
@@ -8073,7 +8073,7 @@ map[m](
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  &children: [Node[m]!]! = { [] },
+  &children: [View[m]!]! = { [] },
 ): Element[m]! {
   Element(
     "map",
@@ -8284,7 +8284,7 @@ table[m](
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  &children: [Node[m]!]! = { [] },
+  &children: [View[m]!]! = { [] },
 ): Element[m]! {
   Element(
     "table",
@@ -8381,7 +8381,7 @@ caption[m](
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  &children: [Node[m]!]! = { [] },
+  &children: [View[m]!]! = { [] },
 ): Element[m]! {
   Element(
     "caption",
@@ -8479,7 +8479,7 @@ colgroup[m](
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  &children: [Node[m]!]! = { [] },
+  &children: [View[m]!]! = { [] },
 ): Element[m]! {
   Element(
     "colgroup",
@@ -8674,7 +8674,7 @@ tbody[m](
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  &children: [Node[m]!]! = { [] },
+  &children: [View[m]!]! = { [] },
 ): Element[m]! {
   Element(
     "tbody",
@@ -8771,7 +8771,7 @@ thead[m](
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  &children: [Node[m]!]! = { [] },
+  &children: [View[m]!]! = { [] },
 ): Element[m]! {
   Element(
     "thead",
@@ -8868,7 +8868,7 @@ tfoot[m](
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  &children: [Node[m]!]! = { [] },
+  &children: [View[m]!]! = { [] },
 ): Element[m]! {
   Element(
     "tfoot",
@@ -8965,7 +8965,7 @@ tr[m](
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  &children: [Node[m]!]! = { [] },
+  &children: [View[m]!]! = { [] },
 ): Element[m]! {
   Element(
     "tr",
@@ -9065,7 +9065,7 @@ td[m](
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  &children: [Node[m]!]! = { [] },
+  &children: [View[m]!]! = { [] },
 ): Element[m]! {
   Element(
     "td",
@@ -9170,7 +9170,7 @@ th[m](
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  &children: [Node[m]!]! = { [] },
+  &children: [View[m]!]! = { [] },
 ): Element[m]! {
   Element(
     "th",
@@ -9284,7 +9284,7 @@ form[m](
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  &children: [Node[m]!]! = { [] },
+  &children: [View[m]!]! = { [] },
 ): Element[m]! {
   Element(
     "form",
@@ -9394,7 +9394,7 @@ label[m](
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  &children: [Node[m]!]! = { [] },
+  &children: [View[m]!]! = { [] },
 ): Element[m]! {
   Element(
     "label",
@@ -9671,7 +9671,7 @@ button[m](
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  &children: [Node[m]!]! = { [] },
+  &children: [View[m]!]! = { [] },
 ): Element[m]! {
   Element(
     "button",
@@ -9791,7 +9791,7 @@ select[m](
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  &children: [Node[m]!]! = { [] },
+  &children: [View[m]!]! = { [] },
 ): Element[m]! {
   Element(
     "select",
@@ -9897,7 +9897,7 @@ datalist[m](
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  &children: [Node[m]!]! = { [] },
+  &children: [View[m]!]! = { [] },
 ): Element[m]! {
   Element(
     "datalist",
@@ -9996,7 +9996,7 @@ optgroup[m](
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  &children: [Node[m]!]! = { [] },
+  &children: [View[m]!]! = { [] },
 ): Element[m]! {
   Element(
     "optgroup",
@@ -10099,7 +10099,7 @@ option[m](
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  &children: [Node[m]!]! = { [] },
+  &children: [View[m]!]! = { [] },
 ): Element[m]! {
   Element(
     "option",
@@ -10329,7 +10329,7 @@ output[m](
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  &children: [Node[m]!]! = { [] },
+  &children: [View[m]!]! = { [] },
 ): Element[m]! {
   Element(
     "output",
@@ -10431,7 +10431,7 @@ progress[m](
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  &children: [Node[m]!]! = { [] },
+  &children: [View[m]!]! = { [] },
 ): Element[m]! {
   Element(
     "progress",
@@ -10536,7 +10536,7 @@ meter[m](
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  &children: [Node[m]!]! = { [] },
+  &children: [View[m]!]! = { [] },
 ): Element[m]! {
   Element(
     "meter",
@@ -10644,7 +10644,7 @@ fieldset[m](
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  &children: [Node[m]!]! = { [] },
+  &children: [View[m]!]! = { [] },
 ): Element[m]! {
   Element(
     "fieldset",
@@ -10746,7 +10746,7 @@ legend[m](
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  &children: [Node[m]!]! = { [] },
+  &children: [View[m]!]! = { [] },
 ): Element[m]! {
   Element(
     "legend",
@@ -10845,7 +10845,7 @@ details[m](
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  &children: [Node[m]!]! = { [] },
+  &children: [View[m]!]! = { [] },
 ): Element[m]! {
   Element(
     "details",
@@ -10944,7 +10944,7 @@ summary[m](
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  &children: [Node[m]!]! = { [] },
+  &children: [View[m]!]! = { [] },
 ): Element[m]! {
   Element(
     "summary",
@@ -11043,7 +11043,7 @@ dialog[m](
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  &children: [Node[m]!]! = { [] },
+  &children: [View[m]!]! = { [] },
 ): Element[m]! {
   Element(
     "dialog",
@@ -11152,7 +11152,7 @@ script[m](
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  &children: [Node[m]!]! = { [] },
+  &children: [View[m]!]! = { [] },
 ): Element[m]! {
   Element(
     "script",
@@ -11260,7 +11260,7 @@ noscript[m](
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  &children: [Node[m]!]! = { [] },
+  &children: [View[m]!]! = { [] },
 ): Element[m]! {
   Element(
     "noscript",
@@ -11361,7 +11361,7 @@ template[m](
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  &children: [Node[m]!]! = { [] },
+  &children: [View[m]!]! = { [] },
 ): Element[m]! {
   Element(
     "template",
@@ -11463,7 +11463,7 @@ slot[m](
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  &children: [Node[m]!]! = { [] },
+  &children: [View[m]!]! = { [] },
 ): Element[m]! {
   Element(
     "slot",
@@ -11563,7 +11563,7 @@ canvas[m](
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  &children: [Node[m]!]! = { [] },
+  &children: [View[m]!]! = { [] },
 ): Element[m]! {
   Element(
     "canvas",

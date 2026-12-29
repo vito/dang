@@ -54,6 +54,32 @@ func TestStdModuleOverride(t *testing.T) {
 	require.Equal(t, "mine: hi\n", runScript(t, dir, nil))
 }
 
+// HTML's View and a schema's Node share a file, whichever is imported first,
+// while a name both declare still has to be qualified.
+func TestStdViewBesideSchema(t *testing.T) {
+	const body = `
+let row(n: Node!): View[String!]! { li(toString(n.id)) }
+let same(n: API.Node!): HTML.View[String!]! { row(n) }
+let page: View[String!]! = ul { [p("a")] }
+
+print(page.render)
+`
+	for _, imports := range []string{"import HTML\nimport API\n", "import API\nimport HTML\n"} {
+		files := map[string]string{
+			"dang.toml":    "[imports.API]\nschema = \"./api.graphqls\"\n",
+			"api.graphqls": "type Query { node: Node }\ninterface Node { id: ID! }\n",
+			"main.dang":    imports + body,
+		}
+		require.Equal(t, "<ul><p>a</p></ul>\n", runScript(t, writeFiles(t, files), nil), imports)
+
+		files["api.graphqls"] += "type View { id: ID! }\n"
+		err := RunFile(context.Background(), filepath.Join(writeFiles(t, files), "main.dang"), false)
+		require.ErrorContains(t, err, `ambiguous reference to "View"`, imports)
+		require.ErrorContains(t, err, "HTML.View", imports)
+		require.ErrorContains(t, err, "API.View", imports)
+	}
+}
+
 // A std module is loaded only when imported.
 func TestStdModuleLazy(t *testing.T) {
 	dir := writeFiles(t, map[string]string{"main.dang": "print(1)\n"})

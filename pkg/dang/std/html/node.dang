@@ -1,21 +1,20 @@
 """
-A node of an HTML document: an element, a run of text, or trusted markup.
+A piece of an HTML document: an element, a run of text, or trusted markup.
 
-m is the type of the messages the node's event handlers send (see Handler). A
-node without handlers is a Node[m] for any m, so static markup fits in any
-view.
+m is the type of the messages its event handlers send (see Handler). A view
+without handlers is a View[m] for any m, so static markup fits in any other.
 """
-interface Node[m] {
+interface View[m] {
   """
-  The node serialized as HTML.
+  The view serialized as HTML.
   """
   render: String!
 
   """
-  The node with the messages its handlers send turned into b's: how a
+  The view with the messages its handlers send turned into b's: how a
   component's view becomes part of a view sending other messages.
   """
-  map[b](&f(msg: m): b): Node[b]!
+  map[b](&f(msg: m): b): View[b]!
 }
 
 """
@@ -23,7 +22,7 @@ An HTML element. Build one with its tag's function (`div`, `a`, `input`, ...)
 rather than by hand: those know which attributes the tag takes and how to write
 them.
 """
-type Element[m] implements Node[m] {
+type Element[m] implements View[m] {
   tag: String!
 
   """
@@ -38,7 +37,7 @@ type Element[m] implements Node[m] {
   """
   on: [Handler[m]!]! = []
 
-  children: [Node[m]!]! = []
+  children: [View[m]!]! = []
 
   """
   Void elements (`br`, `img`, `input`, ...) have no end tag and no children.
@@ -63,12 +62,12 @@ type Element[m] implements Node[m] {
   """
   The element with more children, after the ones it has.
   """
-  append(nodes: [Node[m]!]!): Element[m]! {
+  append(nodes: [View[m]!]!): Element[m]! {
     children += nodes
     self
   }
 
-  map[b](&f(msg: m): b): Node[b]! {
+  map[b](&f(msg: m): b): View[b]! {
     Element(
       tag,
       attrs: attrs,
@@ -120,23 +119,23 @@ type Attr {
 """
 Text, escaped when rendered.
 """
-type Text[m] implements Node[m] {
+type Text[m] implements View[m] {
   value: String!
 
   render: String! { escapeText(value) }
 
-  map[b](&f(msg: m): b): Node[b]! { Text(value) }
+  map[b](&f(msg: m): b): View[b]! { Text(value) }
 }
 
 """
 Markup rendered as is, never escaped: only for HTML you trust.
 """
-type Raw[m] implements Node[m] {
+type Raw[m] implements View[m] {
   markup: String!
 
   render: String! { markup }
 
-  map[b](&f(msg: m): b): Node[b]! { Raw(markup) }
+  map[b](&f(msg: m): b): View[b]! { Raw(markup) }
 }
 
 """
@@ -152,7 +151,7 @@ raw[m](markup: String!): Raw[m]! { Raw(markup) }
 """
 Serializes a whole document: the doctype, then its root element.
 """
-document[m](root: Node[m]!): String! { "<!DOCTYPE html>\n" + root.render }
+document[m](root: View[m]!): String! { "<!DOCTYPE html>\n" + root.render }
 
 let escapeText(s: String!): String! {
   s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
@@ -181,7 +180,7 @@ let uniqueAttrs(attrs: [Attr!]!): [Attr!]! {
 
 # The text of a raw text element. It can't end the element early, so it can't
 # hold "</" and the tag name.
-let rawTextOf[m](tag: String!, children: [Node[m]!]!): String! {
+let rawTextOf[m](tag: String!, children: [View[m]!]!): String! {
   let body = children.map { n =>
     case (n) {
       t: Text[m]! => t.value
@@ -256,6 +255,6 @@ let attrList(
     + mapAttrs(extra) { k => k }
 }
 
-let textContent[m](text: String, children: [Node[m]!]!): [Node[m]!]! {
+let textContent[m](text: String, children: [View[m]!]!): [View[m]!]! {
   if (text == null) { children } else { [Text(text)] + children }
 }

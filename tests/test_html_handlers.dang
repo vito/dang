@@ -7,14 +7,14 @@ type Cancel {}
 union Msg = Draft | Add | Cancel
 
 # What an element's handlers make of an event of each type, in order.
-let decoded(n: Node[Msg!]!, e: Event!): [Msg!]! {
+let decoded(n: View[Msg!]!, e: Event!): [Msg!]! {
   case (n) {
     el: Element[Msg!]! => el.on.filter { h => h.takes(e) }.map { h => h.decode(e) }
     else => []
   }
 }
 
-let events(n: Node[Msg!]!): [String!]! {
+let events(n: View[Msg!]!): [String!]! {
   case (n) {
     el: Element[Msg!]! => el.on.map { h => h.event }
     else => []
@@ -22,12 +22,12 @@ let events(n: Node[Msg!]!): [String!]! {
 }
 
 # A message, or a block making one of what the event carries.
-let field: Node[Msg!]! = input(value: "x", onInput: { v => Draft(v) })
+let field: View[Msg!]! = input(value: "x", onInput: { v => Draft(v) })
 assert { decoded(field, Event("input", value: "hi")) == [Draft("hi")] }
 
 # A constructor (or any function) for a handler takes the handler's
 # parameter names: `onInput: Draft` is `onInput: { v => Draft(v) }`.
-let made: Node[Msg!]! = input(value: "x", onInput: Draft)
+let made: View[Msg!]! = input(value: "x", onInput: Draft)
 assert { decoded(made, Event("input", value: "hi")) == [Draft("hi")] }
 
 # Without an expected type, the constructor's result is the element's
@@ -38,21 +38,21 @@ assert { drafts.on.map { h => h.decode(Event("input", value: "yo")) } == [Draft(
 
 # A tag without children, input or textarea, takes its onInput as its
 # trailing block, after the call.
-let typed: Node[Msg!]! = input(value: "x") { v => Draft(v) }
+let typed: View[Msg!]! = input(value: "x") { v => Draft(v) }
 assert { decoded(typed, Event("input", value: "hi")) == [Draft("hi")] }
 
-let note: Node[Msg!]! = textarea("draft", rows: 3) { v => Draft(v + "!") }
+let note: View[Msg!]! = textarea("draft", rows: 3) { v => Draft(v + "!") }
 assert { decoded(note, Event("input", value: "hi")) == [Draft("hi!")] }
 assert { note.render == "<textarea rows=\"3\">draft</textarea>" }
 
-let box: Node[Msg!]! = input(type: CHECKBOX, onCheck: { c => if (c) { Add } else { Cancel } })
+let box: View[Msg!]! = input(type: CHECKBOX, onCheck: { c => if (c) { Add } else { Cancel } })
 assert { decoded(box, Event("change", checked: true)) == [Add] }
 
-let form1: Node[Msg!]! = form(onSubmit: Add) { [] }
+let form1: View[Msg!]! = form(onSubmit: Add) { [] }
 assert { decoded(form1, Event("submit")) == [Add] }
 
 # Keydown takes a message per key.
-let keys: Node[Msg!]! = input(onKeydown: ["Escape": Cancel, "Enter": Add])
+let keys: View[Msg!]! = input(onKeydown: ["Escape": Cancel, "Enter": Add])
 assert { decoded(keys, Event("keydown", key: "Enter")) == [Add] }
 assert { decoded(keys, Event("keydown", key: "a")) == [] }
 
@@ -62,11 +62,11 @@ let still = p("static")
 
 card[m](title: String!): Element[m]! { article { [h2(title)] } }
 
-let page: Node[Msg!]! = div { [still, card("t"), button("+", onClick: Add)] }
+let page: View[Msg!]! = div { [still, card("t"), button("+", onClick: Add)] }
 assert { events(page) == [] }
 
 # A message that may be null attaches a handler only when it isn't.
-let toggle(open: Boolean!): Node[Msg!]! {
+let toggle(open: Boolean!): View[Msg!]! {
   button("x", onClick: if (open) { Cancel } else { null })
 }
 
@@ -74,24 +74,67 @@ assert { events(toggle(true)) == ["click"] }
 assert { events(toggle(false)) == [] }
 
 # A component may take an optional message of its own and pass it on.
-let closer[m](onClose: m = null): Node[m]! {
+let closer[m](onClose: m = null): View[m]! {
   let b = button("x", onClick: onClose)
   div { [b] }
 }
 
-let closable: Node[Msg!]! = closer(onClose: Cancel)
-let plain: Node[Msg!]! = closer
+let closable: View[Msg!]! = closer(onClose: Cancel)
+let plain: View[Msg!]! = closer
 
 assert { plain.render == "<div><button>x</button></div>" }
 assert { closable.render == plain.render }
 
 # Field events bubble: a group of fields may handle them.
-let group: Node[Msg!]! = fieldset(onChange: { v => Draft(v) }) { [input(type: RADIO, value: "a")] }
+let group: View[Msg!]! = fieldset(onChange: { v => Draft(v) }) { [input(type: RADIO, value: "a")] }
 assert { decoded(group, Event("change", value: "a")) == [Draft("a")] }
 
 # onChange and onCheck would both handle a change: an element takes one.
-let both: Node[Msg!]! { input(onChange: { v => Draft(v) }, onCheck: { c => Add }) }
+let both: View[Msg!]! { input(onChange: { v => Draft(v) }, onCheck: { c => Add }) }
 
 assert { (both rescue null) == null }
+
+# A subtree sending messages of its own type becomes part of a view sending
+# others: map turns every handler's message into the outer view's, however
+# deep, whatever the handler reads of the event, and leaves the markup alone.
+type Edit { text: String! }
+type Pick { on: Boolean! }
+union RowMsg = Edit | Pick
+
+type Row {
+  index: Int!
+  msg: RowMsg!
+}
+
+type Reset {}
+union TableMsg = Row | Reset
+
+let rowView: View[RowMsg!]! = section {[
+  p { [text("a < b"), raw("<b>c</b>"), input(value: "x") { v => Edit(v) }] },
+  input(type: CHECKBOX, onCheck: { c => Pick(c) }, onKeydown: ["Enter": Pick(true)]),
+]}
+
+let table: View[TableMsg!]! = div {
+  [0, 1].map { i => rowView.map { msg => Row(i, msg) } } + [button("reset", onClick: Reset)]
+}
+
+# The messages an event sends from anywhere in a view, in document order.
+let sent(n: View[TableMsg!]!, e: Event!): [TableMsg!]! {
+  case (n) {
+    el: Element[TableMsg!]! => {
+      let own = el.on.filter { h => h.takes(e) }.map { h => h.decode(e) }
+      own + el.children.flatMap { c => sent(c, e) }
+    }
+    else => []
+  }
+}
+
+assert { sent(table, Event("input", value: "hi")) == [Row(0, Edit("hi")), Row(1, Edit("hi"))] }
+assert { sent(table, Event("change", checked: true)) == [Row(0, Pick(true)), Row(1, Pick(true))] }
+assert { sent(table, Event("keydown", key: "Enter")) == [Row(0, Pick(true)), Row(1, Pick(true))] }
+assert { sent(table, Event("keydown", key: "a")) == [] }
+assert { sent(table, Event("click")) == [Reset] }
+assert { table.render == "<div>${rowView.render}${rowView.render}<button>reset</button></div>" }
+print(document(table))
 
 print("HTML handler tests passed!")

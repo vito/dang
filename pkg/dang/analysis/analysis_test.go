@@ -217,15 +217,15 @@ func TestStdModuleImports(t *testing.T) {
 func TestStdModuleCacheAcrossEdits(t *testing.T) {
 	ctx := context.Background()
 	src := fstest.MapFS{
-		"lib.dang":  &fstest.MapFile{Data: []byte("import HTML\n\npub hello: Node[String!]! { p(\"hi\") }\n")},
-		"main.dang": &fstest.MapFile{Data: []byte("import HTML\n\npub page: Node[String!]! { hello }\n")},
+		"lib.dang":  &fstest.MapFile{Data: []byte("import HTML\n\npub hello: View[String!]! { p(\"hi\") }\n")},
+		"main.dang": &fstest.MapFile{Data: []byte("import HTML\n\npub page: View[String!]! { hello }\n")},
 	}
 	opts := analysis.Options{Focus: "main.dang", Parses: &analysis.ParseCache{}, StdModuleCache: &sync.Map{}}
 	a, err := analysis.Analyze(ctx, src, ".", opts)
 	require.NoError(t, err)
 	require.Empty(t, a.Diagnostics())
 
-	src["main.dang"] = &fstest.MapFile{Data: []byte("import HTML\n\npub page: Node[String!]! { div { [hello] } }\n")}
+	src["main.dang"] = &fstest.MapFile{Data: []byte("import HTML\n\npub page: View[String!]! { div { [hello] } }\n")}
 	a, err = analysis.Analyze(ctx, src, ".", opts)
 	require.NoError(t, err)
 	require.Empty(t, a.Diagnostics())
