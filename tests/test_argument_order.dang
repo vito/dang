@@ -1,0 +1,61 @@
+# Arguments are evaluated once each, in the order they are written, whatever
+# order the function takes them in.
+pair(a: Int!, b: Int!): Int! { a + b }
+
+interface Adder {
+  plus(b: Int!, a: Int!): Int!
+}
+
+type Sum implements Adder {
+  a: Int!
+  b: Int!
+
+  plus(a: Int!, b: Int!): Int! { a + b }
+}
+
+# What each of these calls makes of x as it was, or of what bump set it to.
+called(how: String!): Int! {
+  let x = 1
+  let bumps = 0
+  let bump: Int! {
+    x = 2
+    bumps += 1
+    10
+  }
+  let ref = &pair
+  let adder: Adder! = Sum(0, 0)
+  let method = &Sum(0, 0).plus
+  let sum = case (how) {
+    "x first" => pair(b: x, a: bump)
+    "bump first" => pair(a: bump, b: x)
+    "constructor, x first" => {
+      let s = Sum(b: x, a: bump)
+      s.a + s.b
+    }
+    "constructor, bump first" => {
+      let s = Sum(a: bump, b: x)
+      s.a + s.b
+    }
+    "method, x first" => Sum(0, 0).plus(b: x, a: bump)
+    "method, bump first" => Sum(0, 0).plus(a: bump, b: x)
+    "reference, x first" => ref(b: x, a: bump)
+    "reference, bump first" => ref(a: bump, b: x)
+    "saved method, x first" => method(b: x, a: bump)
+    "saved method, bump first" => method(a: bump, b: x)
+    "interface, x first" => adder.plus(b: x, a: bump)
+    "interface, bump first" => adder.plus(a: bump, b: x)
+    "positional" => pair(x, bump)
+    "positional, bump first" => pair(bump, x)
+    else => 0
+  }
+  assert { bumps == 1 }
+  sum
+}
+
+let ways = ["constructor", "method", "reference", "saved method", "interface"]
+assert { [called("x first"), called("bump first")] == [11, 12] }
+assert { ways.map { way => called("${way}, x first") } == [11, 11, 11, 11, 11] }
+assert { ways.map { way => called("${way}, bump first") } == [12, 12, 12, 12, 12] }
+assert { [called("positional"), called("positional, bump first")] == [11, 12] }
+
+print("Argument order tests passed!")

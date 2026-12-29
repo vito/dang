@@ -192,7 +192,7 @@ function $fmod(a, b) {
 // Where the answer depends on it and it's unknown, they raise: the runtime
 // can't tell 7 from 7.0.
 function $numUnknown() {
-  $unsupported("telling whether a Numeric value is an Int or a Float, in a generic function called through a function value or an interface");
+  $unsupported("telling whether a Numeric value is an Int or a Float, where its type isn't known");
 }
 function $nint(isInt, n) {
   if (isInt === false) return n;
@@ -627,8 +627,10 @@ function $enumValue(ns, name) {
 
 // ---- equality and ordering ----
 
+// No function equals any, itself included, nor does NaN, so what holds one
+// isn't equal to itself: only what holds nothing is without a look.
 function $eq(a, b) {
-  if (a === b) return true;
+  if (a === b && (typeof a !== "object" || a === null || a instanceof $Enum)) return typeof a !== "function";
   // Decoded data holding null equals null.
   if (a instanceof $Decoded && a.raw === null) a = null;
   if (b instanceof $Decoded && b.raw === null) b = null;
@@ -662,7 +664,7 @@ function $eq(a, b) {
   }
   if (a instanceof $Enum) return false;
   const fields = a.constructor.$fields;
-  if (!fields) return false;
+  if (!fields) return a === b;
   for (const f of fields) if (!$eq(a[f], b[f])) return false;
   return true;
 }
@@ -857,7 +859,7 @@ function $reprField(v, k, fs) {
 }
 
 function $dispUnknown() {
-  $unsupported("displaying a number of a type parameter's type, which may be an Int or a Float, where the type isn't known: in a generic function called through a function value or an interface, or in a generic type's own code");
+  $unsupported("displaying a number that may be an Int or a Float, where its type doesn't say which");
 }
 
 // ---- collections ----

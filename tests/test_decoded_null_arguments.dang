@@ -1,0 +1,37 @@
+# Decoded data may hold null, and a `Decoded!` that does is a value: a type
+# parameter that stands for `Decoded!` takes it, rather than its default. Asked
+# whether it is null, or shown, it is.
+type Entry[a] {
+  key: a
+  value: a = key
+}
+
+let nullData: Decoded! = JSON.decode("null")
+let data: Decoded! = JSON.decode("1")
+let maybeData: Decoded = nullData
+
+assert { toString(Entry(data, nullData).value) == "null" }
+assert { Entry(data, nullData).value == null }
+assert { toString(Entry(data).value) == "1" }
+
+entry[a](key: a, value: a): Entry[a]! { Entry(key, value) }
+
+assert { toString(entry(data, nullData).value) == "null" }
+
+isNull[a](v: a): Boolean! { v == null }
+
+assert { [isNull(nullData), isNull(maybeData), isNull(data)] == [true, true, false] }
+
+either[a](v: a, d: a): a { v ?? d }
+
+assert { toString(either(nullData, data)) == "1" }
+assert { toString(either(data, nullData)) == "1" }
+
+listed[a](v: a!): [a!]! { [v] }
+
+let refused = { toString(listed(nullData)) } rescue {
+  e: Error! => e.message
+}
+assert { refused == "v: null is not allowed for a!" }
+
+print("Decoded null argument tests passed!")

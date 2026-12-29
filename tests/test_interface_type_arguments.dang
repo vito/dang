@@ -1,0 +1,139 @@
+# What a method of a generic type runs with, and what the lists it returns
+# record, read through an interface: as the interface shows its type, whatever
+# the value was made as. The value itself doesn't change.
+interface Named {
+  name: String!
+}
+
+type Cat implements Named {
+  name: String!
+}
+
+type Dog implements Named {
+  name: String!
+}
+
+interface Supply[+a] {
+  get: [a]!
+  repeated(times: Int!): [a]!
+}
+
+# Of a type that varies as the interface does, and of one that doesn't vary.
+type Wide[+a] implements Supply[a] {
+  held: a
+
+  get: [a]! { [held] }
+
+  repeated(times: Int!): [a]! { [held, held] }
+
+  me: Wide[a]! { self }
+}
+
+type Fixed[a] implements Supply[a] {
+  let held: a
+
+  get: [a]! { [held] }
+
+  repeated(times: Int!): [a]! { [held, held] }
+
+  with(other: a): Fixed[a]! {
+    held = other
+    self
+  }
+}
+
+ofNullable(s: Supply[Named]!): String! {
+  case (s.get) {
+    cats: [Cat!]! => "Cat!"
+    cats: [Cat]! => "Cat"
+    named: [Named!]! => "Named!"
+    else => "Named"
+  }
+}
+
+ofNonNull(s: Supply[Named!]!): String! {
+  case (s.get) {
+    cats: [Cat!]! => "Cat!"
+    dogs: [Dog!]! => "Dog!"
+    else => "Named!"
+  }
+}
+
+repeats(s: Supply[Named]!): String! {
+  case (s.repeated(2)) {
+    cats: [Cat!]! => "Cat!"
+    named: [Named!]! => "Named!"
+    else => "Named"
+  }
+}
+
+# A saved method keeps what it was read as.
+saved(s: Supply[Named]!): String! {
+  let ref = &s.repeated
+  case (ref(2)) {
+    cats: [Cat!]! => "Cat!"
+    named: [Named!]! => "Named!"
+    else => "Named"
+  }
+}
+
+# In a generic function the interface's argument is the caller's.
+via[t](s: Supply[t]!): [t]! { s.get }
+
+viaCaller(s: Supply[Named]!): String! {
+  case (via(s)) {
+    cats: [Cat!]! => "Cat!"
+    named: [Named!]! => "Named!"
+    else => "Named"
+  }
+}
+
+let cat = Wide(Cat("c"))
+let fixed = Fixed(Cat("f"))
+let maybe: Fixed[Cat]! = Fixed(Cat("f"))
+
+assert { [ofNullable(cat), ofNonNull(cat)] == ["Named", "Named!"] }
+assert { [ofNullable(fixed), ofNonNull(fixed), ofNullable(maybe)] == ["Named", "Named!", "Named"] }
+assert { [repeats(cat), repeats(fixed), saved(cat), saved(fixed)] == ["Named", "Named", "Named", "Named"] }
+assert { [viaCaller(cat), viaCaller(fixed)] == ["Named", "Named"] }
+
+# Typing a value as something wider doesn't change it, or what it is read as
+# through another interface; writing through that makes one of the wider type,
+# and leaves the first as it was.
+own(w: Wide[Named!]!): String! {
+  case (w.get) {
+    cats: [Cat!]! => "Cat!"
+    else => "Named!"
+  }
+}
+
+written: Boolean! {
+  let made = Wide(Cat("c"))
+  let wide: Wide[Named!]! = made
+  assert { [own(made), own(wide), own(wide.me)] == ["Named!", "Named!", "Named!"] }
+  wide.held = Dog("d")
+  assert { [own(wide), ofNonNull(wide), ofNullable(wide.me)] == ["Named!", "Named!", "Named"] }
+  let first: [Named!]! = made.get
+  let kept = case (made.get) {
+    cats: [Cat!]! => "Cat!"
+    else => "another"
+  }
+  assert { kept == "Cat!" }
+  made.held.name == "c" and wide.held.name == "d" and first.length == 1
+}
+
+assert { written }
+
+# A default reads the types its call has, too.
+type Totals {
+  halfOf[n: Numeric](x: n!, extras: [n!]! = []): Float! { (extras.sum + 1) / 2 + 0.0 }
+}
+
+interface Halves {
+  halfOf(x: Float!): Float!
+}
+
+let halves: Halves! = Totals
+assert { [halves.halfOf(1.0), Totals.halfOf(1.0), Totals.halfOf(1)] == [0.5, 0.5, 0.0] }
+
+print("Interface type argument tests passed!")

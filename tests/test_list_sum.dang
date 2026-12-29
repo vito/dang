@@ -6,6 +6,9 @@ assert { floatTotal == 3.75 }
 assert { ["ab", "cde"].map { s => s.length }.sum == 5 }
 assert { [1, 2, 3].sum == [1, 2, 3].reduce(0) { a, b => a + b } }
 
+# Exact, though the total on the way is past what a double holds exactly.
+assert { [9007199254740991, 2, -2].sum == 9007199254740991 }
+
 # A Numeric type parameter's lists sum too.
 genericSum[a: Numeric](xs: [a!]!): a! { xs.sum }
 

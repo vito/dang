@@ -25,5 +25,33 @@ assert { ("g".toInt(base: 16) rescue -1) == -1 }
 assert { ("1".toInt(base: 1) rescue -1) == -1 }
 assert { ("1".toInt(base: 37) rescue -1) == -1 }
 assert { ("99999999999999999999".toInt rescue -1) == -1 }
+assert { ("9223372036854775808".toInt rescue -1) == -1 }
+assert { ("-9223372036854775809".toInt rescue -1) == -1 }
+assert {
+  (
+    "12.5".toInt rescue {
+      e: Error! => e.message
+    }
+  ) == `toInt: "12.5" is not a base-10 integer`
+}
+assert {
+  (
+    "1_000".toInt rescue {
+      e: Error! => e.message
+    }
+  ) == `toInt: "1_000" is not a base-10 integer`
+}
+assert {
+  (
+    "9223372036854775808".toInt rescue {
+      e: Error! => e.message
+    }
+  ) == `toInt: "9223372036854775808" is out of range for Int`
+}
+
+# Zero has no sign, and leading zeros don't count.
+assert { toString("-0".toInt) == "0" }
+assert { "000000000000000000000000000000000000000000000000000000000000000000000012".toInt == 12 }
+assert { "-7f".toInt(base: 16) == -127 }
 
 print("String toInt tests passed!")
