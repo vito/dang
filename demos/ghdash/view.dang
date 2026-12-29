@@ -88,7 +88,7 @@ let page(d: Dash!): Element[Msg!]! {
         class: "refresh",
         id: "refresh-btn",
         title: "Refresh now",
-        disabled: loading,
+        disabled: !d.canRefresh,
         onClick: Refresh,
       ),
     ]},

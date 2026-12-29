@@ -213,7 +213,7 @@ type Dash implements Component[Msg!] {
         # Tick again on the next second.
         emit after(DateTime.second - t.time.unixMs % DateTime.second, Tick)
         let last = settledAt
-        if (load == null and (last == null or auto and t.time.since(last) >= refreshEvery)) {
+        if (canRefresh and (last == null or auto and t.time.since(last) >= refreshEvery)) {
           return loading
         }
       }
@@ -225,7 +225,7 @@ type Dash implements Component[Msg!] {
         emit saveItem(autoRefreshKey, if (auto) { "on" } else { "off" })
       }
       r: Refresh! => {
-        if (load == null) { return loading }
+        if (canRefresh) { return loading }
       }
       r: RefreshRepo! => {
         let now = time
@@ -269,7 +269,7 @@ type Dash implements Component[Msg!] {
             m.mine = others + l.mine
             model = m
           }
-          if (load == null) { banner = null }
+          banner = null
         }
       }
       h: HistoryPage! => {
@@ -321,6 +321,12 @@ type Dash implements Component[Msg!] {
         }
       }
     }
+    # A refresh can remove the selected repository's last open PR, and
+    # a change event can still arrive from a view that offered it.
+    let m = model
+    if (filters.repo != "" and (m == null or !m.mine.any { p => p.repo == filters.repo })) {
+      filters.repo = ""
+    }
     self
   }
 
@@ -339,9 +345,14 @@ type Dash implements Component[Msg!] {
   }
 
   """
-  Whether repo's refresh button was pressed and it hasn't loaded yet.
+  A full load replaces every repository. Don't let it race a stack refresh
+  in either order; an overdue automatic load starts on the next free tick.
   """
-  refreshing(repo: String!): Boolean! { repoLoads.any { l => l.repo == repo } }
+  canRefresh: Boolean! { load == null and repoLoads.isEmpty }
+
+  refreshing(repo: String!): Boolean! {
+    load != null or repoLoads.any { l => l.repo == repo }
+  }
 
   view: View[Msg!]! { page(self) }
 }
