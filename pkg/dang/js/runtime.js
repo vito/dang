@@ -3172,16 +3172,27 @@ function $jsString(v) {
   }
 }
 
-// $ffi runs f, a call into JS: a JS throw raises a JSError holding the
-// thrown value as its cause, while a Dang error (or return or break) that a
-// Dang callback raised passes through unchanged.
-function $ffi(f) {
+// $ffi calls f, JS code, with args, converted already: a JS throw raises a
+// JSError holding the thrown value as its cause, while a Dang error (or
+// return or break) that a Dang callback raised passes through unchanged.
+function $ffi(f, ...args) {
   try {
-    return f();
+    return f(...args);
   } catch (e) {
     if (e instanceof $Raised || e instanceof $Return || e instanceof $Break || e instanceof $Unsupported) throw e;
     if (e instanceof Error) throw new $Raised($jsError($jsString(e.message), $jsString(e.name), e));
     throw new $Raised($jsError($jsString(e), "Error", e));
+  }
+}
+
+// $ffiDang calls f, Dang code run under $ffi: what it throws is a Dang
+// error, or the JS engine giving up on it, but nothing JS code threw.
+function $ffiDang(f, ...args) {
+  try {
+    return f(...args);
+  } catch (e) {
+    if (e instanceof $Raised) throw e;
+    throw new $Raised($rescued(e));
   }
 }
 
@@ -3254,7 +3265,10 @@ function $toArg(v) {
 // decoded by the descriptors ts (named names), and its result converted.
 function $ffiFn(f, where, ts, names) {
   if (f == null) return undefined;
-  return (...a) => $toJS(f(...ts.map((t, i) => $fromJS(a[i], t, where + " with " + names[i] + " ="))));
+  return (...a) => {
+    const args = ts.map((t, i) => $fromJS(a[i], t, where + " with " + names[i] + " ="));
+    return $ffiDang(() => $toJS(f(...args)));
+  };
 }
 
 function $jsDescribe(v) {
@@ -3317,9 +3331,17 @@ function $jsField(o, k) {
 
 // $fromJS checks a value JS gave against the declared type, descriptor t (see
 // $mat), decoding it into fresh Dang values; where says what gave it, for
-// the JSError raised when it doesn't fit.
+// the JSError raised when it doesn't fit. Reading v may run JS code (a
+// getter, a proxy), whose throw is a JSError too.
 function $fromJS(v, t, where) {
-  return $fromJSAt(v, t, where, "", null);
+  return $ffi(() => {
+    try {
+      return $fromJSAt(v, t, where, "", null);
+    } catch (e) {
+      if ($engineLimit(e)) $gaveUp(e);
+      throw e;
+    }
+  });
 }
 
 function $fromJSAt(v, t, where, path, nm) {
@@ -3341,7 +3363,7 @@ function $fromJSAt(v, t, where, path, nm) {
     case "int":
       if (typeof v !== "number" || !Number.isInteger(v)) fail();
       if (!Number.isSafeInteger(v)) fail("outside the JS backend's 53-bit Int range");
-      return v;
+      return $int(v);
     case "float":
       if (typeof v !== "number") fail();
       return v;
@@ -3392,10 +3414,10 @@ function $fromJSAt(v, t, where, path, nm) {
         if ((x === undefined || x === null) && (p.d || p.nd)) return undefined;
         return $fromJSAt(x, p.t, where, $joinField(path, p.n), null);
       });
-      return d.y ? d.mk(...args, ...d.y) : d.mk(...args);
+      return $ffiDang(d.mk, ...args, ...(d.y || []));
     }
     case "dec":
-      return new $Decoded($jsToRaw(v, () => fail()), "JSON", false);
+      return new $Decoded($jsToRaw(v, fail), "JSON", false);
   }
   fail("not a type JS values can have");
 }
@@ -3411,8 +3433,9 @@ function $jsToRaw(v, fail) {
       if (!Number.isFinite(v)) fail();
       return new $Num(String(v));
   }
+  if ($isThenable(v)) fail("it holds a Promise, and async JS isn't supported");
   if (Array.isArray(v)) return v.map((x) => $jsToRaw(x, fail));
-  if (!$isJSObject(v) || typeof v === "function") fail();
+  if (!$isJSObject(v)) fail();
   const m = new Map();
   for (const k of Object.keys(v)) m.set(k, $jsToRaw(v[k], fail));
   return m;

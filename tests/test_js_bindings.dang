@@ -50,6 +50,20 @@ print(later rescue {
   e: JSError! => "${e.name}: ${e.message}"
 })
 
+# So are what reading a result throws, and a Promise anywhere in it.
+print(trap rescue {
+  e: JSError! => "${e.name}: ${e.message}"
+})
+print(JSON.encode(promises) rescue {
+  e: JSError! => "${e.name}: ${e.message}"
+})
+
+# An Int has no negative zero.
+print(negate(0) * 1.0)
+
+# Text that looks like a module's syntax crosses unchanged.
+print(snippet(1))
+
 # A Dang error raised in a callback comes back out of JS unchanged.
 print(mapAll([1]) { x => raise "no ${x}" } rescue {
   e: JSError! => "a JSError"

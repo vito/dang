@@ -108,6 +108,29 @@ later: String! {
   )
 }
 
+@js(module: "./text.mjs")
+trap: Pair! {
+  raise JSError(message: "no y", name: "RangeError")
+}
+
+@js(module: "./text.mjs")
+promises: Decoded! {
+  raise JSError(
+    message: "Text.promises returned an object for Decoded!: it holds a Promise, and async JS isn't supported",
+    name: "TypeError",
+  )
+}
+
+@js(module: "./text.mjs")
+negate(n: Int!): Int! {
+  -n
+}
+
+@js(module: "./text.mjs")
+snippet(n: Int!): String! {
+  "// sample.mjs\nexport const sample = ${n}\nexport { sample as default }\n"
+}
+
 """
 the time of day, in JS only: interpreted code that reaches it doesn't
 type-check

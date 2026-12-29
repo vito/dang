@@ -95,7 +95,8 @@ func (g *jsGen) jsBindingFunction(d *jsDecl, f *FunDecl, b *jsBinding) string {
 	if why := g.jsValueProblem(ret, true); why != "" {
 		return fail("@js binding %s returns %s: %s", where, ret, why)
 	}
-	call := fmt.Sprintf("$ffi(() => (0, %s[%s])(%s))", mod.js, jsQuote(b.name), strings.Join(args, ", "))
+	args = append([]string{fmt.Sprintf("%s[%s]", mod.js, jsQuote(b.name))}, args...)
+	call := fmt.Sprintf("$ffi(%s)", strings.Join(args, ", "))
 	fn.emit(fmt.Sprintf("return $fromJS(%s, %d, %s);", call, g.typeDescAt(b.app, ret), jsQuote(where+" returned")))
 	return fmt.Sprintf("function %s(%s) {\n%s}\n", d.js, params, fn.body(1))
 }

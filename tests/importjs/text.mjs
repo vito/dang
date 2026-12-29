@@ -67,6 +67,33 @@ export async function later() {
   return "soon";
 }
 
+// A result whose field throws when it's read.
+export function trap() {
+  return {
+    x: 1,
+    get y() {
+      throw new RangeError("no y");
+    },
+  };
+}
+
+export function promises() {
+  return { done: [Promise.resolve(1)] };
+}
+
+// JS has a negative zero, which no Int is.
+export function negate(n) {
+  return -n;
+}
+
+// Text that looks like this module's own syntax stays as it is.
+export function snippet(n) {
+  return `// sample.mjs
+export const sample = ${n}
+export { sample as default }
+`;
+}
+
 export function now() {
   return new Date().toTimeString().slice(0, 8);
 }
