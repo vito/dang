@@ -123,10 +123,17 @@ function $unsupported(msg) {
 
 // $engineLimit reports whether e is the JS engine running out of what the
 // interpreter has more of: call stack (Firefox's own InternalError says
-// recursion), or room in one string or list.
+// recursion; V8 has a regexp it first compiles there be a SyntaxError), or room
+// in one string or list. It runs where the stack is short, so it uses no regexp.
 function $engineLimit(e) {
-  return e instanceof Error && (e instanceof RangeError || e.name === "InternalError") &&
-    /call stack|recursion|invalid (string|array) length|out of memory|allocation size overflow|maximum string size/i.test(e.message);
+  if (!(e instanceof Error)) return false;
+  const syntax = e instanceof SyntaxError;
+  if (!(syntax || e instanceof RangeError || e.name === "InternalError")) return false;
+  const msg = String(e.message).toLowerCase();
+  if (syntax) return msg.endsWith(": stack overflow") || msg.endsWith(": maximum call stack size exceeded");
+  return msg.includes("call stack") || msg.includes("recursion") || msg.includes("invalid string length") ||
+    msg.includes("invalid array length") || msg.includes("out of memory") ||
+    msg.includes("allocation size overflow") || msg.includes("maximum string size");
 }
 
 function $gaveUp(e) { $unsupported("what the JS engine gave up on: " + e.message); }
@@ -3176,11 +3183,20 @@ function $jsString(v) {
 // code under it threw that no rescue may take ($ffiDang), if any.
 let $ffiCall = null;
 
+// $ffiRoom, called with $ffiPad, overflows the stack where it has less left than
+// that takes. Before JS code runs, that is Dang's overflow, which stops the
+// program. After, JS could catch it on its way into a callback, with nothing
+// here to see it.
+const $ffiPad = new Array(1024).fill(null);
+function $ffiRoom() {}
+
 // $ffi calls f, JS code, with args, converted already: a JS throw raises a
 // JSError holding the thrown value as its cause, while a Dang error (or
 // return or break) that a Dang callback raised passes through unchanged. What
-// stops the program does so however f ends, as f may have caught it.
+// stops the program does so however f ends, as f may have caught it. There is
+// room here to tell what that is, as there may not have been in $ffiDang.
 function $ffi(f, ...args) {
+  $ffiRoom(...$ffiPad);
   const outer = $ffiCall, call = $ffiCall = { stop: null };
   try {
     const v = f(...args);
@@ -3199,22 +3215,24 @@ function $ffi(f, ...args) {
   }
 }
 
-// $ffiDang calls f, Dang code run under $ffi: what it throws is a Dang
+// $ffiDang is f, Dang code, to run under $ffi: what it throws is a Dang
 // error, or the JS engine giving up on it, but nothing JS code threw. All but
-// a Dang error stops the call, which runs no more Dang code. That is noted
-// first, with no function called: the stack may be exhausted.
-function $ffiDang(f, ...args) {
-  if ($ffiCall !== null && $ffiCall.stop !== null) throw $ffiCall.stop;
-  try {
-    return f(...args);
-  } catch (e) {
-    if (e instanceof $Raised) throw e;
+// a Dang error stops the call, which runs no more Dang code. The stack may be
+// exhausted, so what f throws is noted as a stop first, and stays one unless
+// telling that it isn't succeeds.
+function $ffiDang(f) {
+  return (...args) => {
     const call = $ffiCall;
-    if (call !== null) call.stop = e;
-    const raised = new $Raised($rescued(e));
-    if (call !== null) call.stop = null;
-    throw raised;
-  }
+    if (call !== null && call.stop !== null) throw call.stop;
+    try {
+      return f(...args);
+    } catch (e) {
+      if (call !== null) call.stop = e;
+      const raised = e instanceof $Raised ? e : new $Raised($rescued(e));
+      if (call !== null) call.stop = null;
+      throw raised;
+    }
+  };
 }
 
 function $defProp(o, k, v) {
@@ -3287,7 +3305,7 @@ function $toArg(v) {
 // decoded by the descriptors ts (named names), and its result converted.
 function $ffiFn(f, where, ts, names) {
   if (f == null) return undefined;
-  return (...a) => $ffiDang(() =>
+  return $ffiDang((...a) =>
     $toJS(f(...ts.map((t, i) => $fromJS(a[i], t, where + " with " + names[i] + " =")))));
 }
 
@@ -3437,7 +3455,7 @@ function $fromJSAt(v, t, where, path, nm) {
         if (x === null && p.dn) return $nullData();
         return $fromJSAt(x, p.t, where, $joinField(path, p.n), null);
       });
-      return $ffiDang(d.mk, ...args, ...(d.y || []));
+      return $ffiDang(d.mk)(...args, ...(d.y || []));
     }
     case "dec":
       return new $Decoded($jsToRaw(v, fail), "JSON", false);
