@@ -1334,6 +1334,9 @@ func (g *jsGen) patternTest(n SourceLocatable, subject string, t, operand hm.Typ
 	if t == nil {
 		return g.failAt(n, "type pattern without a resolved type")
 	}
+	if operand == nil {
+		return g.failAt(n, "type pattern on a value of unknown type")
+	}
 	leaves := typeLeaves(operand)
 	var tests []string
 	for _, p := range typeLeaves(t) {

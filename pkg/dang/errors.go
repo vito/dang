@@ -447,6 +447,18 @@ func WithInferErrorHandling(node SourceLocatable, fn func() (hm.Type, error)) (h
 	return hm.ResolveWeak(typ), nil
 }
 
+// inferRecorded is WithInferErrorHandling for a node that keeps the type it was
+// inferred to have (see GetInferredType), for code that reads it afterwards,
+// such as the JS backend's.
+func inferRecorded(node Node, fn func() (hm.Type, error)) (hm.Type, error) {
+	typ, err := WithInferErrorHandling(node, fn)
+	if err != nil {
+		return nil, err
+	}
+	node.SetInferredType(typ)
+	return typ, nil
+}
+
 // WithEvalErrorHandling wraps an Eval method implementation with automatic error handling
 func WithEvalErrorHandling(ctx context.Context, node SourceLocatable, fn func() (Value, error)) (Value, error) {
 	val, err := fn()

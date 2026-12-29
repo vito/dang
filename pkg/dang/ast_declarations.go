@@ -930,7 +930,7 @@ func (r *Reassignment) compoundNullableAdvice() string {
 }
 
 func (r *Reassignment) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.Type, error) {
-	return WithInferErrorHandling(r, func() (hm.Type, error) {
+	return inferRecorded(r, func() (hm.Type, error) {
 		// A type body's own fields can't be reassigned while it's being built.
 		if err := checkDefaultWrite(ctx, env, r.Target); err != nil {
 			return nil, NewInferError(err, r)

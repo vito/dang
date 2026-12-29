@@ -91,7 +91,7 @@ func (c *Case) clauseFacts(ctx context.Context, env hm.Env, clause *CaseClause, 
 func (c *Case) GetSourceLocation() *SourceLocation { return c.Loc }
 
 func (c *Case) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.Type, error) {
-	return WithInferErrorHandling(c, func() (hm.Type, error) {
+	return inferRecorded(c, func() (hm.Type, error) {
 		exprType, err := c.Expr.Infer(ctx, env, fresh)
 		if err != nil {
 			return nil, err

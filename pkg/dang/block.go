@@ -817,9 +817,11 @@ func (o *ObjectLiteral) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher)
 				return nil, NewInferError(fmt.Errorf("missing field %q, which %s requires", name, input), o)
 			}
 		}
-		return hm.NonNullType{Type: input}, nil
+		mod = input
 	}
-	return hm.NonNullType{Type: mod}, nil
+	t := hm.NonNullType{Type: mod}
+	o.SetInferredType(t)
+	return t, nil
 }
 
 // hintFields gives each field written without a type the type of the field

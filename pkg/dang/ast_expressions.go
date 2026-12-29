@@ -4167,7 +4167,7 @@ func (c *Conditional) Body() hm.Expression { return c }
 func (c *Conditional) GetSourceLocation() *SourceLocation { return c.Loc }
 
 func (c *Conditional) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.Type, error) {
-	return WithInferErrorHandling(c, func() (hm.Type, error) {
+	return inferRecorded(c, func() (hm.Type, error) {
 		condType, err := c.Condition.Infer(ctx, env, fresh)
 		if err != nil {
 			return nil, err
