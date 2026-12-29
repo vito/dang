@@ -40,11 +40,11 @@ import (
 // same: tabs polling one dashboard share their queries. Responses with
 // errors are never kept.
 //
-// A mutation (Web's send) is relayed, each request once: its response is
-// never kept, nor is a request for one ever answered from what is kept
-// (see onlyQueries), so every mutation a page posts reaches the import,
-// and the same one posted twice reaches it twice. The proxy sends a
-// request on once and never again, whatever comes of it. Relaying one
+// A mutation (Web's send) is relayed, each command's once: the page keys its
+// post by the command, and one posted again by its key is answered as the
+// first is, sending nothing (see mutate). Two commands are two mutations,
+// alike as they may be: a response is never kept for another. The proxy sends
+// a request on once and never again, whatever comes of it. Relaying one
 // forgets what is kept of that import's queries, so that a page reading
 // after it writes reads what it wrote.
 type graphqlProxy struct {
@@ -64,6 +64,38 @@ type graphqlProxy struct {
 	// written counts, by import, the times a mutation relayed to it made
 	// the proxy forget its queries (see forget).
 	written map[string]int
+	// relayed are the mutations posted by a key, by import, request and key,
+	// kept for relayedTTL once answered.
+	relayed map[string]*relayedMutation
+}
+
+// relayedMutation is a mutation sent on to its import, and what the page is
+// answered with once done is closed.
+type relayedMutation struct {
+	done    chan struct{}
+	reply   graphqlReply
+	expires time.Time
+}
+
+// relayedTTL is how long the answer of a mutation is kept for its post to be
+// made again. A browser does so as soon as it finds the connection cut.
+const relayedTTL = 10 * time.Minute
+
+// graphqlReply is what the proxy answers a page with: an import's response as
+// JSON, or with a status other than OK, why there is none.
+type graphqlReply struct {
+	status int
+	body   []byte
+	// ok is set for a response with no errors.
+	ok bool
+}
+
+func (r graphqlReply) write(w http.ResponseWriter) {
+	if r.status != http.StatusOK {
+		http.Error(w, string(r.body), r.status)
+		return
+	}
+	writeJSON(w, r.body)
 }
 
 type cachedResponse struct {
@@ -120,36 +152,20 @@ func (p *graphqlProxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 
 	key := imp + "\x00" + string(body)
-	// Only what is known to be a query: a mutation is sent, every time.
-	cacheable := p.ttl > 0 && onlyQueries(req.Query)
-	if cacheable {
+	// Only what is known to be a query is kept.
+	if !onlyQueries(req.Query) {
+		p.mutate(w, r, imp, client, req, key)
+		return
+	}
+	if p.ttl > 0 {
 		if res, ok := p.cached(key); ok {
 			writeJSON(w, res)
 			return
 		}
-	} else if p.ttl > 0 {
-		// What is kept of the import's queries was answered before this
-		// mutation, and so is what answers one while it is on its way.
-		p.forget(imp)
-		defer p.forget(imp)
 	}
 	written := p.writes(imp)
-
-	ctx := r.Context()
-	if p.timeout > 0 {
-		var cancel context.CancelFunc
-		ctx, cancel = context.WithTimeout(ctx, p.timeout)
-		defer cancel()
-	}
-	out, ok, err := runGraphQL(ctx, client, req)
-	if err != nil {
-		if p.logf != nil {
-			p.logf("graphql %s: %v", imp, err)
-		}
-		http.Error(w, err.Error(), http.StatusBadGateway)
-		return
-	}
-	if cacheable && ok {
+	reply := p.send(r.Context(), imp, client, req)
+	if p.ttl > 0 && reply.ok {
 		p.mu.Lock()
 		// Unless a mutation went to the import meanwhile.
 		if p.written[imp] == written {
@@ -163,11 +179,88 @@ func (p *graphqlProxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 					delete(p.cache, k)
 				}
 			}
-			p.cache[key] = cachedResponse{body: out, expires: now.Add(p.ttl)}
+			p.cache[key] = cachedResponse{body: reply.body, expires: now.Add(p.ttl)}
 		}
 		p.mu.Unlock()
 	}
-	writeJSON(w, out)
+	reply.write(w)
+}
+
+// send sends req to imp with client, in one request.
+func (p *graphqlProxy) send(ctx context.Context, imp string, client graphql.Client, req graphqlRequest) graphqlReply {
+	if p.timeout > 0 {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, p.timeout)
+		defer cancel()
+	}
+	out, ok, err := runGraphQL(ctx, client, req)
+	if err != nil {
+		if p.logf != nil {
+			p.logf("graphql %s: %v", imp, err)
+		}
+		return graphqlReply{status: http.StatusBadGateway, body: []byte(err.Error())}
+	}
+	return graphqlReply{status: http.StatusOK, body: out, ok: ok}
+}
+
+// mutate relays req, a mutation, once for the key the page posts it by: a
+// browser that finds a connection it used before cut, with no reply, posts
+// again by itself, telling nobody, though the mutation may have run. Such a
+// post waits for the first and is answered the same. One with no key is always
+// another mutation.
+//
+// The mutation finishes though its page goes away, as on the server (see
+// visitor.perform): only time bounds the wait for the import.
+func (p *graphqlProxy) mutate(w http.ResponseWriter, r *http.Request, imp string, client graphql.Client, req graphqlRequest, key string) {
+	m := &relayedMutation{done: make(chan struct{})}
+	if post := r.URL.Query().Get("post"); post != "" {
+		if first := p.relay(key+"\x00"+post, m); first != m {
+			select {
+			case <-first.done:
+				first.reply.write(w)
+			case <-r.Context().Done():
+			}
+			return
+		}
+	}
+	func() {
+		m.reply = graphqlReply{status: http.StatusInternalServerError, body: []byte("the server failed")}
+		defer func() {
+			p.mu.Lock()
+			m.expires = time.Now().Add(relayedTTL)
+			p.mu.Unlock()
+			close(m.done)
+		}()
+		if p.ttl > 0 {
+			// What is kept of the import's queries was answered before this
+			// mutation, and so is what answers one while it is on its way.
+			p.forget(imp)
+			defer p.forget(imp)
+		}
+		m.reply = p.send(context.WithoutCancel(r.Context()), imp, client, req)
+	}()
+	m.reply.write(w)
+}
+
+// relay keeps m as the mutation posted as key, returning it, or else the one
+// kept already.
+func (p *graphqlProxy) relay(key string, m *relayedMutation) *relayedMutation {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	now := time.Now()
+	for k, old := range p.relayed {
+		if !old.expires.IsZero() && now.After(old.expires) {
+			delete(p.relayed, k)
+		}
+	}
+	if first := p.relayed[key]; first != nil {
+		return first
+	}
+	if p.relayed == nil {
+		p.relayed = map[string]*relayedMutation{}
+	}
+	p.relayed[key] = m
+	return m
 }
 
 // forget drops what is kept of imp's queries, and of those on their way:

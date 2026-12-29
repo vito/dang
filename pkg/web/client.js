@@ -137,6 +137,10 @@
     }
   };
 
+  // What keys this page's posts, for the host to know one made again: a page
+  // opened again from the browser's cache is another, of the same visitor.
+  const page = Math.random().toString(36).slice(2);
+
   let send;
   if (window.Dang) {
     // In the page: take each input on the compiled runtime and render its
@@ -190,11 +194,13 @@
     // sends it on with the import's credentials; the response answers it,
     // or, failing that, a GraphQL error saying why. A mutation's request
     // posts the same way, in one fetch that is never tried again: failing
-    // to hear back answers it with an error, though it may have run.
+    // to hear back answers it with an error, though it may have run. The
+    // browser may post it again by itself, where a connection it used before
+    // is cut: keyed by its command, it is still sent on once.
     const query = (cmd) => {
       const api = JSON.parse(cmd.args).api;
       const failed = (msg) => JSON.stringify({ data: null, errors: [{ message: "GraphQL request to " + api + " failed: " + msg }] });
-      fetch("/graphql/" + encodeURIComponent(api), {
+      fetch("/graphql/" + encodeURIComponent(api) + "?post=" + page + "." + cmd.id, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: cmd.args,
@@ -259,9 +265,6 @@
       }
       return null;
     };
-    // The keys of this page's posts: a page opened again from the browser's
-    // cache is another, of the same visitor.
-    const page = Math.random().toString(36).slice(2);
     let posts = 0;
     const pump = async () => {
       busy = true;

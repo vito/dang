@@ -412,9 +412,9 @@ var errPerformed = errors.New("its request was sent already, and is not sent aga
 //
 // A command's request is sent once, whatever is asked again (a page posts an
 // id again when its connection was cut before the reply, and one restored from
-// the browser's cache performs the commands it came with again): the first perform of an id marks
-// it (v.performs) before it lets go of the visitor to send, and any other
-// waits for that one. Once the answer is dispatched, the runtime no longer
+// the browser's cache performs the commands it came with again): the first
+// perform of an id marks it (v.performs) before it lets go of the visitor to
+// send, and any other waits for that one. Once the answer is dispatched, the runtime no longer
 // holds the command, and says so. Where the answer couldn't be dispatched
 // (the message it makes raised, say), the runtime still holds it, and so does
 // v.performs: asking again is an error, not a second request.

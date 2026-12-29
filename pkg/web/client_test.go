@@ -47,6 +47,8 @@ type clientPage struct {
 	t   *testing.T
 	in  io.Writer
 	out *bufio.Scanner
+	// leave closes the page, and its connections with it.
+	leave func()
 }
 
 // open opens a page of the host h.
@@ -70,14 +72,15 @@ func open(t *testing.T, h http.Handler) *clientPage {
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() {
+	leave := sync.OnceFunc(func() {
 		_ = in.Close()
 		_ = cmd.Process.Kill()
 		_ = cmd.Wait()
 	})
+	t.Cleanup(leave)
 	lines := bufio.NewScanner(out)
 	lines.Buffer(nil, 1<<20)
-	return &clientPage{t: t, in: in, out: lines}
+	return &clientPage{t: t, in: in, out: lines, leave: leave}
 }
 
 // run runs js, the body of an async function, in the page, returning what it
