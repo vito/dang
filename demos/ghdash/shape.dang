@@ -76,7 +76,7 @@ let mergedPR(pr: MergedPRFields!): [MergedPR!]! {
 }
 
 """
-A check run, as the `full` fragment selects it.
+A check run, as the OpenPR fragment selects it.
 """
 let checkRun(
   name: String!,
@@ -99,7 +99,7 @@ let checkRun(
 }
 
 """
-A commit status, as the `full` fragment selects it.
+A commit status, as the OpenPR fragment selects it.
 """
 let statusContext(context: String!, state: StatusState!, url: String): Check! {
   Check(
@@ -139,15 +139,17 @@ type Searches {
 }
 
 let searches(now: DateTime!, offsetMinutes: Int!, repo: String!): Searches! {
-  let mine = "is:pr is:open author:@me archived:false sort:updated-desc"
-  let merged = "is:pr is:merged author:@me archived:false sort:updated-desc"
+  # Page by creation time so a comment or push won't move a PR across
+  # the cursor. Only the single page of recent merges sorts by activity.
+  let mine = "is:pr is:open author:@me archived:false sort:created-desc"
+  let merged = "is:pr is:merged author:@me archived:false"
   let since(days: Int!): String! {
     now.add(-days * DateTime.day).local(offsetMinutes).dayKey
   }
   Searches(
     mine: if (repo == "") { mine } else { "${mine} repo:${repo}" },
-    merged: "${merged} merged:>=${since(14)}",
-    history: "${merged} merged:>=${since(90)}",
+    merged: "${merged} sort:updated-desc merged:>=${since(14)}",
+    history: "${merged} sort:created-desc merged:>=${since(90)}",
   )
 }
 

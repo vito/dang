@@ -63,11 +63,13 @@ type Load {
   historyPage: Int! = 0
 
   login: String! = ""
-  mine: [PR!]! = []
+  # Search results can shift between requests as PRs open or close.
+  # Count each PR once, keeping its last appearance across pages.
+  mine: Map[PR!]! = [:]
   mineTotal: Int! = 0
   merged: [MergedPR!]! = []
   mergedTotal: Int! = 0
-  history: [DateTime!]! = []
+  history: Map[DateTime!]! = [:]
   historyTotal: Int! = 0
 
   progress: String! {
@@ -81,9 +83,9 @@ type Load {
   model: Model! {
     Model(
       login: login,
-      mine: mine,
+      mine: mine.values,
       merged: merged,
-      history: history,
+      history: history.values,
       historyTotal: orElse(historyTotal, history.length),
       totals: Totals(mine: mineTotal, merged: mergedTotal),
     )
@@ -130,7 +132,8 @@ type MinePage {
   mergedTotal: Int!
 }
 
-type HistoryPage { merges: [DateTime!]!; total: Int!; next: String }
+type Merge { key: String!; at: DateTime! }
+type HistoryPage { merges: [Merge!]!; total: Int!; next: String }
 
 """
 A load failed: of repo, or of everything if it's "".
@@ -242,7 +245,7 @@ type Dash implements Component[Msg!] {
         # An answer for a load that ended already (it can't be cancelled).
         if (l == null) { return self }
         l.login = p.login
-        l.mine += p.prs
+        l.mine = p.prs.reduce(l.mine) { m, pr => m.with(pr.key, pr) }
         l.mineTotal = p.total
         l.merged = p.merged
         l.mergedTotal = p.mergedTotal
@@ -266,7 +269,7 @@ type Dash implements Component[Msg!] {
             let others = m.mine.reject { pr => pr.repo == l.repo }
             # The total counts the repository's PRs anew too.
             m.totals.mine += l.mineTotal - (m.mine.length - others.length)
-            m.mine = others + l.mine
+            m.mine = others + l.mine.values
             model = m
           }
           banner = null
@@ -275,7 +278,7 @@ type Dash implements Component[Msg!] {
       h: HistoryPage! => {
         let l = load
         if (l == null) { return self }
-        l.history += h.merges
+        l.history = h.merges.reduce(l.history) { m, pr => m.with(pr.key, pr.at) }
         l.historyTotal = h.total
         let cursor = h.next
         if (cursor != null) {

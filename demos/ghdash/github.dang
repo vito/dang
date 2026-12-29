@@ -130,7 +130,7 @@ let historyPage(s: Searches!, cursor: String): Cmd[Msg!]! {
         issueCount,
         pageInfo.{{hasNextPage, endCursor}},
         nodes.{{
-          ... on PullRequest {{ mergedAt }}
+          ... on PullRequest {{ id, mergedAt }}
         }}
       }}
     }}
@@ -143,7 +143,7 @@ let historyPage(s: Searches!, cursor: String): Cmd[Msg!]! {
         case (n) {
           pr: PullRequest! => {
             let at = pr.mergedAt
-            if (at == null) { [] } else { [at :: DateTime!] }
+            if (at == null) { [] } else { [Merge(pr.id, at :: DateTime!)] }
           }
           else => []
         }
