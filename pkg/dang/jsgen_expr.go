@@ -735,6 +735,9 @@ func (g *jsGen) member(sc *jsScope, n SourceLocatable, recv string, c *jsClass, 
 				return "$call0(" + joinArgs(read, args) + ")"
 			}
 			return read + "(" + args + ")"
+		} else if called && site.checked != nil {
+			// A function that a type parameter stands for here.
+			return "$call0(" + joinArgs(read, g.valueAutoArgs(sc, n, site.checked, site)) + ")"
 		}
 		return read
 	}
@@ -927,35 +930,48 @@ func (g *jsGen) objectMember(sc *jsScope, n SourceLocatable, recv string, recvTy
 		// implementation provides it as a method whose parameters all have
 		// defaults, which $prop calls.
 		if tt != nil && tt.Kind == InterfaceKind {
-			g.throughInterface(n, tt, name)
-			if !called {
-				v := "() => $prop(" + recv + ", " + jsQuote(name) + ")"
-				if g.nameFns {
-					return "$ifaceFn(" + v + ", " + recv + ", " + jsQuote(name) + ")"
-				}
-				return "(" + v + ")"
+			if called {
+				return g.through(sc, n, recv, tt, name, func(o string) string {
+					return g.ifaceProp(sc, n, o, tt, name, ft, site)
+				})
 			}
+			v := g.through(sc, n, recv, tt, name, func(o string) string {
+				if alias := g.ifaceMethod(tt, name); alias != name {
+					return "$bind(" + o + ", " + jsQuote(alias) + ")"
+				}
+				return "(() => $prop(" + o + ", " + jsQuote(name) + "))"
+			})
+			if g.nameFns {
+				v = "$ifaceFn(" + v + ", " + recv + ", " + jsQuote(name) + ")"
+			}
+			return g.ifaceValue(v, ft)
 		}
-		if called && (tt == nil || tt.Kind == InterfaceKind) {
+		if called && tt == nil {
 			return "$prop(" + recv + ", " + jsQuote(name) + ")"
+		}
+		if tt != nil && isRecordModule(tt) {
+			// The function a record's field holds.
+			if called {
+				return "$call0(" + joinArgs(recv+jsMember(name), g.valueAutoArgs(sc, n, ft, site)) + ")"
+			}
+			return recv + jsMember(name)
 		}
 		if called {
 			return recv + jsMember(name)
 		}
 		return "(() => " + recv + jsMember(name) + ")"
 	case called:
-		if tt != nil && tt.Kind == InterfaceKind {
-			g.throughInterface(n, tt, name)
-			name = g.ifaceMethod(tt, name)
-		}
 		if tt == nil || tt.Kind != InterfaceKind {
 			return recv + jsMember(name) + "(" + g.valueAutoArgs(sc, n, ft, site) + ")"
 		}
-		return recv + jsMember(name) + "(" + padArgs(fnWidth(ft), g.callTypeArgs(sc, n, ft, site, nil)) + ")"
+		return g.through(sc, n, recv, tt, name, func(o string) string {
+			return o + jsMember(g.ifaceMethod(tt, name)) + "(" + padArgs(fnWidth(ft), g.callTypeArgs(sc, n, ft, site, nil)) + ")"
+		})
 	case tt != nil && tt.Kind == InterfaceKind:
 		// Called later in the interface's parameter order.
-		g.throughInterface(n, tt, name)
-		v := "$bind(" + recv + ", " + jsQuote(g.ifaceMethod(tt, name)) + ")"
+		v := g.through(sc, n, recv, tt, name, func(o string) string {
+			return "$bind(" + o + ", " + jsQuote(g.ifaceMethod(tt, name)) + ")"
+		})
 		if g.nameFns {
 			v = "$ifaceFn(" + v + ", " + recv + ", " + jsQuote(name) + ")"
 		}
@@ -964,6 +980,15 @@ func (g *jsGen) objectMember(sc *jsScope, n SourceLocatable, recv string, recvTy
 		// The function a record's field holds.
 		return recv + jsMember(name)
 	}
+}
+
+// ifaceProp reads the member name of recv, a value of type iface, which declares
+// it as ft, taking nothing.
+func (g *jsGen) ifaceProp(sc *jsScope, n SourceLocatable, recv string, iface *Type, name string, ft *hm.FunctionType, site *callSite) string {
+	if alias := g.ifaceMethod(iface, name); alias != name {
+		return recv + jsMember(alias) + "(" + padArgs(fnWidth(ft), g.callTypeArgs(sc, n, ft, site, nil)) + ")"
+	}
+	return "$prop(" + recv + ", " + jsQuote(name) + ")"
 }
 
 // builtinMethod finds the builtin method a selection on a value of type t
@@ -1168,9 +1193,11 @@ func (g *jsGen) methodCall(fn *jsFn, sc *jsScope, c *FunCall, f *Select, recv st
 			}
 		}
 		if ft != nil && len(paramNames(ft)) == 0 && ft.Block() == nil && c.BlockArg == nil {
-			if tt := namedType(recvType); cls == nil {
+			if tt := namedType(recvType); cls == nil && (tt == nil || !isRecordModule(tt)) {
 				if tt != nil && tt.Kind == InterfaceKind {
-					g.throughInterface(c, tt, f.Field.Name)
+					return g.through(sc, c, r, tt, f.Field.Name, func(o string) string {
+						return g.ifaceProp(sc, c, o, tt, f.Field.Name, ft, &c.callSite)
+					})
 				}
 				// A zero-parameter interface member is a getter, or a
 				// method whose parameters all have defaults.
@@ -1180,8 +1207,9 @@ func (g *jsGen) methodCall(fn *jsFn, sc *jsScope, c *FunCall, f *Select, recv st
 		member := f.Field.Name
 		if tt := namedType(recvType); tt != nil && tt.Kind == InterfaceKind {
 			// The arguments are in the interface's order.
-			g.throughInterface(c, tt, member)
-			member = g.ifaceMethod(tt, member)
+			return g.through(sc, c, r, tt, member, func(o string) string {
+				return o + jsMember(g.ifaceMethod(tt, member)) + "(" + args + ")"
+			})
 		}
 		return r + jsMember(member) + "(" + args + ")"
 	})
@@ -1553,6 +1581,13 @@ func (g *jsGen) writtenType(sc *jsScope, n SourceLocatable, t, into hm.Type) str
 		}
 	}
 	v := g.typeOf(sc, t)
+	if leaves := typeLeaves(t); len(leaves) > 1 {
+		// The one the value is of, which its own test says (see $wrote).
+		for _, leaf := range leaves {
+			g.patternType(leaf)
+		}
+		v.js = "$tunion(" + strings.Join(leafTypes(g, sc, leaves), ", ") + ")"
+	}
 	for _, count := range kinds {
 		if count > 1 {
 			// Which one the value is can't be told.
@@ -1563,6 +1598,15 @@ func (g *jsGen) writtenType(sc *jsScope, n SourceLocatable, t, into hm.Type) str
 		g.builds(n, into, v)
 	}
 	return v.js
+}
+
+// leafTypes is the JS of types.
+func leafTypes(g *jsGen, sc *jsScope, types []hm.Type) []string {
+	js := make([]string, len(types))
+	for i, t := range types {
+		js[i] = g.typeOf(sc, t).js
+	}
+	return js
 }
 
 // builtinRef is the builtin method def of recv, not called where it's written:
@@ -1592,7 +1636,9 @@ func (g *jsGen) builtinRef(sc *jsScope, n SourceLocatable, def *BuiltinDef, recv
 	case def.ReceiverType != ListTypeModule && def.ReceiverType != MapTypeModule || def.Name == "keys":
 		return "$bindTyped(" + g.typeOf(sc, unwrapNonNull(ret)).js + ", " + bind() + ")"
 	case def.Name == "with":
-		g.builders = append(g.builders, typeBuilder{at: n, typ: ret, lost: "a reference to with doesn't say what it is called with"})
+		// Of a value of the type it takes, whichever each call passes.
+		val, _ := MapElem(baseType(recvType))
+		return bind(g.writtenType(sc, n, val, ret))
 	case def.Name == "map" || def.Name == "flatMap":
 		// What the block returns, which each call of it picks.
 		vars := fnTypeVars(ft)
@@ -2705,7 +2751,11 @@ func (g *jsGen) assign(fn *jsFn, sc *jsScope, r *Reassignment) string {
 	stored := expr
 	for d := n - 1; d >= 0; d-- {
 		if p.links[d].index == nil {
-			expr = "$set(" + reads[d] + ", " + jsQuote(p.links[d].field) + ", " + expr + ")"
+			expr = "$set(" + reads[d] + ", " + jsQuote(p.links[d].field) + ", " + expr
+			if d > 0 || rootWrite != "self" {
+				expr += g.writtenAs(sc, r, p.links[d].on)
+			}
+			expr += ")"
 			continue
 		}
 		expr = "$setAt(" + reads[d] + ", " + keys[d] + ", " + expr + ", " + target

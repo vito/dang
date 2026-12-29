@@ -924,6 +924,11 @@ func (g *jsGen) params(fn *jsFn, sc *jsScope, fb *FunctionBase) string {
 	// A default sees the parameters before its own, not its own or later
 	// ones: those names still refer outward.
 	dsc := newJSScope(sc.parent)
+	for name, v := range sc.vars {
+		if v.node != nil {
+			dsc.vars[name] = v
+		}
+	}
 	for _, a := range fb.Args {
 		if a.Value == nil {
 			dsc.vars[a.Name.Name] = sc.vars[a.Name.Name]
@@ -1023,21 +1028,16 @@ func (g *jsGen) ifaceMethod(tt *Type, name string) string {
 	want := paramNames(ft)
 	block := ft != nil && ft.Block() != nil
 	alias := ""
-	if len(want) != 0 || block {
-		types := len(fnTypeVars(ft)) > 0
-		for _, d := range g.ifaceClasses(iface) {
-			if _, ok := d.node.(*ObjectDecl); ok && (types || g.classOf(d).takesTypes(name)) {
-				// What its type variables stand for goes by the
-				// interface's too.
-				alias = fmt.Sprintf("$%s$i%d", name, len(g.aliasOrder))
-				g.aliasOrder = append(g.aliasOrder, key)
-				break
-			}
-			if have, ok := g.declParams(d, name); ok && !sameParamOrder(have, want, block) {
-				alias = fmt.Sprintf("$%s$i%d", name, len(g.aliasOrder))
-				g.aliasOrder = append(g.aliasOrder, key)
-				break
-			}
+	types := len(fnTypeVars(ft)) > 0
+	for _, d := range g.ifaceClasses(iface) {
+		_, isObject := d.node.(*ObjectDecl)
+		have, ok := g.declParams(d, name)
+		// What its type variables stand for goes by the interface's too.
+		if isObject && (types || g.classOf(d).takesTypes(name)) ||
+			ok && (len(want) != 0 || block) && !sameParamOrder(have, want, block) {
+			alias = fmt.Sprintf("$%s$i%d", name, len(g.aliasOrder))
+			g.aliasOrder = append(g.aliasOrder, key)
+			break
 		}
 	}
 	g.ifaceAliases[key] = alias
@@ -1124,6 +1124,10 @@ func (g *jsGen) ifaceAliasJS() string {
 				continue
 			}
 			var args []string
+			if m := g.classOf(d).methods[key.name]; len(want) == 0 && !block && (m == nil || g.classOf(d).getter(key.name)) {
+				fmt.Fprintf(&b, "%s.prototype.%s = function () { return $prop(this, %s); };\n", d.js, alias, jsQuote(key.name))
+				continue
+			}
 			if have, ok := g.declParams(d, key.name); ok {
 				for _, name := range have {
 					if slices.Contains(want, name) {

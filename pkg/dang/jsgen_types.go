@@ -569,16 +569,7 @@ func (g *jsGen) siteArg(sc *jsScope, n SourceLocatable, checked *hm.FunctionType
 	var types []string
 	var uses [][]*typeNode
 	if checked != nil {
-		typeVarsOf(checked, func(tv hm.TypeVariable) {
-			if slices.ContainsFunc(site.vars, func(v hm.TypeVariable) bool { return v.Unbounded() == tv.Unbounded() }) {
-				return
-			}
-			if v, ok := g.typeVar(sc, tv); ok {
-				site.vars = append(site.vars, tv)
-				types = append(types, v.js)
-				uses = append(uses, v.uses)
-			}
-		})
+		site.vars, types, uses = g.varsIn(sc, checked)
 	}
 	id := slices.IndexFunc(g.sites, func(s *valueSite) bool {
 		return s.unknown == site.unknown && slices.Equal(s.vars, site.vars) &&
@@ -598,6 +589,22 @@ func (g *jsGen) siteArg(sc *jsScope, n SourceLocatable, checked *hm.FunctionType
 		return []string{fmt.Sprint(id)}
 	}
 	return []string{fmt.Sprintf("[%d, %s]", id, strings.Join(types, ", "))}
+}
+
+// varsIn are the type variables in t that where sc is knows, the JS of what
+// each stands for, and what that depends on.
+func (g *jsGen) varsIn(sc *jsScope, t hm.Type) (vars []hm.TypeVariable, types []string, uses [][]*typeNode) {
+	typeVarsOf(t, func(tv hm.TypeVariable) {
+		if slices.ContainsFunc(vars, func(v hm.TypeVariable) bool { return v.Unbounded() == tv.Unbounded() }) {
+			return
+		}
+		if v, ok := g.typeVar(sc, tv); ok {
+			vars = append(vars, tv)
+			types = append(types, v.js)
+			uses = append(uses, v.uses)
+		}
+	})
+	return vars, types, uses
 }
 
 // sigTable names the table by which a function value of type typ reads sites,
@@ -765,27 +772,205 @@ func (c *jsClass) widens() bool {
 	return false
 }
 
-// throughInterface notes that the member name of a value of type iface is read
-// at n: a method of a generic type then runs with type arguments the interface
-// may show otherwise (see bodyArg), and a generic method with none of its own.
-func (g *jsGen) throughInterface(n SourceLocatable, iface *Type, name string) {
-	why := "the call through " + iface.String() + " at " + srcLoc(n)
-	origin := canonicalModule(iface).Origin()
-	for _, d := range g.ifaceClasses(origin) {
-		if _, ok := d.node.(*ObjectDecl); !ok {
-			continue
-		}
-		c := g.classOf(d)
-		if g.recordTypes && c.widens() {
-			for _, node := range g.classNodes(c).seen {
-				node.lose(why)
-			}
-		}
-		if fb := funcBase(c.methods[name]); fb != nil && len(paramNames(jsFnType(memberType(origin, name)))) == 0 {
-			// Read as a value (see $prop).
-			g.loseFn(fb, why)
+// writtenAs is the last argument of a write of a field of a value of type tt at
+// n: the arguments of the instance the copy is, which is the one the writer has
+// for it (see instances.go).
+func (g *jsGen) writtenAs(sc *jsScope, n SourceLocatable, tt *Type) string {
+	if !g.recordTypes || tt == nil || tt.Canonical != nil || len(tt.TypeArgs()) == 0 {
+		return ""
+	}
+	c := g.classOfType(tt)
+	if c == nil || !c.widens() {
+		return ""
+	}
+	nodes := g.classNodes(c).made
+	types := make([]string, len(tt.TypeArgs()))
+	for i, arg := range tt.TypeArgs() {
+		v := g.typeOf(sc, arg)
+		types[i] = v.js
+		nodes[i].deps = append(nodes[i].deps, v.uses...)
+		if v.unknown {
+			nodes[i].lose("the write at " + srcLoc(n))
 		}
 	}
+	return ", [" + strings.Join(types, ", ") + "]"
+}
+
+// ifaceRead is a read of a member through an interface: the types a method then
+// runs with are decided by how its receiver's type implements that interface
+// (see FunctionValue.withReceiverType), which its table says for each generic
+// type that may be it. vars are the type variables in iface that the code
+// reading it knows, which it passes.
+type ifaceRead struct {
+	at    SourceLocatable
+	iface *Type
+	name  string
+	vars  []hm.TypeVariable
+	nodes []*typeNode
+}
+
+// through is read of recv, a value of type iface, whose member name it reads at
+// n, with recv as its methods then see it.
+func (g *jsGen) through(sc *jsScope, n SourceLocatable, recv string, iface *Type, name string, read func(o string) string) string {
+	origin := canonicalModule(iface).Origin()
+	if !g.recordTypes || !slices.ContainsFunc(g.ifaceClasses(origin), func(d *jsDecl) bool { return g.varies(d, origin) }) {
+		return read(recv)
+	}
+	r := &ifaceRead{at: n, iface: iface, name: name}
+	vars, types, uses := g.varsIn(sc, iface)
+	r.vars = vars
+	id := slices.IndexFunc(g.ifaceReads, func(o *ifaceRead) bool {
+		return o.name == name && slices.Equal(o.vars, vars) && o.iface.Eq(iface) && iface.Eq(o.iface)
+	})
+	if id < 0 {
+		id = len(g.ifaceReads)
+		for range vars {
+			r.nodes = append(r.nodes, &typeNode{})
+		}
+		g.ifaceReads = append(g.ifaceReads, r)
+	}
+	for i, u := range uses {
+		g.ifaceReads[id].nodes[i].deps = append(g.ifaceReads[id].nodes[i].deps, u...)
+	}
+	return fmt.Sprintf("$through(%s, $I%d, [%s], ($o) => %s)", recv, id, strings.Join(types, ", "), read("$o"))
+}
+
+// varies reports whether what a method of the type d declares runs with may
+// depend on the interface it is read through.
+func (g *jsGen) varies(d *jsDecl, iface *Type) bool {
+	if _, ok := d.node.(*ObjectDecl); !ok {
+		return false
+	}
+	c := g.classOf(d)
+	return len(classVars(c)) > 0 && (c.widens() || len(c.od.Inferred.receiverPlans[iface]) > 0)
+}
+
+// ifaceTables defines the tables of the program's reads through interfaces.
+func (g *jsGen) ifaceTables() string {
+	var b strings.Builder
+	for i, r := range g.ifaceReads {
+		var entries []string
+		origin := canonicalModule(r.iface).Origin()
+		for _, d := range g.ifaceClasses(origin) {
+			if d.emitted && g.varies(d, origin) {
+				if e := g.ifaceEntry(r, d, origin); e != "" {
+					entries = append(entries, e)
+				}
+			}
+		}
+		fmt.Fprintf(&b, "const $I%d = [%s];\n", i, strings.Join(entries, ", "))
+	}
+	return b.String()
+}
+
+// ifaceEntry is the entry of r's table for the type d declares: its class, what
+// its method runs with (see Type.bodyArg), and what a list or map it returns is
+// then seen as (see FunctionValue.asSeen), of what the receiver was made with, h,
+// and the reading code's types, s.
+func (g *jsGen) ifaceEntry(r *ifaceRead, d *jsDecl, iface *Type) string {
+	c := g.classOf(d)
+	t := c.od.Inferred
+	nodes := g.classNodes(c)
+	why := "the call through " + r.iface.String() + " at " + srcLoc(r.at)
+	vars := map[string]*jsVar{}
+	for i, tv := range r.vars {
+		vars[typeKey(tv)] = &jsVar{js: fmt.Sprintf("s[%d]", i), node: r.nodes[i]}
+	}
+	sc := &jsScope{vars: vars}
+	seen := &jsScope{vars: map[string]*jsVar{}}
+	body := make([]string, len(t.typeParams))
+	runs, differs := false, false
+	for i, tv := range t.typeParams {
+		body[i] = "void 0"
+		shows := &jsVar{js: fmt.Sprintf("h[%d]", i), node: nodes.made[i]}
+		if read := t.receiverPlans[iface][tv]; read != nil {
+			shown := read(r.iface)
+			switch {
+			case shown.t == nil:
+			case shown.t == receiverUnknown || !readsAlike(read, r.iface):
+				nodes.seen[i].lose(why)
+				shows = &jsVar{js: "void 0", node: nodes.seen[i]}
+			default:
+				st := shown.t
+				if t.paramNonNull(i) {
+					st = hm.NonNull(st)
+				}
+				v := g.typeOf(sc, st)
+				shows = &jsVar{js: v.js, node: &typeNode{deps: v.uses}}
+				if v.unknown {
+					shows.node.lose(why)
+				}
+				switch hm.VarianceAt(t.variances, i) {
+				case hm.Covariant:
+					runs = true
+					body[i] = v.js
+					if shown.maybeNonNull {
+						body[i] = fmt.Sprintf("$keepNN(h[%d], %s)", i, v.js)
+						differs = true
+					}
+					nodes.seen[i].deps = append(nodes.seen[i].deps, shows.node)
+				case hm.Contravariant:
+					// It depends on whether one type fits another, for
+					// types only the running program has.
+					nodes.seen[i].lose(why)
+					differs = true
+				default:
+					differs = true
+				}
+			}
+		}
+		for _, v := range c.paramVars(i) {
+			seen.vars[typeKey(v)] = shows
+		}
+	}
+	bodyJS, retJS := "null", "null"
+	if runs {
+		bodyJS = "(h, s) => [" + strings.Join(body, ", ") + "]"
+	}
+	if fb := funcBase(c.methods[r.name]); fb != nil && differs {
+		if ret, ok := unwrapNonNull(hm.ResolveWeak(fb.Inferred.ReturnType())).(*Type); ok && ret.isCollection() {
+			ofType, ofMethod := false, false
+			typeVarsOf(ret, func(tv hm.TypeVariable) {
+				_, param := seen.vars[typeKey(tv)]
+				ofType, ofMethod = ofType || param, ofMethod || !param
+			})
+			switch {
+			case ofType && ofMethod:
+				// The method's own variables aren't known out here.
+				for _, node := range nodes.seen {
+					node.lose(why)
+				}
+			case ofType:
+				v := g.typeOf(seen, ret)
+				g.builds(r.at, ret, v)
+				retJS = "(h, s) => " + v.js
+			}
+		}
+	}
+	if !runs && retJS == "null" && !c.widens() {
+		return ""
+	}
+	return "[" + d.js + ", " + bodyJS + ", " + retJS + "]"
+}
+
+// readsAlike reports whether read (see receiverPlan) reads of iface's arguments,
+// in the terms of the code they are written in, what it reads of them once their
+// type variables are known: it takes the null out of an argument written `a!`,
+// and what a variable stands for may have one or not.
+func readsAlike(read func(hm.Type) shownArg, iface *Type) bool {
+	shown := read(iface)
+	for _, stand := range []hm.Type{FloatType, hm.NonNullType{Type: FloatType}} {
+		subs := hm.NewSubs()
+		typeVarsOf(iface, func(tv hm.TypeVariable) { subs[tv] = stand })
+		if len(subs) == 0 {
+			return true
+		}
+		known := read(iface.Apply(subs).(hm.Type))
+		if known.t == nil || known.maybeNonNull != shown.maybeNonNull || !sameType(known.t, shown.t.Apply(subs).(hm.Type)) {
+			return false
+		}
+	}
+	return true
 }
 
 // handOff adapts v, a function value of n's, to the type it is handed off as:

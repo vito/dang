@@ -389,13 +389,34 @@ function $shapeOf(t) {
 }
 
 // $targ is what the type parameter i of o's type stands for, and $view is o as
-// a value of the instance of its type with other arguments, which it is too.
+// a value of the instance of its type with other arguments, which it is too: a
+// copy, for its methods to see, that keeps what o was made with ($made). One of
+// types that is undefined is what o was made with.
 function $targ(o, i) { return o.$targs && o.$targs[i]; }
 function $view(o, types) {
-  const have = o.$targs || [];
-  if (types.every((t, i) => t === undefined || t === have[i])) return o;
-  return $hide(o.$clone(), "$targs", types.map((t, i) => (t === undefined ? have[i] : t)));
+  const have = o.$targs || [], made = o.$made || have;
+  const want = types ? types.map((t, i) => (t === undefined ? made[i] : t)) : made;
+  if (want.every((t, i) => t === have[i])) return o;
+  return $hide($hide(o.$clone(), "$targs", want), "$made", made);
 }
+
+// $through is f of o, a read of a member of o through an interface. table has,
+// for each generic type whose values it may be, what a method of its runs with
+// where the interface says, and what a list or map it returns records, both
+// made of what o was made with and of the types s of the code reading it (see
+// ifaceRead in jsgen_types.go).
+function $through(o, table, s, f) {
+  if (o == null) return f(o);
+  const entry = table.find((e) => o instanceof e[0]);
+  if (!entry) return f(o);
+  const made = o.$made || o.$targs || [];
+  const v = f($view(o, entry[1] && entry[1](made, s)));
+  if (!entry[2]) return v;
+  const t = entry[2](made, s);
+  return typeof v === "function" ? $adapt(v, (g) => (...a) => $retype(g(...a), t)) : $retype(v, t);
+}
+// $keepNN is t, which says nothing of null, non-null if what it is read of is.
+function $keepNN(made, t) { return made === undefined ? made : made.k === "!" ? $tnn(t) : t; }
 
 // $as records on a list, map or record just made the type it is of ($ty), and
 // $retype gives a list or map, and those in it, the type of where it is handed
@@ -480,11 +501,18 @@ const $elemOf = (xs) => xs.$ty && xs.$ty.t;
 function $wrote(v, t) {
   if (v == null) return $free;
   if (typeof v === "object" && !(v instanceof $Enum)) return $tnn(v.$ty);
-  return t === undefined ? t : $tnn(t);
+  if ($tnull(t) === undefined || $tnull(t).k !== "u") return $tnn(t);
+  const of = $tnull(t).ts.find((o) => {
+    if ($tnull(o).test === undefined) $unsupported("telling which type of a union a value is of");
+    return $is(v, o);
+  });
+  return of && $tnn(of);
 }
 
-// $set is a copy-on-write field write: the object with k set to v.
-function $set(o, k, v) {
+// $set is a copy-on-write field write: the object with k set to v. types are
+// the arguments of the instance it is written as, where that may not be the one
+// it was made as.
+function $set(o, k, v, types) {
   if (o == null) $runtimeError("cannot set " + k + " on null");
   let c;
   if (typeof o.$clone === "function") c = o.$clone();
@@ -494,6 +522,7 @@ function $set(o, k, v) {
     if (o.$ty) $hide(c, "$ty", o.$ty);
   }
   c[k] = v;
+  if (types) $hide(c, "$targs", types.map((t, i) => (t === undefined ? $targ(o, i) : t)));
   return c;
 }
 
@@ -1045,9 +1074,14 @@ const $S = {
     if (!m || ![...m[2].toLowerCase()].every((c) => digits.includes(c))) {
       $runtimeError("toInt: " + $quote(s) + " is not a base-" + base + " integer");
     }
-    const n = parseInt(m[1] + m[2], base);
-    if (!Number.isSafeInteger(n)) $runtimeError("toInt: " + $quote(s) + " is out of range for Int");
-    return n;
+    // No Int has more than 64 digits, in base 2.
+    let n = 0n;
+    const ds = m[2].toLowerCase().replace(/^0+/, "");
+    if (ds.length <= 64) for (const c of ds) n = n * BigInt(base) + BigInt(digits.indexOf(c));
+    if (m[1] === "-") n = -n;
+    if (ds.length > 64 || !$isInt64(n)) $runtimeError("toInt: " + $quote(s) + " is out of range for Int");
+    if (n > $maxSafe || n < -$maxSafe) throw new $Unsupported("toInt: " + $quote(s) + " is outside the JS backend's 53-bit Int range");
+    return Number(n);
   },
   trimPrefix(s, p) { return p !== "" && s.startsWith(p) ? s.slice(p.length) : s; },
   trimSuffix(s, p) { return p !== "" && s.endsWith(p) ? s.slice(0, s.length - p.length) : s; },
@@ -2915,24 +2949,20 @@ function $prop(o, k) {
 // host sends: a block's decoder materializes the response's data by specs
 // the compiler writes for its types:
 //   "i" Int, "f" Float, "s" String, ID and string scalars, "b" Boolean,
-//   "j" another scalar (JSON text), ["e", ns] an enum, ["l", s] a list,
+//   "j" another scalar (JSON text), ["e", ns] an enum, ["l", s, t] a list,
 //   ["!", s, type] non-null, of the schema's type,
-//   ["r", [[key, s], ...], floats] a record of the selected fields,
+//   ["r", [[key, s], ...], floats, t] a record of the selected fields,
 //   ["u", {Type: [class, fields, floats]}, fields, floats] an abstract
 //   type's inline fragments: the class of __typename's fragment holding its
 //   fields (and the common ones), else a record of the common ones.
+// t is the type a list or record records (see $as), in a program that asks.
 // Numbers keep their JSON text until they materialize, so an Int past 2^53
 // raises instead of rounding. Decoding agrees with the interpreter's where a
 // response breaks the schema the code was checked against: a field left out
-// is null, and a null where the schema allows none raises; an enum value the
-// schema lacks is a value of the enum all the same, and a union member no
-// fragment is on a record matching no type pattern.
-
-function $gqDig(v, key) {
-  if (v == null) return null;
-  if (Array.isArray(v)) return v.map((x) => $gqDig(x, key));
-  return v instanceof Map && v.has(key) ? v.get(key) : null;
-}
+// is null, and a null where the schema allows none raises, as does a list or
+// an object where the spec, which alone says where they are, has none; an enum
+// value the schema lacks is a value of the enum all the same, and a union
+// member no fragment is on a record matching no type pattern.
 
 function $gqMat(raw, s, path) {
   if (s[0] === "!") {
@@ -2940,10 +2970,6 @@ function $gqMat(raw, s, path) {
     return $gqMat(raw, s[1], path);
   }
   if (raw == null) return null;
-  if (Array.isArray(raw) && (s[0] === "r" || s[0] === "u")) {
-    // A selection off a list reaches into each element.
-    return raw.map((x, i) => $gqMat(x, s, $joinIndex(path, i)));
-  }
   const fail = (msg) => $runtimeError($matErr(path, msg));
   if (typeof s === "string") {
     switch (s) {
@@ -2973,9 +2999,9 @@ function $gqMat(raw, s, path) {
       return $enumValue(s[1], raw);
     case "l":
       if (!Array.isArray(raw)) fail("expected array, got " + $dataKind(raw));
-      return raw.map((x, i) => $gqMat(x, s[1], $joinIndex(path, i)));
+      return $as(raw.map((x, i) => $gqMat(x, s[1], $joinIndex(path, i))), s[2]);
     case "r":
-      return $gqRec(raw, s[1], s[2], path);
+      return $as($gqRec(raw, s[1], s[2], path), s[3]);
     case "u": {
       if (!(raw instanceof Map)) fail("expected object, got " + $dataKind(raw));
       const t = raw.get("__typename");
@@ -3025,16 +3051,19 @@ function $gqShape(shape, data) {
     let v = data.has("f" + i) ? data.get("f" + i) : null;
     for (let j = 0; j < keys.length; j++) {
       // A field of the chain answered null: the data is null if its type
-      // allows it, as the shape's type does then.
-      if (v == null && steps[j]) $runtimeError(steps[j][0] + ": null is not allowed for " + steps[j][1]);
+      // allows it, as the shape's type does then. Anything else there is an
+      // object.
+      const [at, nonNull] = steps[j];
+      if (v == null && nonNull) $runtimeError($matErr(at, "null is not allowed for " + nonNull));
       if (v == null) return null;
-      v = $gqDig(v, keys[j]);
+      if (!(v instanceof Map)) $runtimeError($matErr(at, "expected object, got " + $dataKind(v)));
+      v = v.has(keys[j]) ? v.get(keys[j]) : null;
     }
     return $gqMat(v, spec, path);
   }
   const o = {};
   for (const [k, s] of shape[1]) o[k] = $gqShape(s, data);
-  return shape[2] ? $floatFields(o, shape[2]) : o;
+  return $as(shape[2] ? $floatFields(o, shape[2]) : o, shape[3]);
 }
 
 // $gqData is a response's data, its first GraphQL error raised.

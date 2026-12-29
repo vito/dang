@@ -304,6 +304,9 @@ type jsGen struct {
 	needsSites bool
 	sites      []*valueSite
 	sigs       []valueSig
+	// ifaceReads are the reads of members through interfaces, in a program
+	// whose values record their types.
+	ifaceReads []*ifaceRead
 	// builtinSigs are those of builtin functions.
 	builtinSigs map[string]valueSig
 	// keep is a reference to a generic function that a handoff is to adapt,
@@ -423,8 +426,16 @@ func (g *jsGen) addModule(name string, files []*FileBlock, script bool) *jsModul
 			g.addForm(jsFiles[i], form)
 		}
 		f.Walk(func(n Node) bool {
-			_, handle := n.(*HandleExpr)
-			g.handles = g.handles || handle
+			switch n := n.(type) {
+			case *HandleExpr:
+				g.handles = true
+			case *ImportDecl:
+				// One in a block too: its types may implement what the
+				// code before it uses.
+				if n.dangMod != nil {
+					g.importedModule(n)
+				}
+			}
 			return true
 		})
 	}
@@ -484,7 +495,7 @@ func (g *jsGen) addForm(file *jsFile, form Node) {
 				file.imports[name] = nil
 				file.impOrder = append(file.impOrder, name)
 			}
-			file.gql[name] = &jsGQL{name: name, schema: f.schema}
+			file.gql[name] = &jsGQL{name: name, schema: importedSchema(f)}
 			return
 		}
 		sub := g.importedModule(f)
@@ -618,6 +629,7 @@ func (g *jsGen) program(blocks []*FileBlock, script bool) (string, error) {
 
 	aliases := g.ifaceAliasJS()
 	tables := g.siteTables()
+	ifaces := g.ifaceTables()
 	if g.recordTypes {
 		g.checkArms()
 	}
@@ -633,6 +645,7 @@ func (g *jsGen) program(blocks []*FileBlock, script bool) (string, error) {
 	out.WriteString(strings.Join(g.bases, ""))
 	out.WriteString(descs)
 	out.WriteString(body.String())
+	out.WriteString(ifaces)
 	out.WriteString(aliases)
 	out.WriteString(fits)
 	out.WriteString(strings.Join(g.typeTests, ""))
