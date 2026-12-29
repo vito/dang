@@ -33,8 +33,7 @@ func (g *jsGen) scalarClass(d *jsDecl, s *ScalarDecl) {
 				g.failAt(f, "scalar member %s is not a method", f.Name.Name)
 				continue
 			}
-			c.methods[f.Name.Name] = fd
-			c.order = append(c.order, f.Name.Name)
+			c.addMethod(f.Name.Name, fd, nil)
 			c.methodDecls[f.Name.Name] = &jsDecl{
 				mod:   d.mod,
 				file:  d.file,
@@ -66,12 +65,13 @@ func (g *jsGen) addStatics(owner *jsDecl, t *Type, body *Block) {
 	for _, form := range forms {
 		f, ok := form.(*FieldDecl)
 		if !ok {
-			g.failAt(form, "unsupported form in self { }: %T", form)
+			if !g.addInner(c, form) {
+				g.failAt(form, "unsupported form in self { }: %T", form)
+			}
 			continue
 		}
 		if fd := f.funDecl(); fd != nil {
-			c.methods[f.Name.Name] = fd
-			c.order = append(c.order, f.Name.Name)
+			c.addMethod(f.Name.Name, fd, nil)
 		} else {
 			c.stored = append(c.stored, f)
 		}
@@ -261,6 +261,9 @@ func (g *jsGen) emitStatics(d *jsDecl) string {
 	for i, f := range c.stored {
 		fmt.Fprintf(&b, "    c%s = %s;\n", jsMember(f.Name.Name), args[i])
 	}
+	if len(c.nested) > 0 {
+		b.WriteString("    c.$init = this.$init;\n")
+	}
 	b.WriteString("    return c;\n  }\n")
 	g.emitMethods(&b, d, c)
 	b.WriteString("}\n")
@@ -277,6 +280,12 @@ func (g *jsGen) emitStatics(d *jsDecl) string {
 	// reach it (Type.member) as they would in the interpreter; a failure
 	// leaves it unset.
 	fn.emit(fmt.Sprintf("let self = %s$v = new %s();", d.js, cls))
+	g.loadImports(fn, c)
+	if len(c.nested) > 0 {
+		// The types declared among them see the namespace (see localClass).
+		fn.emit("self.$init = self;")
+		g.nestedTypes(fn, sc, c, fieldNodes(c.stored)...)
+	}
 	for _, f := range c.stored {
 		fn.emit("self" + jsMember(f.Name.Name) + " = null;")
 	}

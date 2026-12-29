@@ -507,13 +507,10 @@ func (g *jsGen) blockImport(fn *jsFn, sc *jsScope, n *ImportDecl) {
 	if n.dangMod == nil {
 		return
 	}
-	sub, ok := g.byDang[n.dangMod]
-	if !ok {
-		sub = g.addModule(n.Name.Name, n.dangMod.blocks, false)
-		g.byDang[n.dangMod] = sub
-	}
+	sub := g.importedModule(n)
 	fn.emit(g.loadOf(sub) + "();")
 	sc.vars[n.Name.Name] = &jsVar{ns: sub}
+	sc.imports = append(sc.imports, sub)
 }
 
 // builtinNamespace returns the builtin import (JSON, Random, UUID, ...) or

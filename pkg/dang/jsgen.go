@@ -139,13 +139,16 @@ type jsModule struct {
 	order  []*jsDecl
 	// run is the module's top-level code in source order (files in name
 	// order, forms in file order): its statements and its computed `let`s.
-	run    []jsStmt
+	run []jsStmt
 	// deps are the native modules its files import, in the order they
 	// import them (files in name order), and load the function loading it
 	// (see emitLoad), once used.
 	deps   []*jsModule
 	load   *jsDecl
 	script bool
+	// assigned are the names that statements in the module assign: a
+	// function declared under one may be replaced by another.
+	assigned map[string]bool
 }
 
 // jsFile is one file of a module, with its imports: as in the interpreter,
@@ -223,13 +226,11 @@ type jsGen struct {
 	prelude *jsModule
 	byDang  map[*dangModule]*jsModule
 	types   map[*Type]*jsDecl
-	// assigned are the member names any assignment in the program writes:
-	// a method of one of those names is stored on instances, so that writing
-	// it keeps the object's shape.
-	assigned map[string]bool
-	// preludeAssigned are those the prelude writes, which only its own
-	// types' methods could be.
-	preludeAssigned map[string]bool
+	// extFiles are the files extensions are written in, and innerDecls the
+	// declarations in blocks and type bodies that aren't object types (see
+	// innerDecl).
+	extFiles   map[*ExtendDecl]*jsFile
+	innerDecls map[Node]*jsDecl
 
 	// descs are the type descriptors materialization reads, by $D index
 	// (see typeDesc).
@@ -294,7 +295,8 @@ func newJSGen(opts JSOptions) *jsGen {
 		opts:        opts,
 		byDang:      map[*dangModule]*jsModule{},
 		types:       map[*Type]*jsDecl{},
-		assigned:    map[string]bool{},
+		extFiles:    map[*ExtendDecl]*jsFile{},
+		innerDecls:  map[Node]*jsDecl{},
 		schemaDecls: map[schemaKey]*jsDecl{},
 		schemaIDs:   map[*introspection.Schema]int{},
 		fragFiles:   map[*FragmentDecl]*jsFile{},
@@ -353,6 +355,8 @@ func (g *jsGen) addModule(name string, files []*FileBlock, script bool) *jsModul
 		files:  files,
 		decls:  map[string]*jsDecl{},
 		script: script,
+
+		assigned: moduleAssigns(files),
 	}
 	m.prefix = fmt.Sprintf("m%d$", m.id)
 	g.modules = append(g.modules, m)
@@ -367,6 +371,17 @@ func (g *jsGen) addModule(name string, files []*FileBlock, script bool) *jsModul
 		g.addLocalTypes(jsFiles[i], f)
 	}
 	return m
+}
+
+// importedModule is the module an import of native Dang brings in, registered
+// the first time.
+func (g *jsGen) importedModule(n *ImportDecl) *jsModule {
+	sub, ok := g.byDang[n.dangMod]
+	if !ok {
+		sub = g.addModule(n.Name.Name, n.dangMod.blocks, false)
+		g.byDang[n.dangMod] = sub
+	}
+	return sub
 }
 
 // addLocalTypes registers the types declared in function bodies, blocks and
@@ -411,11 +426,7 @@ func (g *jsGen) addForm(file *jsFile, form Node) {
 			file.gql[name] = &jsGQL{name: name, schema: f.schema}
 			return
 		}
-		sub, ok := g.byDang[f.dangMod]
-		if !ok {
-			sub = g.addModule(f.Name.Name, f.dangMod.blocks, false)
-			g.byDang[f.dangMod] = sub
-		}
+		sub := g.importedModule(f)
 		if !slices.Contains(m.deps, sub) {
 			m.deps = append(m.deps, sub)
 		}
@@ -460,6 +471,10 @@ func (g *jsGen) addForm(file *jsFile, form Node) {
 		m.addDecl(&jsDecl{mod: m, file: file, name: f.Name.Name, node: f, kind: jsDeclNS, js: m.prefix + f.Name.Name})
 	case *UnionDecl:
 		m.addDecl(&jsDecl{mod: m, file: file, name: f.Name.Name, node: f, kind: jsDeclNS, js: m.prefix + f.Name.Name})
+	case *ExtendDecl:
+		// Its members are the type's (see classOf), compiled with this
+		// file's imports.
+		g.extFiles[f] = file
 	case *DirectiveDecl:
 		// Directives have no runtime meaning here.
 	case *FragmentDecl:
@@ -521,13 +536,9 @@ func isJSConstant(n Node) bool {
 // program compiles the main module (and what it imports).
 func (g *jsGen) program(blocks []*FileBlock, script bool) (string, error) {
 	main := g.addModule("main", blocks, script)
-	g.collectAssignments(g.modules, g.assigned)
 	// The Dang-source prelude (Path, URL, ...) is a module every other one
-	// sees; like an import, it contributes what is used. What it assigns
-	// only concerns its own types.
+	// sees; like an import, it contributes what is used.
 	g.prelude = g.addModule("prelude", []*FileBlock{PreludeFile()}, false)
-	g.preludeAssigned = map[string]bool{}
-	g.collectAssignments([]*jsModule{g.prelude}, g.preludeAssigned)
 
 	// Everything the main module declares is reachable (it's the API the
 	// host calls); imported modules contribute what is used.
@@ -606,24 +617,21 @@ func (g *jsGen) use(d *jsDecl) {
 	g.pending = append(g.pending, d)
 }
 
-// collectAssignments records in assigned every member name the modules
+// moduleAssigns are the names, not of members, that statements in files
 // assign.
-func (g *jsGen) collectAssignments(modules []*jsModule, assigned map[string]bool) {
-	for _, m := range modules {
-		for _, f := range m.files {
-			f.Walk(func(n Node) bool {
-				if r, ok := n.(*Reassignment); ok {
-					switch t := r.Target.(type) {
-					case *Select:
-						assigned[t.Field.Name] = true
-					case *Symbol:
-						assigned[t.Name] = true
-					}
+func moduleAssigns(files []*FileBlock) map[string]bool {
+	assigned := map[string]bool{}
+	for _, f := range files {
+		f.Walk(func(n Node) bool {
+			if r, ok := n.(*Reassignment); ok {
+				if sym, ok := r.Target.(*Symbol); ok {
+					assigned[sym.Name] = true
 				}
-				return true
-			})
-		}
+			}
+			return true
+		})
 	}
+	return assigned
 }
 
 func (g *jsGen) emitDecl(d *jsDecl) string {
@@ -732,6 +740,11 @@ func (g *jsGen) topFunction(d *jsDecl, f *FunDecl) string {
 	g.boundEmits(fn, &f.FunctionBase)
 	params := g.params(fn, sc, &f.FunctionBase)
 	g.functionBody(fn, sc, f.FunctionBase.Body)
+	if d.mod.assigned[d.name] {
+		// A statement may replace it. Hoisted all the same: one may call it
+		// before this is reached.
+		return fmt.Sprintf("var %s = %s$0;\nfunction %s$0(%s) {\n%s}\n", d.js, d.js, d.js, params, fn.body(1))
+	}
 	return fmt.Sprintf("function %s(%s) {\n%s}\n", d.js, params, fn.body(1))
 }
 

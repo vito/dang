@@ -166,6 +166,9 @@ type jsScope struct {
 	// ctors are the factories of the local types declared here, which
 	// decoding into them uses, whatever names shadow theirs.
 	ctors []jsLocalCtor
+	// imports are the native modules imports in the scope's block bring
+	// in, whose members are visible unqualified in it.
+	imports []*jsModule
 }
 
 type jsLocalCtor struct {
@@ -213,6 +216,9 @@ type jsVar struct {
 	ref bool
 	// ns is the native module an import in a block binds the name to.
 	ns *jsModule
+	// decl is the enum, interface, union or scalar a declaration in a
+	// block or a type's body binds the name to (see innerDecl).
+	decl *jsDecl
 }
 
 func newJSScope(parent *jsScope) *jsScope {
@@ -233,12 +239,14 @@ type jsClass struct {
 	methods map[string]*FunDecl
 	order   []string
 	ctor    *NewConstructorDecl
-	// overridable are methods some assignment may replace: they are
-	// stored on instances too.
-	overridable []string
-	// callable are the zero-parameter members emitted as methods rather
-	// than getters, so that an assignment may replace them.
-	callable map[string]bool
+	// files are the files the methods that extensions add are written in,
+	// whose imports their code sees.
+	files map[string]*jsFile
+	// inner are the names that imports, enums, interfaces, unions and
+	// scalars in the type's body declare, and imports the modules those
+	// bring in: its code sees them as a block's does its own.
+	inner   map[string]*jsVar
+	imports []*jsModule
 	// scalar marks a scalar's methods, which are functions of the
 	// receiver (methodDecls), not members of it.
 	scalar      bool
@@ -272,15 +280,86 @@ func (c *jsClass) isNested(name string) bool {
 	return false
 }
 
-// isGetter reports whether a member is a zero-parameter computed member,
-// emitted as a getter unless it's callable (see jsClass.getter).
+// isGetterFn reports whether a member is a zero-parameter computed member,
+// emitted as a getter.
 func isGetterFn(f *FunDecl) bool {
 	return f != nil && len(f.Args) == 0 && f.BlockParam == nil
 }
 
 // getter reports whether a member of the class is emitted as a getter.
 func (c *jsClass) getter(name string) bool {
-	return isGetterFn(c.methods[name]) && !c.callable[name]
+	return isGetterFn(c.methods[name])
+}
+
+// addMethod adds a method declared in file, or in the type's own file if nil.
+func (c *jsClass) addMethod(name string, fd *FunDecl, file *jsFile) {
+	c.methods[name] = fd
+	c.order = append(c.order, name)
+	if file != nil {
+		if c.files == nil {
+			c.files = map[string]*jsFile{}
+		}
+		c.files[name] = file
+	}
+}
+
+// addInner adds form, a declaration in the body of the class's type (or among
+// its statics) that isn't a member of its values, reporting whether it is one.
+func (g *jsGen) addInner(c *jsClass, form Node) bool {
+	bind := func(name string, v *jsVar) {
+		if c.inner == nil {
+			c.inner = map[string]*jsVar{}
+		}
+		c.inner[name] = v
+	}
+	switch f := form.(type) {
+	case *ObjectDecl:
+		c.nested = append(c.nested, f)
+	case *ImportDecl:
+		if f.dangMod == nil {
+			g.failAt(f, "a GraphQL import in a type's body is not supported: import it at the top of the file")
+			return true
+		}
+		sub := g.importedModule(f)
+		bind(f.Name.Name, &jsVar{ns: sub})
+		c.imports = append(c.imports, sub)
+	case *EnumDecl, *InterfaceDecl, *UnionDecl, *ScalarDecl:
+		d := g.innerDecl(c.decl.file, form)
+		bind(d.name, &jsVar{decl: d})
+	case *DirectiveDecl:
+	default:
+		return false
+	}
+	return true
+}
+
+// innerDecl is the declaration of an enum, interface, union or scalar in a
+// block or a type's body. Unlike an object type's (see localClass), its values
+// hold nothing of the scope it's in, so the program has one.
+func (g *jsGen) innerDecl(file *jsFile, form Node) *jsDecl {
+	if d := g.innerDecls[form]; d != nil {
+		return d
+	}
+	d := &jsDecl{mod: file.mod, file: file, node: form}
+	switch f := form.(type) {
+	case *EnumDecl:
+		d.name, d.kind = f.Name.Name, jsDeclEnum
+		if f.Inferred != nil {
+			g.types[f.Inferred] = d
+		}
+	case *InterfaceDecl:
+		d.name, d.kind = f.Name.Name, jsDeclNS
+	case *UnionDecl:
+		d.name, d.kind = f.Name.Name, jsDeclNS
+	case *ScalarDecl:
+		d.name, d.kind = f.Name.Name, jsDeclNone
+		if f.Value != nil && len(f.Value.Forms) > 0 {
+			g.failAt(f, "scalar %s has a body, and is declared in a function's or type's: declare it at the top of the file", d.name)
+		}
+	}
+	d.js = fmt.Sprintf("%s%s$I%d", file.mod.prefix, d.name, len(g.innerDecls))
+	g.innerDecls[form] = d
+	return d
 }
 
 func (g *jsGen) classOf(d *jsDecl) *jsClass {
@@ -288,20 +367,12 @@ func (g *jsGen) classOf(d *jsDecl) *jsClass {
 		return d.class
 	}
 	od := d.node.(*ObjectDecl)
-	c := &jsClass{decl: d, od: od, methods: map[string]*FunDecl{}, callable: map[string]bool{}}
+	c := &jsClass{decl: d, od: od, methods: map[string]*FunDecl{}}
 	for _, form := range od.Value.Forms {
 		switch f := form.(type) {
 		case *FieldDecl:
 			if fd := f.funDecl(); fd != nil {
-				c.methods[f.Name.Name] = fd
-				c.order = append(c.order, f.Name.Name)
-				assigned := g.isAssigned(d.mod, f.Name.Name)
-				if assigned {
-					c.overridable = append(c.overridable, f.Name.Name)
-				}
-				if isGetterFn(fd) && assigned {
-					c.callable[f.Name.Name] = true
-				}
+				c.addMethod(f.Name.Name, fd, nil)
 			} else {
 				c.stored = append(c.stored, f)
 			}
@@ -309,20 +380,27 @@ func (g *jsGen) classOf(d *jsDecl) *jsClass {
 			c.ctor = f
 		case *SelfBlockDecl:
 			// Statics: see addStatics.
-		case *ObjectDecl:
-			c.nested = append(c.nested, f)
 		default:
-			g.failAt(form, "unsupported form in type body: %T", form)
+			if !g.addInner(c, form) {
+				g.failAt(form, "unsupported form in type body: %T", form)
+			}
+		}
+	}
+	if od.Inferred != nil {
+		// What extensions add, whichever of the type's instances have it:
+		// the checker has said which do where one is used.
+		for _, x := range od.Inferred.extensions {
+			for _, form := range x.forms {
+				if f, ok := form.(*FieldDecl); ok && f.funDecl() != nil {
+					c.addMethod(f.Name.Name, f.funDecl(), g.extFiles[x.decl])
+				} else {
+					g.failAt(form, "unsupported form in an extension: %T", form)
+				}
+			}
 		}
 	}
 	d.class = c
 	return c
-}
-
-// isAssigned reports whether an assignment may write a name declared in
-// mod: one in a user module, or in the prelude for the prelude's own.
-func (g *jsGen) isAssigned(mod *jsModule, name string) bool {
-	return g.assigned[name] || mod == g.prelude && g.preludeAssigned[name]
 }
 
 // classOfType returns the class of an object type, or nil.
@@ -490,9 +568,6 @@ func (g *jsGen) emitClass(d *jsDecl) string {
 	for i, f := range c.stored {
 		fmt.Fprintf(&b, "    this%s = a%d;\n", jsMember(f.Name.Name), i)
 	}
-	for _, m := range c.overridable {
-		fmt.Fprintf(&b, "    this%s = %s.prototype%s;\n", jsMember(m), name, jsMember(m))
-	}
 	if len(c.nested) > 0 {
 		// The types declared in the body see the instance as it was made,
 		// before new() and later writes, in its copies too.
@@ -504,9 +579,6 @@ func (g *jsGen) emitClass(d *jsDecl) string {
 		clone[i] = "this" + jsMember(f.Name.Name)
 	}
 	fmt.Fprintf(&b, "  $clone() {\n    const c = new %s(%s);\n", name, strings.Join(clone, ", "))
-	for _, m := range c.overridable {
-		fmt.Fprintf(&b, "    c%s = this%s;\n", jsMember(m), jsMember(m))
-	}
 	if len(c.nested) > 0 {
 		b.WriteString("    c.$init = this.$init;\n")
 	}
@@ -545,7 +617,11 @@ func (g *jsGen) emitClass(d *jsDecl) string {
 func (g *jsGen) emitMethods(b *strings.Builder, d *jsDecl, c *jsClass) {
 	for _, mname := range c.order {
 		f := c.methods[mname]
-		fn := g.newFn(c.outerFn, d.file, false)
+		file := c.files[mname]
+		if file == nil {
+			file = d.file
+		}
+		fn := g.newFn(c.outerFn, file, false)
 		fn.class = c
 		boundary := &jsScope{parent: c.outerSc, vars: map[string]*jsVar{}, class: c}
 		sc := newJSScope(boundary)
@@ -564,6 +640,30 @@ func (g *jsGen) emitMethods(b *strings.Builder, d *jsDecl, c *jsClass) {
 			fmt.Fprintf(b, "  %s(%s) {\n%s  }\n", jsPropName(mname), params, fn.body(2))
 		}
 	}
+	for _, od := range c.nested {
+		// A type declared in the body is a member too, `o.Inner(...)`: its
+		// constructor, of the instance as it was made.
+		fn := g.newFn(c.outerFn, d.file, false)
+		fn.class = c
+		sc := newJSScope(&jsScope{parent: c.outerSc, vars: map[string]*jsVar{}, class: c})
+		if fn.names["self"] == 0 {
+			fn.names["self"] = 1
+		}
+		fn.emit("let self = this;")
+		g.nestedTypes(fn, sc, c, od.Name)
+		if v := sc.vars[od.Name.Name]; v != nil {
+			fn.emit("return " + v.js + "(...$a);")
+		}
+		fmt.Fprintf(b, "  %s(...$a) {\n%s  }\n", jsPropName(od.Name.Name), fn.body(2))
+	}
+}
+
+// loadImports emits what loads the modules the body of c's type imports, where
+// the interpreter evaluates the body.
+func (g *jsGen) loadImports(fn *jsFn, c *jsClass) {
+	for _, m := range c.imports {
+		fn.emit(g.loadOf(m) + "();")
+	}
 }
 
 // emitFactory emits T$new, the constructor Dang code calls: it takes the
@@ -572,11 +672,12 @@ func (g *jsGen) emitMethods(b *strings.Builder, d *jsDecl, c *jsClass) {
 func (g *jsGen) emitFactory(c *jsClass) string {
 	d := c.decl
 	fn := g.newFn(c.outerFn, d.file, false)
-	sc := newJSScope(c.outerSc)
+	sc := newJSScope(innerScope(c, c.outerSc))
 	name := d.js
 	if c.js != "" {
 		name = c.js
 	}
+	g.loadImports(fn, c)
 
 	if c.ctor != nil {
 		return g.emitNewFactory(c, fn, sc, name)
@@ -641,6 +742,15 @@ func (g *jsGen) emitFactory(c *jsClass) string {
 	return fmt.Sprintf("function %s$new(%s) {\n%s}\n", name, strings.Join(names, ", "), fn.body(1))
 }
 
+// innerScope is outer with what the body of c's type declares besides members
+// (see jsClass.inner), for its code that runs before there is a self.
+func innerScope(c *jsClass, outer *jsScope) *jsScope {
+	if len(c.inner) == 0 {
+		return outer
+	}
+	return &jsScope{parent: outer, vars: c.inner, imports: c.imports}
+}
+
 // defaultOrder orders stored fields so that a default reading a sibling
 // comes after it.
 func (g *jsGen) defaultOrder(fields []*FieldDecl) []*FieldDecl {
@@ -680,7 +790,7 @@ func (g *jsGen) emitNewFactory(c *jsClass, fn *jsFn, sc *jsScope, name string) s
 	// The types declared in the body, which field defaults and the body
 	// both see: one evaluation of them per construction, as in the
 	// interpreter.
-	typeScope := newJSScope(c.outerSc)
+	typeScope := newJSScope(innerScope(c, c.outerSc))
 	shapeParams := bindClassDisplayParams(fn, typeScope, c)
 	// Field defaults see each other, but not the parameters.
 	fieldScope := newJSScope(typeScope)
@@ -878,7 +988,7 @@ func (g *jsGen) ifaceMethod(tt *Type, name string) string {
 	alias := ""
 	if len(want) != 0 || block {
 		for _, d := range g.ifaceClasses(iface) {
-			if f := declMethod(d, name); f != nil && !sameParamOrder(f, want, block) {
+			if f := g.declMethod(d, name); f != nil && !sameParamOrder(f, want, block) {
 				alias = fmt.Sprintf("$%s$i%d", name, len(g.aliasOrder))
 				g.aliasOrder = append(g.aliasOrder, key)
 				break
@@ -908,18 +1018,12 @@ func (g *jsGen) ifaceClasses(iface *Type) []*jsDecl {
 	return decls
 }
 
-// declMethod is the method a class declaration declares under name, if any.
-func declMethod(d *jsDecl, name string) *FunDecl {
-	od, ok := d.node.(*ObjectDecl)
-	if !ok {
+// declMethod is the method the class d declares has under name, if any.
+func (g *jsGen) declMethod(d *jsDecl, name string) *FunDecl {
+	if _, ok := d.node.(*ObjectDecl); !ok {
 		return nil
 	}
-	for _, form := range od.Value.Forms {
-		if f, ok := form.(*FieldDecl); ok && f.Name.Name == name {
-			return f.funDecl()
-		}
-	}
-	return nil
+	return g.classOf(d).methods[name]
 }
 
 // sameParamOrder reports whether each argument the interface can pass is
@@ -958,7 +1062,7 @@ func (g *jsGen) ifaceAliasJS() string {
 				continue
 			}
 			var args []string
-			if f := declMethod(d, key.name); f != nil {
+			if f := g.declMethod(d, key.name); f != nil {
 				for _, a := range f.Args {
 					if slices.Contains(want, a.Name.Name) {
 						args = append(args, "$"+a.Name.Name)
@@ -1000,8 +1104,13 @@ func funcBase(fd *FunDecl) *FunctionBase {
 	return &fd.FunctionBase
 }
 
-// declFunc is the function a top-level function declaration declares.
+// declFunc is the function a call of a top-level function calls, or nil where
+// it isn't known.
 func declFunc(d *jsDecl) *FunctionBase {
+	if d.mod.assigned[d.name] {
+		// A call may be of what a statement put in its place.
+		return nil
+	}
 	if f, ok := d.node.(*FieldDecl); ok {
 		return funcBase(f.funDecl())
 	}

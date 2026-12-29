@@ -298,6 +298,10 @@ func (g *jsGen) exprAuto(fn *jsFn, sc *jsScope, n Node, auto bool) string {
 		snap.vars = maps.Clone(sc.vars)
 		g.fragScopes[n] = &snap
 		return "null"
+	case *EnumDecl, *InterfaceDecl, *UnionDecl, *ScalarDecl:
+		d := g.innerDecl(fn.file, n)
+		sc.vars[d.name] = &jsVar{decl: d}
+		return "null"
 	case *FunDecl:
 		return g.closure(fn, sc, &n.FunctionBase, "")
 	case *ObjectDecl:
@@ -567,10 +571,7 @@ type jsRef struct {
 func (g *jsGen) resolve(fn *jsFn, sc *jsScope, name string) jsRef {
 	for s := sc; s != nil; s = s.parent {
 		if v, ok := s.vars[name]; ok {
-			if v.ns != nil {
-				return jsRef{kind: refNamespace, ns: v.ns}
-			}
-			return jsRef{kind: refLocal, v: v}
+			return v.target()
 		}
 		if s.class != nil {
 			_, isMethod := s.class.methods[name]
@@ -581,6 +582,15 @@ func (g *jsGen) resolve(fn *jsFn, sc *jsScope, name string) jsRef {
 				}
 				return jsRef{kind: refMember, class: s.class, member: name, self: self}
 			}
+			if v, ok := s.class.inner[name]; ok {
+				return v.target()
+			}
+			if ref, ok := importedName(s.class.imports, name); ok {
+				return ref
+			}
+		}
+		if ref, ok := importedName(s.imports, name); ok {
+			return ref
 		}
 	}
 	if _, ok := fn.mod.decls[name]; !ok {
@@ -610,6 +620,28 @@ func (g *jsGen) resolve(fn *jsFn, sc *jsScope, name string) jsRef {
 		}
 	}
 	return jsRef{kind: refNone}
+}
+
+// target is what a name bound to v refers to.
+func (v *jsVar) target() jsRef {
+	switch {
+	case v.ns != nil:
+		return jsRef{kind: refNamespace, ns: v.ns}
+	case v.decl != nil:
+		return jsRef{kind: refTop, decl: v.decl}
+	}
+	return jsRef{kind: refLocal, v: v}
+}
+
+// importedName finds name among the public members of modules imported in a
+// block or a type's body, which are visible unqualified there.
+func importedName(imports []*jsModule, name string) (jsRef, bool) {
+	for _, m := range imports {
+		if d, ok := m.decls[name]; ok && isPublicDecl(d) {
+			return jsRef{kind: refTop, decl: d}, true
+		}
+	}
+	return jsRef{}, false
 }
 
 func lookupBuiltinFunc(name string) (BuiltinDef, bool) {
@@ -836,9 +868,6 @@ func (g *jsGen) objectMember(fn *jsFn, n SourceLocatable, recv string, recvType 
 		// Not for a narrowed view of a type (an inline fragment's result):
 		// it holds its selected fields as data, read below.
 		if c := g.classOfType(tt); c != nil {
-			if c.isNested(name) {
-				return g.failAt(n, "type %s declared in %s's body, through a value: not supported by the JS backend", name, tt.Named)
-			}
 			return g.member(fn, n, recv, c, name, called)
 		}
 	}
@@ -1046,8 +1075,19 @@ func (g *jsGen) methodCall(fn *jsFn, sc *jsScope, c *FunCall, f *Select, recv st
 			return g.builtinCall(fn, sc, def, helper, r, c, extra)
 		})
 	}
-	if cls, _ := g.classForType(recvType); cls != nil && namedType(recvType).Canonical == nil && cls.isNested(f.Field.Name) {
-		return g.failAt(f, "type %s declared in %s's body, through a value: not supported by the JS backend", f.Field.Name, namedType(recvType).Named)
+	if cls, _ := g.classForType(recvType); cls != nil && namedType(recvType).Canonical == nil {
+		if inner := g.nestedClass(cls, f.Field.Name); inner != nil {
+			// The constructor of a type declared in the receiver's.
+			var args string
+			lines := fn.capture(func() { args = g.ctorArgs(fn, sc, c, paramNames(ft), inner) })
+			if len(lines) > 0 {
+				recv = g.spill(fn, recv)
+				fn.emitLines(lines, 0)
+			}
+			return g.wrapBreak(fn, g.nullSafe(fn, recv, f.NullableReceiver, func(r string) string {
+				return r + jsMember(f.Field.Name) + "(" + args + ")"
+			}))
+		}
 	}
 	var callee *FunctionBase
 	if cls, _ := g.classForType(recvType); cls != nil {
@@ -1077,6 +1117,19 @@ func (g *jsGen) methodCall(fn *jsFn, sc *jsScope, c *FunCall, f *Select, recv st
 		return r + jsMember(member) + "(" + args + ")"
 	})
 	return g.wrapBreak(fn, out)
+}
+
+// nestedClass is the class of the type declared under name in the body of c's
+// type, or nil.
+func (g *jsGen) nestedClass(c *jsClass, name string) *jsClass {
+	for _, od := range c.nested {
+		if od.Name.Name == name {
+			if d := g.declOfType(od.Inferred); d != nil {
+				return g.classOf(d)
+			}
+		}
+	}
+	return nil
 }
 
 func (g *jsGen) classForType(t hm.Type) (*jsClass, bool) {
@@ -1290,7 +1343,11 @@ func (g *jsGen) staticCall(fn *jsFn, sc *jsScope, s *Select, c *FunCall) string 
 		if st.class.getter(s.Field.Name) {
 			return recv + jsMember(s.Field.Name)
 		}
-		args := g.calleeArgs(fn, sc, c, paramNames(jsFnType(s.GetInferredType())), funcBase(st.class.methods[s.Field.Name]))
+		params := paramNames(jsFnType(s.GetInferredType()))
+		if inner := g.nestedClass(st.class, s.Field.Name); inner != nil {
+			return g.wrapBreak(fn, recv+jsMember(s.Field.Name)+"("+g.ctorArgs(fn, sc, c, params, inner)+")")
+		}
+		args := g.calleeArgs(fn, sc, c, params, funcBase(st.class.methods[s.Field.Name]))
 		return g.wrapBreak(fn, recv+jsMember(s.Field.Name)+"("+args+")")
 	}
 	if def, ok := builtinStaticDef(s.staticOwner, s.Field.Name); ok {
@@ -1429,11 +1486,13 @@ func (g *jsGen) localDecl(fn *jsFn, sc *jsScope, f *FieldDecl) string {
 	if fd := f.funDecl(); fd != nil {
 		js := fn.local(f.Name.Name)
 		v := sc.bind(f.Name.Name, js)
-		v.fn = &fd.FunctionBase
 		decl := "const"
-		if g.isAssigned(fn.mod, f.Name.Name) {
-			// A function-valued binding a statement may replace.
+		if fn.mod.assigned[f.Name.Name] {
+			// A function-valued binding a statement may replace: calls of it
+			// can't count on the function declared.
 			decl = "let"
+		} else {
+			v.fn = &fd.FunctionBase
 		}
 		fn.emit(decl + " " + js + " = " + g.closure(fn, sc, &fd.FunctionBase, f.Name.Name) + ";")
 		return js
@@ -2388,7 +2447,7 @@ func (g *jsGen) assign(fn *jsFn, sc *jsScope, r *Reassignment) string {
 			d := ref.decl
 			g.use(d)
 			switch d.kind {
-			case jsDeclConst:
+			case jsDeclConst, jsDeclFunc:
 				rootRead, rootWrite = d.js, d.js
 			case jsDeclLazy:
 				rootRead, rootWrite = d.js+"()", d.js+"$v"
