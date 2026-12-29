@@ -97,9 +97,16 @@ func TestDangAppFile(t *testing.T) {
 	if got := appSource(t, content); got != counterHead+"\n"+counterTail {
 		t.Errorf("source:\n%s", got)
 	}
-	_, err = Plugin{section: sub}.DangAppFile("../app/nope.dang")
-	if err == nil || !strings.Contains(err.Error(), `\dang-app-file{../app/nope.dang} in `) {
-		t.Errorf("got %v, want a build error naming the block", err)
+	// A file that isn't there, or whose app doesn't check, fails the build.
+	broken := strings.Replace(counterTail, "count += 1", `count += "1"`, 1)
+	if err := os.WriteFile(filepath.Join(dir, "app", "broken.dang"), []byte(counterHead+"\n"+broken), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"nope.dang", "broken.dang"} {
+		_, err = Plugin{section: sub}.DangAppFile("../app/" + name)
+		if err == nil || !strings.Contains(err.Error(), `\dang-app-file{../app/`+name+`} in `) {
+			t.Errorf("%s: got %v, want a build error naming the block", name, err)
+		}
 	}
 }
 
@@ -134,8 +141,16 @@ func TestTutorialApps(t *testing.T) {
 			if got != want {
 				t.Errorf("%s runs %s, want %s", page, got, want)
 			}
-			if _, err := (Plugin{section: sec}).DangAppFile(blocks[0][1]); err != nil {
-				t.Error(err)
+			content, err := Plugin{section: sec}.DangAppFile(blocks[0][1])
+			if err != nil {
+				t.Fatal(err)
+			}
+			source, err := os.ReadFile(want)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if shown := appSource(t, content); shown != string(source) {
+				t.Errorf("%s shows, for %s:\n%s", page, want, shown)
 			}
 			// The app is the page's code: it isn't run again in pieces.
 			if strings.Contains(string(doc), `\literate-fences`) {
