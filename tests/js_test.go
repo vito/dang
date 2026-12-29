@@ -30,7 +30,7 @@ const jsRefusal = "JS backend"
 //     interpreter prints;
 //   - raises: prints a prefix of that, then stops with an error naming the
 //     JS backend;
-//   - compile, graphql: refused at build time, or not run here;
+//   - compile: refused at build time, for the reason it says;
 //   - fail, outdiff: a divergence, which is a bug, so the test fails.
 //
 // A test the file doesn't list fails too: a new test gets a status.
@@ -53,7 +53,13 @@ func TestJSConformance(t *testing.T) {
 		switch line.status {
 		case "pass", "raises":
 			run = append(run, name)
-		case "compile", "graphql":
+		case "compile":
+			t.Run(name, func(t *testing.T) {
+				_, err := dang.CompileJS(context.Background(), name, dang.JSOptions{})
+				if err == nil || !strings.Contains(err.Error(), line.why) {
+					t.Errorf("want it refused with %q, got %v: run hack/js-conformance", line.why, err)
+				}
+			})
 		case "fail", "outdiff":
 			t.Errorf("%s diverges under JS (%s: %s): the JS backend must give the interpreter's answer or fail loudly", name, line.status, line.why)
 		default:
@@ -66,15 +72,21 @@ func TestJSConformance(t *testing.T) {
 	if err != nil {
 		t.Skip("node is not installed")
 	}
+	importsCtx, imports, err := fixtureImports(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
 	tmp := t.TempDir()
 	for _, name := range run {
 		status := statuses[name].status
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			ctx := context.Background()
+			ctx, err := isolateImports(importsCtx, imports)
+			if err != nil {
+				t.Fatal(err)
+			}
 
 			var want bytes.Buffer
-			var err error
 			if strings.HasSuffix(name, ".dang") {
 				err = dang.RunFile(ioctx.StdoutToContext(ctx, &want), name, false)
 			} else {
@@ -84,7 +96,7 @@ func TestJSConformance(t *testing.T) {
 				t.Fatalf("interpreter: %v", err)
 			}
 
-			js, err := dang.CompileJS(ctx, name, dang.JSOptions{})
+			js, err := dang.CompileJS(context.Background(), name, dang.JSOptions{})
 			if err != nil {
 				t.Fatalf("compiling to JS: %v", err)
 			}
@@ -153,11 +165,32 @@ print({ two(false) } rescue { e: Error! => "rescued" })
 `,
 		"a regexp's repetition of what can match empty": `print({ toString("aa".match(Regexp("(|a)*"))!.string) } rescue { e: Error! => "rescued" })
 `,
+		"a GraphQL scalar that isn't a string, encoded": `import Test
+
+let n = JSON.decode("[42]") :: [Opaque!]!
+
+print({ toString(JSON.encode(n)) } rescue { e: Error! => "rescued" })
+`,
+		"a GraphQL scalar that isn't a string, sent": `import Test
+
+let q = GraphQL.query { opaqueNumber }
+let n = q.decode("{\"data\":{\"f0\":42}}")
+let asks(o: Opaque!): GraphQL.Query[String!]! { GraphQL.query { describeOpaque(o) } }
+
+print({ asks(n).variables } rescue { e: Error! => "rescued" })
+`,
 		"a regexp's negated class in brackets, case-insensitively": `print({ toString("a".containsMatch(Regexp("(?i)[\\P{Lu}]"))) } rescue { e: Error! => "rescued" })
 `,
 	} {
 		t.Run(name, func(t *testing.T) {
 			dir := t.TempDir()
+			schema, err := filepath.Abs("gqlserver/schema.graphqls")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(dir, "dang.toml"), []byte(fmt.Sprintf("[imports.Test]\nschema = %q\n", schema)), 0o644); err != nil {
+				t.Fatal(err)
+			}
 			file := filepath.Join(dir, "main.dang")
 			if err := os.WriteFile(file, []byte(src), 0o644); err != nil {
 				t.Fatal(err)
@@ -244,7 +277,7 @@ print(case (fails rescue 2.0) {
 }
 
 print(idOrElse(true))
-`, "a ID and a String are both strings"},
+`, "ID and String are both strings"},
 		"an instance": {animals + `kind(b: Box[Animal!]!): String! {
   case (b) {
     c: Box[Cat!]! => "cat"

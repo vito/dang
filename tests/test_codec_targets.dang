@@ -1,0 +1,47 @@
+# YAML and TOML decode into maps and the builtin scalars as JSON does (see
+# test_maps.dang, test_url.dang and test_semver.dang).
+let yamlMap = YAML.decode("b: [1, 2]\na: []") :: Map[[Int!]!]!
+assert { yamlMap == ["a": [], "b": [1, 2]] }
+
+type MapItem {
+  name: String!
+  n: Int! = 1
+}
+
+let tomlMap: Map[MapItem!]! = TOML.decode("[x]\nname = \"one\"\n[y]\nname = \"two\"\nn = 5")
+assert { tomlMap.map { key, item => item.n } == ["x": 1, "y": 5] }
+assert { tomlMap["y"].name == "two" }
+
+let constructed = URL("HTTPS://user:p%40ss@[::1]:00443/a%2fb?x=a+b#")
+let yamlURL: URL! = YAML.decode(YAML.encode(constructed))
+assert { yamlURL == constructed }
+let record: {{url: URL!}} = TOML.decode(TOML.encode({{url: constructed}}))
+assert { record.url == constructed }
+assert {
+  (
+    { let u: URL! = YAML.decode('https://example.com/%GG'); false } rescue {
+      e: Error! => e.message.contains("invalid URL")
+    }
+  )
+}
+assert {
+  (
+    { let u: {{url: URL!}} = TOML.decode('url = "https://example.com/%GG"'); false } rescue {
+      e: Error! => e.message.contains("invalid URL")
+    }
+  )
+}
+
+type Release {
+  version: SemVer!
+}
+
+let version = SemVer("1.2.3-RC.1+Build.007")
+let yaml: Release! = YAML.decode('version: v1.2.3-RC.1+Build.007')
+let toml: Release! = TOML.decode('version = "v1.2.3-RC.1+Build.007"')
+assert { yaml.version == version }
+assert { toml.version == version }
+assert { ((YAML.decode('version: 1.2') :: Release!) rescue null) == null }
+assert { ((TOML.decode('version = "1.2"') :: Release!) rescue null) == null }
+
+print("codec target tests passed!")

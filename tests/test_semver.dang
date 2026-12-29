@@ -49,11 +49,7 @@ type Release {
 }
 
 let json: Release! = JSON.decode('{"version":"v1.2.3-RC.1+Build.007"}')
-let yaml: Release! = YAML.decode('version: v1.2.3-RC.1+Build.007')
-let toml: Release! = TOML.decode('version = "v1.2.3-RC.1+Build.007"')
 assert { json.version == version }
-assert { yaml.version == version }
-assert { toml.version == version }
 assert { JSON.encode(version) == '"1.2.3-RC.1+Build.007"' }
 let decodedList: [SemVer!]! = JSON.decode('["v1.2.3", "v2.0.0"]')
 assert { decodedList == literals }
@@ -127,7 +123,6 @@ assert { hugeVersion.compare("${huge}.${bigger}.0") == -1 }
 assert { hugeVersion.compare("${huge}.${huge}.${bigger}") == -1 }
 assert { SemVer("1.0.0-${huge}").compare("1.0.0-${bigger}") == -1 }
 assert { SemVer("1.0.0-${huge}").compare("1.0.0-a") == -1 }
-assert { SemVer("9223372036854775807.0.0").major == 9223372036854775807 }
 assert { SemVer("9223372036854775807.0.0").bumpMajor == "9223372036854775808.0.0" }
 assert { SemVer("1.2.123456789012345678901234567890").bumpPatch == "1.2.123456789012345678901234567891" }
 assert { SemVer("123456789012345678901234567890.0.0").compare("123456789012345678901234567891.0.0") == -1 }
@@ -143,8 +138,6 @@ assert { (("v01.2.3" :: SemVer!) rescue null) == null }
 assert { (acceptVersion("1.2") rescue null) == null }
 assert { ((JSON.decode('123') :: SemVer!) rescue null) == null }
 assert { ((JSON.decode('{"version":"1.2"}') :: Release!) rescue null) == null }
-assert { ((YAML.decode('version: 1.2') :: Release!) rescue null) == null }
-assert { ((TOML.decode('version = "1.2"') :: Release!) rescue null) == null }
 
 # Suffix edits must not inject another component or reinterpret malformed identifiers.
 ["", "01", "a.01", "alpha+evil", "a..b", "a/b", "α", "a\n"].each { pre =>

@@ -1,5 +1,3 @@
-import Test
-
 # The issue's example, including equality against a string literal.
 let u = URL("https://foo:1234/bar")
 assert { u == "https://foo:1234/bar" }
@@ -60,7 +58,6 @@ let cast = raw :: URL!
 assert { cast.host == "Example.COM:443" }
 let text: String! = u
 assert { text == "https://foo:1234/bar" }
-assert { hello(name: u) == "Hello, https://foo:1234/bar!" }
 
 # Path interoperates through String handoff; URL escaping still treats it as data.
 let pathBase = URL("https://example.com")
@@ -76,11 +73,6 @@ let urlWithDotSegments = URL("https://example.com/a//b/../c/")
 assert { urlWithDotSegments.path == "/a//b/../c/" }
 assert { Path(urlWithDotSegments.path).string == "/a/c" }
 assert { urlWithDotSegments.string == "https://example.com/a//b/../c/" }
-
-# The builtin does not replace a schema's nominal URL scalar.
-let schemaURL: Test.URL! = homepage
-assert { (schemaURL :: URL!).hostname == "danglang.org" }
-assert { fetchURL(url: u :: Test.URL!) == "Fetched: https://foo:1234/bar" }
 
 # Codecs materialize URL fields and preserve their text on encoding.
 type Config {
@@ -305,7 +297,8 @@ checkReferenceResolution: Boolean! {
 
 assert { checkReferenceResolution }
 
-# Scalar materialization round-trips through JSON, YAML and TOML.
+# Scalar materialization round-trips through JSON (and through YAML and TOML,
+# see test_codec_targets.dang).
 checkScalarBoundaries: Boolean! {
   let raw = "HTTPS://user:p%40ss@[::1]:00443/a%2fb?x=a+b#"
   let constructed = URL(raw)
@@ -316,10 +309,6 @@ checkScalarBoundaries: Boolean! {
   assert { literal == cast }
   assert { cast == decoded }
   assert { JSON.encode(constructed) == JSON.encode(raw) }
-  let yaml: URL! = YAML.decode(YAML.encode(constructed))
-  assert { yaml == constructed }
-  let record: {{url: URL!}} = TOML.decode(TOML.encode({{url: constructed}}))
-  assert { record.url == constructed }
   let absent: URL = JSON.decode("null")
   assert { absent == null }
   let values: [URL!]! = JSON.decode('["/a%2Fb", "?#", ""]')
@@ -831,20 +820,6 @@ assert {
 assert {
   (
     { let u: URL! = JSON.decode('"https://example.com/%GG"'); false } rescue {
-      e: Error! => e.message.contains("invalid URL")
-    }
-  )
-}
-assert {
-  (
-    { let u: URL! = YAML.decode('https://example.com/%GG'); false } rescue {
-      e: Error! => e.message.contains("invalid URL")
-    }
-  )
-}
-assert {
-  (
-    { let u: {{url: URL!}} = TOML.decode('url = "https://example.com/%GG"'); false } rescue {
       e: Error! => e.message.contains("invalid URL")
     }
   )

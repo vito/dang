@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -55,20 +56,44 @@ func (DangSuite) TestGraphQLServiceImport(ctx context.Context, t *testctx.T) {
 	}
 }
 
-func runLanguageTests(ctx context.Context, t *testctx.T) {
-	// Pre-load schemas and native module paths from dang.toml. Each fixture
-	// gets its own GraphQL clients below: mutation tests must not change the
-	// seed data observed by other fixtures.
-	var importConfigs []dang.ImportConfig
-	configPath, projectConfig, configErr := dang.FindProjectConfig(".")
-	if configErr == nil && projectConfig != nil {
-		ctx = dang.ContextWithProjectConfig(ctx, configPath, projectConfig)
-		configDir := filepath.Dir(configPath)
-		resolved, err := dang.ResolveImportConfigs(ctx, projectConfig, configDir)
-		if err != nil {
-			t.Fatalf("Failed to resolve dang.toml imports: %v", err)
+// fixtureImports resolves the schemas and native module paths dang.toml
+// configures for the fixtures here, and returns ctx with its config.
+func fixtureImports(ctx context.Context) (context.Context, []dang.ImportConfig, error) {
+	configPath, projectConfig, err := dang.FindProjectConfig(".")
+	if err != nil {
+		return nil, nil, err
+	}
+	ctx = dang.ContextWithProjectConfig(ctx, configPath, projectConfig)
+	configs, err := dang.ResolveImportConfigs(ctx, projectConfig, filepath.Dir(configPath))
+	if err != nil {
+		return nil, nil, fmt.Errorf("resolving dang.toml imports: %w", err)
+	}
+	return ctx, configs, nil
+}
+
+// isolateImports is ctx for one fixture, with GraphQL clients of its own:
+// mutation tests must not change the seed data observed by other fixtures.
+func isolateImports(ctx context.Context, configs []dang.ImportConfig) (context.Context, error) {
+	configs = slices.Clone(configs)
+	for i, config := range configs {
+		switch config.Name {
+		case "Test", "Other":
+			// Use the same gqlserver as the configured service, without
+			// spawning a separate `go run` process for every fixture.
+			isolated, err := gqlserver.ImportConfig(config.Name)
+			if err != nil {
+				return nil, err
+			}
+			configs[i].Client = isolated.Client
 		}
-		importConfigs = resolved
+	}
+	return dang.ContextWithImportConfigs(ctx, configs...), nil
+}
+
+func runLanguageTests(ctx context.Context, t *testctx.T) {
+	ctx, importConfigs, err := fixtureImports(ctx)
+	if err != nil {
+		t.Fatal(err)
 	}
 
 	// Find all test_*.dang files or test_* packages
@@ -85,21 +110,9 @@ func runLanguageTests(ctx context.Context, t *testctx.T) {
 	for _, testFileOrDir := range paths {
 		t.Run(filepath.Base(testFileOrDir), func(ctx context.Context, t *testctx.T) {
 			ctx = ioctx.StdoutToContext(ctx, NewTWriter(t))
-			configs := append([]dang.ImportConfig(nil), importConfigs...)
-			for i, config := range configs {
-				switch config.Name {
-				case "Test", "Other":
-					// Use the same gqlserver as the configured service, without
-					// spawning a separate `go run` process for every fixture.
-					isolated, err := gqlserver.ImportConfig(config.Name)
-					if err != nil {
-						t.Fatal(err)
-					}
-					configs[i].Client = isolated.Client
-				}
-			}
-			if len(configs) > 0 {
-				ctx = dang.ContextWithImportConfigs(ctx, configs...)
+			ctx, err := isolateImports(ctx, importConfigs)
+			if err != nil {
+				t.Fatal(err)
 			}
 
 			fi, err := os.Stat(testFileOrDir)

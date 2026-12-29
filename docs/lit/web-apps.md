@@ -23,6 +23,9 @@ backend.
 
 What it refuses to build, among what it can't compile yet:
 
+- a GraphQL request the program would send itself: a selection outside a query
+  or mutation block, `GraphQL.run` and `GraphQL.send`. The host sends what the
+  blocks describe, and has it decode the response
 - a `case` or `rescue` pattern whose values JS can't tell from others that may
   reach it: `Int!` where a `Float!` may come too, both numbers in JS; `String!`,
   `ID!` or a custom scalar where another of them may; and one that takes only
@@ -38,6 +41,9 @@ Where it stops as it runs:
 
 - an Int past 2^53, which JS numbers can't hold exactly, whether computed,
   read by `toInt` or decoded from JSON or a GraphQL response
+- encoding or sending a GraphQL scalar whose value came as something other than
+  a string, such as a number: it reads as its JSON text, as in the interpreter,
+  but isn't told from that text when written back
 - displaying a whole number whose type says it may be an Int or a Float, as in
   `toString(if (x) { 2 } else { 2.0 })`. Elsewhere a Float shows its `.0`
   wherever it goes
@@ -72,9 +78,9 @@ so it raises:
 
 The tests hold the backend to this: `tests/js_conformance.txt` lists every
 `tests/test_*.dang` and `tests/test_*` directory module with how it runs in
-JS, and `TestJSConformance` fails on one that gives another answer, or that
-the file doesn't list. The ones that don't compile to JS, or that query the
-test GraphQL server, aren't run. `hack/js-conformance` regenerates the file.
+JS, and `TestJSConformance` fails on one that gives another answer, on one the
+build no longer refuses, or refuses for another reason, and on one the file
+doesn't list. `hack/js-conformance` regenerates the file.
 
 **One known exception**: a regexp's `\p{…}` classes and case-insensitive
 matching follow the Unicode version of the JS engine, which may be newer than
