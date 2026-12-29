@@ -105,16 +105,20 @@ answer to a command.
 - **A query or a timer holds nothing up.** Events that come while a request is
   on its way are handled, and shown, as they come. The answer is dispatched
   when it arrives, to the component as it is by then: check that it is still
-  wanted, if a newer request may have replaced it.
+  wanted, if a newer request may have replaced it. With `--server`, a page has
+  at most four queries on their way at once, and later ones wait their turn. The
+  few connections a browser opens to one server (six, over HTTP/1.1) are shared
+  by its tabs, so slow queries in several tabs can hold up their events.
 - **An event goes to the view it was fired from,** as far back as the last 16,
   even if the page has moved on. One from further back is ignored: with
   `--server`, that is what happens to the end of a burst of more than 16 events
   that outruns the connection.
-- **A request is sent once.** If its response is lost, or takes more than two
-  minutes, its command is answered with an error, for `rescuing` to handle:
-  whether the server ran it isn't known. With `--server`, the server waits for
-  it, so it is handled even if the page's connection to the server is cut
-  meanwhile.
+- **An import is sent a request once.** If its response is lost, or takes more
+  than two minutes, its command is answered with an error, for `rescuing` to
+  handle: whether the import ran it isn't known.
+- **With `--server`, a cut connection loses nothing.** The page posts again what
+  got no reply, until it gets one, and the server handles each event, answer and
+  query once however often it is posted. Events meanwhile wait in the page.
 - **An error handling a message drops that message.** The component stays as it
   was, the error goes to the browser's console, and the next message is
   handled.
@@ -141,7 +145,12 @@ $ dang serve demos/web/search
 
 On the server (`--server`), queries are sent from where the runtime is, with
 no proxy: the client asks the server to perform each query command, by its
-id, and no code of the app's ever sends one itself.
+id.
+
+In both modes, only the host sends an app's GraphQL. Code that would send some
+itself, as `Test.users.{{name}}` outside a query block or `GraphQL.run(q)` does,
+is refused as the app loads: anywhere in the app, and in what it uses of the
+modules it imports.
 
 ### Modules that query {#web-graphql-modules}
 
