@@ -68,6 +68,11 @@ per page load, forgetting one idle for an hour, and the one idle longest
 beyond a thousand; a forgotten page says its session expired, and starts over
 when reloaded.
 
+`app` must be a `Runtime` of the Web module, which `start` makes: `dang serve`,
+with or without `--server`, and `dang build --target web` check its type with
+the rest of the module, and refuse any other before anything is served or
+written. `dang build --target js` compiles any module.
+
 The page is styled with the directory's `style.css`, if it has one, or a
 default.
 
@@ -86,6 +91,33 @@ Flags:
   response, for every page asking the same (e.g. `30s`: tabs polling one
   dashboard share their queries). A mutation's response is never kept, nor
   is a mutation ever answered from what is kept
+
+## The order things happen in {#web-order}
+
+In both modes, a runtime takes one message at a time: a visitor's event, or the
+answer to a command.
+
+- **Commands go in the order they were emitted, all of an update's before the
+  next message.** An answer the browser has at once (`loadItem`'s, `now`'s)
+  waits behind the rest of its batch, and answers are dispatched in the order
+  of their commands. So an update that emits a `loadItem` and then a `saveItem`
+  has saved by the time it hears what was loaded.
+- **A query or a timer holds nothing up.** Events that come while a request is
+  on its way are handled, and shown, as they come. The answer is dispatched
+  when it arrives, to the component as it is by then: check that it is still
+  wanted, if a newer request may have replaced it.
+- **An event goes to the view it was fired from,** as far back as the last 16,
+  even if the page has moved on. One from further back is ignored: with
+  `--server`, that is what happens to the end of a burst of more than 16 events
+  that outruns the connection.
+- **A request is sent once.** If its response is lost, or takes more than two
+  minutes, its command is answered with an error, for `rescuing` to handle:
+  whether the server ran it isn't known. With `--server`, the server waits for
+  it, so it is handled even if the page's connection to the server is cut
+  meanwhile.
+- **An error handling a message drops that message.** The component stays as it
+  was, the error goes to the browser's console, and the next message is
+  handled.
 
 ## GraphQL from the browser {#web-graphql}
 
@@ -111,6 +143,24 @@ On the server (`--server`), queries are sent from where the runtime is, with
 no proxy: the client asks the server to perform each query command, by its
 id, and no code of the app's ever sends one itself.
 
+### Modules that query {#web-graphql-modules}
+
+A module the app imports may hold query blocks of its own, checked against the
+schema its own `dang.toml` names. In a web app, the app's host sends them, to the
+endpoint the *app's* `dang.toml` configures for that import: credentials are the
+app's to give, never a library's. So the app declares every GraphQL import that
+its modules use, or `dang serve` refuses it as it loads, in both modes:
+
+```
+Users queries Test, which app/dang.toml doesn't declare: add [imports.Test] with the endpoint to use
+```
+
+Any query or mutation block written in a module counts, whether or not the app
+calls the function it is in. An import with none needs no endpoint. Imports are
+matched by name: if two modules each import an API they call `Test`, both are
+sent to the app's `Test`, even if they meant different ones, so give those
+different names.
+
 ## Static sites: `dang build --target web`
 
 An app that queries no GraphQL needs no server at all:
@@ -123,8 +173,10 @@ app.js  client.js  index.html  style.css
 
 `index.html` loads the others by relative paths, so any static file server
 can serve the directory, from any path. The build is a production one unless
-`--dev` is given. An app querying or mutating GraphQL, itself or through a
-module it imports, is refused, since its requests need `dang serve`'s proxy.
+`--dev` is given. An app that can send GraphQL, a query or a mutation, itself
+or through a module it imports, is refused, since its requests need
+`dang serve`'s proxy. A GraphQL import that nothing queries is fine, and so is
+a module's query that the app never reaches: it isn't in the site.
 
 ## The JS backend's contract {#js-contract}
 

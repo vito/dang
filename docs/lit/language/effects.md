@@ -413,7 +413,7 @@ type Counter implements Component[Increment!] {
     self
   }
 
-  view: View[Increment!]! { button(`${count}`, onClick: Increment) }
+  view: View[Increment!]! { p("clicked ${count} times", onClick: Increment) }
 }
 
 start(Counter, init: Increment).sent.map { s => s.cmd.args }

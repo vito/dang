@@ -11,7 +11,7 @@ dang [flags] [file|directory]
 dang <file.dang>     # run a single script
 dang <directory>     # run a directory as a module
 dang                 # no path -> interactive REPL
-dang check [--target web|script] <file|directory>
+dang check <file|directory>
 dang fmt [flags] [path...]
 dang init [dir]
 dang migrate [flags] [path...]
@@ -74,7 +74,7 @@ dang serve [flags] [directory]
 
 - compile a type-checked module (a directory, or a single script) and the native Dang modules it imports to JavaScript (experimental)
 - `--target js` (default) writes one JS file assigning the module's public declarations to a global (also `module.exports` under node)
-- `--target web` writes a web app as a static site, in the directory `-o` names: `index.html`, `app.js`, `client.js`, `style.css`. An app querying GraphQL is refused (it needs `dang serve`). See [#web-apps].
+- `--target web` writes a web app as a static site, in the directory `-o` names: `index.html`, `app.js`, `client.js`, `style.css`. An app sending GraphQL, itself or through a module it imports, is refused (it needs `dang serve`). See [#web-apps].
 - flags:
   - `--target <js|web>` — what to write (default `js`)
   - `-o, --output <path>` — output file (default stdout); with `--target web`, the site's directory (required)
@@ -84,8 +84,9 @@ dang serve [flags] [directory]
 
 ## `dang serve`
 
-- serve the web app in a directory (default: `.`), a module defining `app`, over HTTP. See [#web-apps].
+- serve the web app in a directory (default: `.`), a module defining `app`, a `Runtime` of the Web module, over HTTP. See [#web-apps].
 - by default the app is compiled to JS and runs in the browser, its GraphQL queries proxied by the server with the credentials `dang.toml` configures
+- the app's `dang.toml` must configure an endpoint for every GraphQL import its code queries, or that a module it imports does: one missing is an error before anything is served
 - flags:
   - `--addr <host:port>` — address to listen on (default `localhost:8080`)
   - `--server` — run each visitor's runtime on the server instead
