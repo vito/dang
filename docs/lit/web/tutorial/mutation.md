@@ -48,8 +48,8 @@ type People implements Component[Msg!] {
       d: Draft! => { draft = d.name }
       a: Add! => {
         let name = draft.trimSpace
-        # Every mutation emitted is sent: wait for one to answer before
-        # sending the next.
+        # Every mutation emitted is sent: wait for what was sent before to
+        # answer, the first load included.
         if (!busy and name != "") {
           busy = true
           draft = ""
@@ -60,7 +60,10 @@ type People implements Component[Msg!] {
           }.andThen { created => everyone }.rescuing { err => Failed(err.message) }
         }
       }
-      l: Load! => { emit everyone }
+      l: Load! => {
+        busy = true
+        emit everyone.rescuing { err => Failed(err.message) }
+      }
       l: Loaded! => {
         names = l.names
         busy = false
@@ -96,10 +99,17 @@ type People implements Component[Msg!] {
   answered, so it reads what the mutation wrote; `.rescuing` makes `Failed`
   of an error in either
 - the host sends each mutation command once: never again, whatever comes
-  back (see [#one-request-each]). A command emitted twice is two mutations,
-  though: `update` ignores `Add` while `busy`, so a second name can't be
-  sent before the first has answered. (Disabling the button isn't enough:
-  a click can arrive before the page renders it disabled.)
+  back (see [#one-request-each]). An error doesn't say that nothing was
+  written: the server may have added the user before the answer was lost, or
+  before the list failed to load
+- a command emitted twice is two mutations, though: `update` ignores `Add`
+  while `busy`, leaving the name typed, so a second one can't be sent before
+  the first has answered and the list is loaded again. (Disabling the button
+  isn't enough: a click can arrive before the page renders it disabled.)
+- the first load makes the app `busy` too. Were a name added before it
+  answered, its `Loaded` would be taken for the end of the mutation, letting
+  another through, or come last and show the list without the new name. With
+  one thing asked for at a time, a `Loaded` or a `Failed` is always its answer
 - a command, a mutation or a query whose value goes nowhere is refused:
   without `emit`, the command above is an error, `this command is never
   performed`, saying to emit it (see [#web-mutations])

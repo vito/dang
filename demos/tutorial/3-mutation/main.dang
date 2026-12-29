@@ -27,8 +27,8 @@ type People implements Component[Msg!] {
       d: Draft! => { draft = d.name }
       a: Add! => {
         let name = draft.trimSpace
-        # Every mutation emitted is sent: wait for one to answer before
-        # sending the next.
+        # Every mutation emitted is sent: wait for what was sent before to
+        # answer, the first load included.
         if (!busy and name != "") {
           busy = true
           draft = ""
@@ -39,7 +39,10 @@ type People implements Component[Msg!] {
           }.andThen { created => everyone }.rescuing { err => Failed(err.message) }
         }
       }
-      l: Load! => { emit everyone }
+      l: Load! => {
+        busy = true
+        emit everyone.rescuing { err => Failed(err.message) }
+      }
       l: Loaded! => {
         names = l.names
         busy = false

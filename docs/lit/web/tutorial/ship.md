@@ -28,7 +28,7 @@ refused:
 
 ```sh
 $ dang build --target web people -o site
-people queries GraphQL (Demo) through a host holding the credentials: serve it with dang serve instead
+people needs a host for its GraphQL, holding the credentials (the app queries and mutates Demo): serve it with dang serve instead
 ```
 
 A page can't hold an API's endpoint and credentials for itself: whoever
