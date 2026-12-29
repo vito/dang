@@ -353,7 +353,7 @@ func eventually(t *testing.T, ok func() bool, why func() string) {
 func flightApp(t *testing.T, u *upstream) string {
 	return writeApp(t, map[string]string{
 		"schema.graphqls": "type Query { greet(name: String!): String! }\n",
-		"app/dang.toml":   "target = \"web\"\n\n[imports.Test]\nschema = \"../schema.graphqls\"\nendpoint = \"" + u.URL + "\"\n",
+		"app/dang.toml":   "[imports.Test]\nschema = \"../schema.graphqls\"\nendpoint = \"" + u.URL + "\"\n",
 		"app/main.dang": `import HTML
 import Test
 import Web

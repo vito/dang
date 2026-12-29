@@ -69,7 +69,7 @@ func TestImplicitQuery(t *testing.T) {
 	}
 }
 
-// hostApp writes a web app importing Test, a schema with no endpoint,
+// hostApp writes a web app importing Test, whose endpoint nothing answers,
 // under the given dang.toml lines, whose update runs the statement.
 func hostApp(t *testing.T, config, update string) string {
 	t.Helper()
@@ -79,7 +79,7 @@ func hostApp(t *testing.T, config, update string) string {
 	}
 	dir := t.TempDir()
 	files := map[string]string{
-		"dang.toml": config + fmt.Sprintf("\n[imports.Test]\nschema = %q\n", schema),
+		"dang.toml": config + fmt.Sprintf("\n[imports.Test]\nschema = %q\nendpoint = \"http://127.0.0.1:1/query\"\n", schema),
 		"main.dang": `import HTML
 import Web
 import Test
