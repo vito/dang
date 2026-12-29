@@ -59,9 +59,15 @@ print(JSON.encode(promises) rescue {
 })
 
 # A null field is null, not one left out, which takes its default: from JS,
-# and to JS and back.
+# and to JS and back. One that can't be null takes its default either way.
 assert { emptySlot.x == null }
+assert { emptySlot.size == 6 }
 assert { newSlot.x == 5 }
+assert { newSlot.size == 6 }
+# JSON decodes the same.
+let empty = JSON.decode("{\"x\": null, \"y\": 1, \"size\": null}") :: Slot!
+assert { empty.x == null }
+assert { empty.size == 6 }
 assert { sameSlot(Slot(x: null, y: 2)).x == null }
 assert { sameSlot(Slot(y: 2)).x == 5 }
 assert { sameSlot(Slot(y: 2)).note == null }

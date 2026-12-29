@@ -123,9 +123,6 @@ func (g *jsGen) jsCallback(b *jsBinding, where, name, js string, cb *hm.Function
 	if cb.Block() != nil {
 		g.failAt(b.app, "@js binding %s: %s takes a block, which JS can't pass", where, name)
 	}
-	if len(cb.Emits()) > 0 {
-		g.failAt(b.app, "@js binding %s: %s emits, which JS can't let past", where, name)
-	}
 	if why := g.jsValueProblem(cb.Ret(false), false); why != "" {
 		g.failAt(b.app, "@js binding %s: %s returns %s: %s", where, name, cb.Ret(false), why)
 	}

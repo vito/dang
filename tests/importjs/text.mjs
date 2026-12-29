@@ -81,9 +81,10 @@ export function promises() {
   return { done: [Promise.resolve(1)] };
 }
 
-// A slot whose x is null, one with no x, one as it came, and its keys.
+// A slot whose x and size are null, one with neither, one as it came, and its
+// keys.
 export function emptySlot() {
-  return { x: null, y: 1 };
+  return { x: null, y: 1, size: null };
 }
 
 export function newSlot() {

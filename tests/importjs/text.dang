@@ -126,6 +126,7 @@ type Slot {
   y: Int!
   note: String = null
   data: Decoded! = JSON.decode("[1]")
+  size: Int! = 6
 }
 
 @js(module: "./text.mjs")
@@ -145,7 +146,7 @@ sameSlot(s: Slot!): Slot! {
 
 @js(module: "./text.mjs")
 slotKeys(s: Slot!): String! {
-  "x,y,data"
+  "x,y,data,size"
 }
 
 @js(module: "./text.mjs")
