@@ -189,15 +189,11 @@ type Runtime[m] {
   emitted sent.
   """
   step(msg: m): Runtime[m]! {
-    sent = []
-    app = app.update(msg) handle {
-      c: Cmd[m]! => {
-        let s = Sent(nextId, hosted(c))
-        sent += [s]
-        if (s.cmd.answers) { pending += [s] }
-        nextId += 1
-      }
-    }
+    let updated = updating(app, msg)
+    sent = updated.cmds.map { c, i => Sent(nextId + i, c) }
+    pending += sent.filter { s => s.cmd.answers }
+    nextId += sent.length
+    app = updated.app
     tree = app.view
     self
   }
@@ -234,6 +230,19 @@ A command a runtime sent, and the id its answer comes back with.
 type Sent[m] {
   id: Int!
   cmd: Cmd[m]!
+}
+
+# app updated with msg, and the commands it emitted, as the runtime sends them.
+# This is a function of its own, not part of step, for what a command keeps
+# hold of: a block written in update holds the handler of what update emits,
+# and with it all that the handler sees. In step that would be the runtime, its
+# commands, and through theirs every runtime before it.
+let updating[m](app: Component[m]!, msg: m): {{app: Component[m]!, cmds: [Cmd[m]!]!}}! {
+  let cmds: [Cmd[m]!]! = []
+  let next = app.update(msg) handle {
+    c: Cmd[m]! => { cmds += [hosted(c)] }
+  }
+  {{app: next, cmds}}
 }
 
 # c as the runtime sends it to its host. A query command is the request

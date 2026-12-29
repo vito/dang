@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -433,6 +434,92 @@ func TestQueryAnswersRefused(t *testing.T) {
 	forged := `{"data": {"f0": {"name": "x"}, "f1": {"version": "x", "users": 1}, "f2": {"id": "User:forged"}}}`
 	if _, err := v.answer(ctx, mod, "", wireAnswer{ID: 1, Result: forged}); err == nil || !strings.Contains(err.Error(), "which the server answers") {
 		t.Errorf("answering a query: got %v, want it refused", err)
+	}
+}
+
+// A visitor holds no more for having sent many messages, whatever commands
+// they emit: neither a view, nor what a command's block sees, outlives its use.
+func TestVisitorMemory(t *testing.T) {
+	loads := writeApp(t, map[string]string{"app/main.dang": `import HTML
+import Web
+
+type Load {}
+type Loaded { value: String }
+union Msg = Load | Loaded
+
+type App implements Component[Msg!] {
+  loaded: Int! = 0
+
+  update(msg: Msg!): App! {
+    case (msg) {
+      l: Load! => { emit loadItem("K") { v => Loaded(v) } }
+      l: Loaded! => {
+        loaded += 1
+        emit loadItem("K") { v => Loaded(v) }.map { m => m }
+      }
+    }
+    self
+  }
+
+  view: View[Msg!]! {
+    button("loaded ${loaded}", onClick: Load)
+  }
+}
+
+let app = start(App, init: Load)
+`})
+	ctx := context.Background()
+	for _, test := range []struct {
+		name, dir string
+		// next is the call after res, the reply showing the given version.
+		next func(version int, res *response) call
+	}{
+		{"events", appDir("counters"), func(version int, _ *response) call {
+			return fireCall(wireEvent{Version: version, Path: "1.0.0.2", Type: "click"})
+		}},
+		{"answers", loads, func(_ int, res *response) call {
+			var cmd wireCommand
+			if err := json.Unmarshal(res.Commands[0], &cmd); err != nil {
+				t.Fatal(err)
+			}
+			return answerCall(wireAnswer{ID: cmd.ID, Result: "null"})
+		}},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			mod, err := dang.LoadDir(ctx, test.dir, dang.LoadOptions{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(mod.Close)
+			v, err := newVisitor(ctx, mod)
+			if err != nil {
+				t.Fatal(err)
+			}
+			heap := func() int {
+				runtime.GC()
+				runtime.GC()
+				var m runtime.MemStats
+				runtime.ReadMemStats(&m)
+				return int(m.HeapAlloc) >> 10
+			}
+			start := v.take()
+			res := &start
+			var before int
+			for version := range 300 {
+				if version == 100 {
+					before = heap()
+				}
+				res, err = v.handle(ctx, mod, "", test.next(version, res).keeping(wireViews{[]int{version}}))
+				if err != nil {
+					t.Fatal(err)
+				}
+			}
+			contains(t, res.HTML, `data-version="300"`)
+			if grew := heap() - before; grew > 2<<10 {
+				t.Errorf("200 messages grew the heap by %d KB", grew)
+			}
+			runtime.KeepAlive(v)
+		})
 	}
 }
 
