@@ -11,53 +11,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func TestInlineESModule(t *testing.T) {
-	for name, tc := range map[string]struct {
-		src     string
-		exports map[string]string
-		body    string
-		err     string
-	}{
-		"declarations": {
-			src: "export function f(x) { return x; }\nexport async function g() {}\nexport function* h() {}\n" +
-				"export const a = 1;\nexport let b = 2;\nexport var c = 3;\nexport class D {}\n",
-			exports: map[string]string{"f": "f", "g": "g", "h": "h", "a": "a", "b": "b", "c": "c", "D": "D"},
-			body: "function f(x) { return x; }\nasync function g() {}\nfunction* h() {}\n" +
-				"const a = 1;\nlet b = 2;\nvar c = 3;\nclass D {}\n",
-		},
-		"lists": {
-			src:     "function f() {}\nconst g = 1;\nexport { f, g as gee };\nexport {\n  f as eff,\n};\n",
-			exports: map[string]string{"f": "f", "gee": "g", "eff": "f"},
-			body:    "function f() {}\nconst g = 1;\n\n\n\n\n",
-		},
-		"indented and look-alikes": {
-			src:     "  export function f() {}\nconst exports = {};\nconst importance = 1;\nimportance;\nconst x = import(\"./y.mjs\");\n",
-			exports: map[string]string{"f": "f"},
-			body:    "  function f() {}\nconst exports = {};\nconst importance = 1;\nimportance;\nconst x = import(\"./y.mjs\");\n",
-		},
-		"import":           {src: "import { x } from \"./x.mjs\";\n", err: "line 1: a binding module can't import"},
-		"import namespace": {src: "import * as x from \"./x.mjs\";\n", err: "can't import"},
-		"import bare":      {src: "import \"./x.mjs\";\n", err: "can't import"},
-		"default":          {src: "export default function f() {}\n", err: "default exports aren't supported"},
-		"star":             {src: "export * from \"./x.mjs\";\n", err: "re-exports aren't supported"},
-		"from":             {src: "export { x } from \"./x.mjs\";\n", err: "re-exports aren't supported"},
-		"destructuring":    {src: "export const { a, b } = o;\n", err: "line 1: unsupported export"},
-		"duplicate":        {src: "export function f() {}\nexport { f };\n", err: "line 2: f is exported twice"},
-		"unterminated":     {src: "export { f,\n", err: "unterminated export list"},
-	} {
-		t.Run(name, func(t *testing.T) {
-			body, exports, err := inlineESModule(tc.src)
-			if tc.err != "" {
-				require.ErrorContains(t, err, tc.err)
-				return
-			}
-			require.NoError(t, err)
-			require.Equal(t, tc.exports, exports)
-			require.Equal(t, tc.body, body)
-		})
-	}
-}
-
 // writeFiles writes files (path -> content) under a fresh directory.
 func writeFiles(t *testing.T, files map[string]string) string {
 	t.Helper()

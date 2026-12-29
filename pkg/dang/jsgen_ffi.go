@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"regexp"
 	"sort"
 	"strings"
 
@@ -19,9 +18,10 @@ import (
 //
 // The JS modules are inlined into the bundle, which stays one classic script
 // that runs as is under node and in a page: each module's source becomes the
-// body of a function returning its exports (see inlineESModule). That needs
-// no bundler, at the price of a restricted module shape: top-level
-// `export` declarations and `export { ... }` lists, no imports.
+// body of a function returning its exports (see inlineESModule in
+// js_module.go). That needs no bundler, at the price of a restricted module
+// shape: top-level `export` declarations and `export { ... }` lists, no
+// imports.
 
 // jsInlined is a JS module inlined into the program.
 type jsInlined struct {
@@ -257,11 +257,12 @@ func (g *jsGen) jsSetup() string {
 }
 
 // jsModules emits the inlined JS modules, each a constant holding its
-// exports.
+// exports: what a function returns, whose `this`, like a module's, is
+// undefined.
 func (g *jsGen) jsModules() string {
 	var b strings.Builder
 	for _, m := range g.jsModOrder {
-		fmt.Fprintf(&b, "// ---- %s ----\nconst %s = (() => {\n%s\n", filepath.Base(m.path), m.js, strings.TrimRight(m.body, "\n"))
+		fmt.Fprintf(&b, "// ---- %s ----\nconst %s = (function () {\n%s\n", filepath.Base(m.path), m.js, strings.TrimRight(m.body, "\n"))
 		names := make([]string, 0, len(m.exports))
 		for name := range m.exports {
 			names = append(names, name)
@@ -316,109 +317,4 @@ func (g *jsGen) inlineJSModule(b *jsBinding) *jsInlined {
 	g.jsMods[path] = m
 	g.jsModOrder = append(g.jsModOrder, m)
 	return m
-}
-
-var (
-	jsImportLine   = regexp.MustCompile(`^\s*import(?:\s+[\w$*{"']|\s*[{*"'])`)
-	jsExportLine   = regexp.MustCompile(`^(\s*)export\b\s*`)
-	jsExportDecl   = regexp.MustCompile(`^(?:async\s+)?function\s*\*?\s*([A-Za-z_$][\w$]*)|^(?:const|let|var|class)\s+([A-Za-z_$][\w$]*)`)
-	jsExportSpec   = regexp.MustCompile(`^([A-Za-z_$][\w$]*)(?:\s+as\s+([A-Za-z_$][\w$]*))?$`)
-	jsExportFromRe = regexp.MustCompile(`^\s*from\b`)
-	jsTopAwait     = regexp.MustCompile(`^[^\s].*\bawait\b`)
-	jsAsync        = regexp.MustCompile(`\basync\b`)
-	jsCommentLine  = regexp.MustCompile(`^(//|/\*|\*)`)
-)
-
-// inlineESModule turns an ES module's source into a function body: its
-// `export` keywords dropped, with the names it exported (by local name).
-// The transform is by line, so it understands a restricted shape: every
-// export starts a line (after indentation), as a declaration (`export
-// function f`, `export async function f`, `export const|let|var|class x`)
-// or a list (`export { a, b as c }`, which may span lines). Imports, default
-// exports and re-exports are refused: there is no bundler to resolve them.
-// So is top-level await, as best a line can tell (an unindented await
-// outside an async line): the module's code runs in a plain function.
-func inlineESModule(src string) (string, map[string]string, error) {
-	lines := strings.Split(src, "\n")
-	exports := map[string]string{}
-	add := func(line int, name, local string) error {
-		if _, dup := exports[name]; dup {
-			return fmt.Errorf("line %d: %s is exported twice", line, name)
-		}
-		exports[name] = local
-		return nil
-	}
-	for i := 0; i < len(lines); i++ {
-		line := lines[i]
-		if jsImportLine.MatchString(line) {
-			return "", nil, fmt.Errorf("line %d: a binding module can't import (there is no bundler); put what it needs in the module", i+1)
-		}
-		if jsTopAwait.MatchString(line) && !jsAsync.MatchString(line) && !jsCommentLine.MatchString(line) {
-			// Unindented, so most likely at the top level, where the
-			// function the module becomes can't await.
-			return "", nil, fmt.Errorf("line %d: top-level await isn't supported", i+1)
-		}
-		m := jsExportLine.FindStringSubmatchIndex(line)
-		if m == nil {
-			continue
-		}
-		indent, rest := line[:m[3]], line[m[1]:]
-		switch {
-		case strings.HasPrefix(rest, "default"):
-			return "", nil, fmt.Errorf("line %d: default exports aren't supported; export a name", i+1)
-		case strings.HasPrefix(rest, "*"):
-			return "", nil, fmt.Errorf("line %d: re-exports aren't supported", i+1)
-		case strings.HasPrefix(rest, "{"):
-			// A list, up to its closing brace.
-			start := i
-			text := rest[1:]
-			for !strings.Contains(text, "}") {
-				i++
-				if i >= len(lines) {
-					return "", nil, fmt.Errorf("line %d: unterminated export list", start+1)
-				}
-				text += "\n" + lines[i]
-			}
-			end := strings.Index(text, "}")
-			after := strings.TrimSpace(text[end+1:])
-			if jsExportFromRe.MatchString(after) {
-				return "", nil, fmt.Errorf("line %d: re-exports aren't supported", start+1)
-			}
-			if after != "" && after != ";" {
-				return "", nil, fmt.Errorf("line %d: unexpected %q after an export list", i+1, after)
-			}
-			for _, spec := range strings.Split(text[:end], ",") {
-				spec = strings.TrimSpace(spec)
-				if spec == "" {
-					continue
-				}
-				sm := jsExportSpec.FindStringSubmatch(spec)
-				if sm == nil {
-					return "", nil, fmt.Errorf("line %d: unsupported export %q", start+1, spec)
-				}
-				name := sm[1]
-				if sm[2] != "" {
-					name = sm[2]
-				}
-				if err := add(start+1, name, sm[1]); err != nil {
-					return "", nil, err
-				}
-			}
-			// Blank the list, keeping line numbers.
-			for j := start; j <= i; j++ {
-				lines[j] = ""
-			}
-		default:
-			dm := jsExportDecl.FindStringSubmatch(rest)
-			if dm == nil {
-				return "", nil, fmt.Errorf("line %d: unsupported export; export a function, a class, or a const, let or var of one name", i+1)
-			}
-			name := dm[1] + dm[2]
-			if err := add(i+1, name, name); err != nil {
-				return "", nil, err
-			}
-			lines[i] = indent + rest
-		}
-	}
-	return strings.Join(lines, "\n"), exports, nil
 }
