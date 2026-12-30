@@ -53,8 +53,9 @@ nest at most 100 deep, where `dang serve --server` allows 10,000: recursion
 past that fails with an error, and the app runs on.
 
 More complete apps live in the repository: a todo list, counters, a clock, a
-search over GraphQL ([`demos/web`][web-demos]), and a GitHub dashboard
-([`demos/ghdash`][ghdash]). [#write-a-web-app] builds one step by step.
+search over GraphQL, a box measured with a library's JavaScript
+([`demos/web`][web-demos]), and a GitHub dashboard ([`demos/ghdash`][ghdash]).
+[#write-a-web-app] builds one step by step.
 
 [web-demos]: https://github.com/vito/dang/tree/main/demos/web
 [ghdash]: https://github.com/vito/dang/tree/main/demos/ghdash
@@ -121,6 +122,12 @@ answer to a command.
   at most four requests on their way at once, and later ones wait their turn. The
   few connections a browser opens to one server (six, over HTTP/1.1) are shared
   by its tabs, so slow queries in several tabs can hold up their events.
+- **A command on the page's elements waits for its view.** `focus`, and a
+  library's own command unless it says otherwise (see [#web-host-commands]), is
+  performed once the page shows the view it was emitted with, or a later one.
+  With `--server`, a page behind on its events shows no view until it catches up:
+  such a command waits meanwhile, in order with the others that wait, and the
+  update's other commands go ahead of it.
 - **An event goes to the view it was fired from,** even if others have followed,
   and never to another's handler. That holds for an event showing a view sets
   off, too: a field the visitor was editing may change as it is taken away, and
@@ -148,6 +155,134 @@ answer to a command.
 - **An error handling a message drops that message.** The component stays as it
   was, the error goes to the browser's console, and the next message is
   handled.
+
+## JavaScript of a library's own {#web-host-commands}
+
+Web's commands store, focus and tell the time. For what else a page can do, a
+library ships JavaScript beside its Dang, and gives apps typed commands that
+call it. This is experimental, and may change in any release.
+
+```dang
+# layout/layout.dang
+import Web
+
+type Bounds { x: Float!; y: Float!; width: Float!; height: Float! }
+
+measure(selector: String!): Cmd[Bounds!]! {
+  hostCommand("./layout.mjs", "measure", {{selector}}) { r => r :: Bounds! }
+}
+```
+
+```js
+// layout/layout.mjs
+export function measure({ selector }) {
+  const el = document.querySelector(selector);
+  if (!el) throw new Error(`nothing matches ${selector}`);
+  const { x, y, width, height } = el.getBoundingClientRect();
+  return { x, y, width, height };
+}
+```
+
+An app imports the library in its `dang.toml`, as any (see [#dang-imports]), and
+emits its commands as it does Web's. There is no script to add, and nothing to
+register:
+
+```dang
+emit Layout.measure("#box").map { b => Measured(b) }.rescuing { e => Failed(e.message) }
+```
+
+The repository has this library ([`demos/layout`][layout]) and an app using it
+(`demos/web/measure`).
+
+[layout]: https://github.com/vito/dang/tree/main/demos/layout
+
+- `hostCommand(module, name, args, rendered:) { answer => … }` calls the export
+  `name` with `args`. What it returns, or its promise resolves to, goes to the
+  block, which gives it a type: `r :: Bounds!` raises if it isn't one.
+- `hostNotify(module, name, args, rendered:)` calls an export that answers
+  nothing. If it fails, the browser's console says so.
+- **What the export throws is an error to rescue,** a `HostError` with the
+  JavaScript error's `message` and `name`. So is an answer that isn't data, and a
+  page without the handler.
+- **Only data crosses, both ways**: null, booleans, finite numbers, strings,
+  lists, and plain objects of them. An answer holding a function, an element or
+  another class's instance is an error, never an object with something missing.
+  `args` whose type has a function in it, or could, is refused when the app is
+  checked. `args` is encoded as `JSON.encode` does, which includes an object's
+  `let` fields: pass a record of what the export needs.
+- **It is called once and answers once,** and is never called again to deliver an
+  answer: with `--server`, a page whose answer was cut off posts the same answer
+  again. A promise holds nothing up. One that never settles leaves its command
+  pending, so a handler that may hang needs a timeout of its own. An answer for a
+  component that is gone by then goes to its parent like any message.
+- **By default it waits for its view** (`rendered: true`): it runs once the page
+  shows the view it was emitted with, or a later one, whose elements may have
+  changed. While a visitor types faster than a `--server` replies, that is once
+  they pause. Pass `rendered: false` for what doesn't look at the page (a
+  request, the clipboard), to have it go at once. `map`, `rescuing` and `andThen`
+  keep the setting, and each command of a chain has its own.
+
+**A helper that calls a function that emits, without declaring `emits
+Cmd[Msg!]!` itself, loses the command, and nothing says so** (see [#effects]).
+Have helpers return the command instead, and emit it in `update`: `measuring:
+Cmd[Msg!]! { Layout.measure("#box").map { … } }`, then `emit measuring`. The
+checker refuses a returned command that is dropped.
+
+To test a component, play the page, with no browser: `start(app).dispatch(msg)`
+holds the commands it `sent`, and `runtime.answer(id, hostReply({{…}}))` or
+`runtime.answer(id, hostFailure("…"))` answers one. Assert that the commands you
+expect are in `sent`.
+
+### What is shipped {#web-host-modules}
+
+The checker finds the JavaScript, by reading each call. `dang check`, `dang
+serve` and `dang build` refuse, before anything runs and without running any of
+it:
+
+- a `module` or `name` that isn't a string literal, and `hostCommand` or
+  `hostNotify` used as a value: give apps a function that calls it instead
+- a path that isn't to a file in the `.dang` file's own directory or below
+  (`./layout.mjs`), symbolic links followed: no URL, package name or `..`
+- a file that is missing, isn't valid JavaScript, or doesn't export `name`
+- a module that isn't self-contained: `import`, `export … from`, `export
+  default` and a top-level `await` aren't supported. Bundle what it needs into
+  one file first
+
+Every call in the app and the modules it imports counts, directly or not, and
+whether or not the app reaches it. Each file is included once, and runs when a
+command first calls it.
+
+They go in one script, `commands.js`, which `dang serve` serves and `dang build
+--target web` writes. A page of your own loads the site's scripts in this order,
+after the element the app goes in:
+
+```html
+<link rel="stylesheet" href="site/style.css">
+<div id="app"></div>
+<script src="site/app.js"></script>
+<script src="site/commands.js"></script>
+<script src="site/client.js"></script>
+```
+
+An app that ships no such JavaScript has no `commands.js`. `dang build --target
+js` refuses one that does, since it writes `app.js` alone, and so does Go's
+`web.LoadApp`, which runs the apps in these pages: an embedder has no way yet to
+be given the script.
+
+**This is an inventory, not a sandbox.** `commands.js` names every export that a
+command can call, by library, and the page looks nothing else up. But that
+JavaScript runs in the page with all the page can do, also when the app runs with
+`--server`: it can read what the visitor sees and types, use their cookies, and
+send it anywhere. Import a library that ships JavaScript only if you would load
+its script.
+
+**A command an app starts with runs again on Back.** `start(app, init: …)` emits
+its commands each time the page loads. When a browser goes back to a page it
+didn't keep in memory, it loads it again: compiled to JS, that is a new runtime,
+which starts over. With `--server`, the browser may show the page as it first
+got it, of the same visitor: its commands are performed again, and the answers to
+those answered before are ignored. So don't write from `init`, or have the write
+be one that can be repeated.
 
 ## The web target {#web-target}
 
@@ -478,7 +613,9 @@ app.js  client.js  index.html  style.css
 ```
 
 `index.html` loads the others by relative paths, so any static file server
-can serve the directory, from any path. The build is a production one unless
+can serve the directory, from any path. An app using a library with JavaScript of
+its own has a `commands.js` too (see [#web-host-modules], also for loading these
+from a page of your own). The build is a production one unless
 `--dev` is given. An app that can send GraphQL, a query or a mutation, itself
 or through a module it imports, is refused, since its requests need
 `dang serve`'s proxy. A GraphQL import that nothing queries is fine, and so is
