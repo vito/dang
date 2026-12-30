@@ -62,7 +62,7 @@ func (g *jsGen) addStatics(owner *jsDecl, t *Type, body *Block) {
 		return
 	}
 	st := &jsDecl{mod: owner.mod, file: owner.file, name: owner.name, kind: jsDeclStatics, js: owner.js + "$statics"}
-	c := &jsClass{decl: st, methods: map[string]*FunDecl{}}
+	c := &jsClass{decl: st, methods: map[string]*FunDecl{}, meta: t.MetaType()}
 	for _, form := range forms {
 		f, ok := form.(*FieldDecl)
 		if !ok {
@@ -75,11 +75,44 @@ func (g *jsGen) addStatics(owner *jsDecl, t *Type, body *Block) {
 			c.addMethod(f.Name.Name, fd, nil)
 		} else {
 			c.stored = append(c.stored, f)
+			c.looping = c.looping || mayHoldObjects(f.GetInferredType())
 		}
 	}
+	g.looping = g.looping || c.looping
 	st.class = c
 	owner.statics = st
 	g.types[t.MetaType()] = st
+}
+
+// mayHoldObjects reports whether a value of type t may be or hold an object,
+// and so lead back to statics that hold it.
+func mayHoldObjects(t hm.Type) bool {
+	tt := namedType(t)
+	if tt == nil {
+		return true
+	}
+	for _, collection := range []*Type{ListTypeModule, MapTypeModule} {
+		if elem, ok := elemOf(collection, tt); ok {
+			return mayHoldObjects(elem)
+		}
+	}
+	return tt.Kind != ScalarKind && tt.Kind != EnumKind
+}
+
+// recordType is js, a record just made of type t, saying how t is written, in a
+// program where a value may hold itself: encoding one names the type of what
+// comes round (see $holdsItself in js/runtime.js). One that leads to no object
+// says nothing.
+func (g *jsGen) recordType(js string, t *Type) string {
+	if !g.looping || t == nil {
+		return js
+	}
+	for _, f := range t.AsRecord().Fields {
+		if ft, _ := f.Value.Type(); ft != nil && mayHoldObjects(ft) {
+			return "$recordType(" + js + ", " + jsQuote(t.String()) + ")"
+		}
+	}
+	return js
 }
 
 // staticsOf returns the statics namespace of a type, emitting it, or nil.
@@ -254,13 +287,22 @@ func (g *jsGen) emitStatics(d *jsDecl) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "class %s {\n", cls)
 	args := make([]string, len(c.stored))
-	fields := make([]string, len(c.stored))
-	var pub []string
+	stored := map[string]*FieldDecl{}
 	for i, f := range c.stored {
 		args[i] = "this" + jsMember(f.Name.Name)
-		fields[i] = jsQuote(f.Name.Name)
+		stored[f.Name.Name] = f
+	}
+	// In the order the namespace's type has them, which encoding follows: not
+	// the one they are written in where only some say their types.
+	var fields, pub []string
+	for name := range c.meta.Bindings(PrivateVisibility) {
+		f := stored[name]
+		if f == nil || isMethodType(memberType(c.meta, name)) {
+			continue
+		}
+		fields = append(fields, jsQuote(name))
 		if f.Visibility == PublicVisibility {
-			pub = append(pub, jsQuote(f.Name.Name))
+			pub = append(pub, jsQuote(name))
 		}
 	}
 	fmt.Fprintf(&b, "  $clone() {\n    const c = new %s();\n", cls)
@@ -274,6 +316,10 @@ func (g *jsGen) emitStatics(d *jsDecl) string {
 	g.emitMethods(&b, d, c)
 	b.WriteString("}\n")
 	fmt.Fprintf(&b, "$meta(%s, %s, [%s], [%s]);\n", cls, jsQuote(d.name), strings.Join(fields, ", "), strings.Join(pub, ", "))
+	b.WriteString(codecMeta(cls, c.meta, c.stored))
+	if c.looping {
+		fmt.Fprintf(&b, "$looping(%s);\n", cls)
+	}
 
 	fn := g.newFn(c.outerFn, d.file, false)
 	fn.class = c

@@ -326,6 +326,9 @@ type jsGen struct {
 	// handles is set in a program with a handle, which what runs once must be
 	// kept out of (see outsideHandlers).
 	handles bool
+	// looping is set in a program with statics that may hold themselves (see
+	// jsClass.looping), whose records then say what their types are.
+	looping bool
 	// arms are the patterns decided by recorded types, and builders what
 	// builds values whose types depend on type variables.
 	arms     []typeArm
@@ -515,6 +518,7 @@ func (g *jsGen) addLocalTypes(file *jsFile, f *FileBlock) {
 		if d.statics != nil {
 			// Emitted with the class, per evaluation.
 			d.statics.emitted = true
+			g.bases = append(g.bases, fmt.Sprintf("class %s$B {}\n", d.statics.js))
 		}
 		return true
 	})

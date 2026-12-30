@@ -140,6 +140,9 @@ pass test_emit_patterns.dang
 pass test_emit_rows.dang
 pass test_emit_validation.dang
 pass test_emit_variance.dang
+compile test_encode_cycles.dang: YAML encoding and decoding are not supported by the JS backend yet
+compile test_encode_functions.dang: unresolved name "Regexp"
+pass test_encode_json_errors.dang
 compile test_enum.dang: GraphQL the JS backend can't compile: compiled to JS, GraphQL is only ever a query a host sends (a GraphQL.Query, from a query block), and this would have to run
 compile test_enum_argument.dang: GraphQL the JS backend can't compile: compiled to JS, GraphQL is only ever a query a host sends (a GraphQL.Query, from a query block), and this would have to run
 pass test_enum_contextual.dang
@@ -147,6 +150,7 @@ compile test_enum_contextual_graphql.dang: GraphQL the JS backend can't compile:
 compile test_enum_contextual_local_vs_import.dang: GraphQL the JS backend can't compile: compiled to JS, GraphQL is only ever a query a host sends (a GraphQL.Query, from a query block), and this would have to run
 pass test_enum_declaration.dang
 pass test_equality.dang
+pass test_equality_cycles.dang
 compile test_equality_literals.dang: GraphQL the JS backend can't compile: compiled to JS, GraphQL is only ever a query a host sends (a GraphQL.Query, from a query block), and this would have to run
 pass test_equality_types.dang
 compile test_error_taxonomy.dang: GraphQL the JS backend can't compile: compiled to JS, GraphQL is only ever a query a host sends (a GraphQL.Query, from a query block), and this would have to run

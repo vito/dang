@@ -253,6 +253,11 @@ type jsClass struct {
 	// receiver (methodDecls), not members of it.
 	scalar      bool
 	methodDecls map[string]*jsDecl
+	// meta is the type of the namespace, for a type's statics.
+	meta *Type
+	// looping marks statics that may hold themselves, as one that is `[self]`
+	// does: what compares and encodes values looks out for them.
+	looping bool
 	// nested are the types declared in the type's body.
 	nested []*ObjectDecl
 	// A local type's class is emitted where it's declared (see localClass):
@@ -493,6 +498,7 @@ func (g *jsGen) localClass(fn *jsFn, sc *jsScope, od *ObjectDecl, js string) str
 		for _, line := range strings.Split(strings.TrimSuffix(code, "\n"), "\n") {
 			fn.emit(line)
 		}
+		fn.emit("$localClass(" + st.js + "$C, " + st.js + "$B);")
 		fn.emit(st.js + "();")
 	}
 	return js + "$new"
@@ -646,7 +652,7 @@ func (g *jsGen) emitClass(d *jsDecl) string {
 	if g.recordTypes && c.od.Inferred != nil {
 		fmt.Fprintf(&b, "%s.prototype.$ty = %s;\n", name, g.typeConst(c.od.Inferred))
 	}
-	b.WriteString(g.codecMeta(c))
+	b.WriteString(codecMeta(name, c.od.Inferred, c.stored))
 	b.WriteString(g.emitFactory(c))
 	return b.String()
 }
@@ -667,7 +673,11 @@ func (g *jsGen) emitMethods(b *strings.Builder, d *jsDecl, c *jsClass) {
 			fn.names["self"] = 1
 		}
 		g.boundEmits(fn, &f.FunctionBase)
-		fn.emit("let self = this;")
+		if c.looping {
+			fn.emit("let self = $receiver(this);")
+		} else {
+			fn.emit("let self = this;")
+		}
 		g.nestedTypes(fn, sc, c, f)
 		if c.getter(mname) {
 			g.functionBody(fn, sc, f.FunctionBase.Body)

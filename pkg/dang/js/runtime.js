@@ -263,6 +263,24 @@ function $copyInst(o, from) {
   if ($has(from, "$floats")) $hide(o, "$floats", from.$floats);
 }
 
+// $looping marks a class of statics that may hold themselves, as those of a
+// type whose self { } keeps `[self]` do: nothing else is there to be held before
+// it is whole.
+function $looping(C) { C.$looping = true; }
+
+// $receiver is the self that a method of such statics runs with: the namespace
+// as another object, as the interpreter's is, by which it tells where a value
+// that holds itself comes round (see $holdsItself). It reads what the namespace
+// holds as it is, which may be still to come.
+function $receiver(o) {
+  const of = $has(o, "$of") ? o.$of : o;
+  return $hide(Object.create(of), "$of", of);
+}
+
+// $recordType records on a record just made how its type is written, for
+// $holdsItself, where one of its fields may lead to such statics.
+function $recordType(rec, type) { return $hide(rec, "$type", type); }
+
 // $floatFields records the display shapes of a record's fields, like $meta
 // does for a class.
 function $floatFields(rec, floats) {
@@ -569,6 +587,7 @@ function $set(o, k, v, types) {
     c = Object.assign({}, o);
     if (o.$floats) $floatFields(c, o.$floats);
     if (o.$ty) $hide(c, "$ty", o.$ty);
+    if (o.$type) $recordType(c, o.$type);
   }
   c[k] = v;
   if (types) {
@@ -706,7 +725,11 @@ function $scalarEq(a, b) {
 
 // No function equals any, itself included, nor does NaN, so what holds one
 // isn't equal to itself: only what holds nothing is without a look.
-function $eq(a, b) {
+//
+// Statics may hold themselves (see $looping), and all else is immutable, so met
+// has the pairs of those compared so far: one met again counts as equal, as the
+// first difference anywhere ends the comparison.
+function $eq(a, b, met) {
   if (a === b && (typeof a !== "object" || a === null || a instanceof $Enum)) return typeof a !== "function";
   // Decoded data holding null equals null.
   if (a instanceof $Decoded && a.raw === null) a = null;
@@ -727,31 +750,37 @@ function $eq(a, b) {
   }
   if (Array.isArray(a)) {
     if (!Array.isArray(b) || a.length !== b.length) return false;
-    for (let i = 0; i < a.length; i++) if (!$eq(a[i], b[i])) return false;
+    for (let i = 0; i < a.length; i++) if (!$eq(a[i], b[i], met)) return false;
     return true;
   }
   if (a instanceof Map) {
     if (!(b instanceof Map) || a.size !== b.size) return false;
     for (const [k, v] of a) {
-      if (!b.has(k) || !$eq(v, b.get(k))) return false;
+      if (!b.has(k) || !$eq(v, b.get(k), met)) return false;
     }
     return true;
   }
   const pa = Object.getPrototypeOf(a), pb = Object.getPrototypeOf(b);
-  if (pa !== pb && !(pa.$class && pb.$class && pa.$class.$base && pa.$class.$base === pb.$class.$base)) return false;
+  if (pa !== pb && !(pa.$class && pb.$class && (pa.$class === pb.$class || pa.$class.$base && pa.$class.$base === pb.$class.$base))) return false;
   if (pa === Object.prototype) {
     const ka = Object.keys(a), kb = Object.keys(b);
     if (ka.length !== kb.length) return false;
     for (const k of ka) {
       if (typeof a[k] === "function") continue;
-      if (!$has(b, k) || !$eq(a[k], b[k])) return false;
+      if (!$has(b, k) || !$eq(a[k], b[k], met)) return false;
     }
     return true;
   }
   if (a instanceof $Enum) return false;
-  const fields = a.$class && a.$class.$fields;
+  const C = a.$class, fields = C && C.$fields;
   if (!fields) return a === b;
-  for (const f of fields) if (!$eq(a[f], b[f])) return false;
+  if (C.$looping) {
+    met = met || new Map();
+    if (!met.has(a)) met.set(a, new Set());
+    if (met.get(a).has(b)) return true;
+    met.get(a).add(b);
+  }
+  for (const f of fields) if (!$eq(a[f], b[f], met)) return false;
   return true;
 }
 
@@ -2443,23 +2472,28 @@ function $dataKind(raw) {
 class $DataObj { constructor(entries) { this.entries = entries; } }
 
 // $encodeData converts a value to a data tree, naming fields with the
-// format's field directives ($codec, per class).
-function $encodeData(v, naming) {
+// format's field directives ($codec, per class). within are the objects around
+// it, outermost first.
+function $encodeData(v, naming, within = new Set()) {
   if (v === null || v === undefined) return null;
   switch (typeof v) {
     case "string":
     case "boolean":
       return v;
+    case "function":
+      throw new $DataError("cannot marshal function value");
     case "number":
       if (!Number.isFinite(v)) throw new $DataError((Number.isNaN(v) ? "NaN" : v > 0 ? "+Inf" : "-Inf") + " is not a finite number");
       return new $Num(Object.is(v, -0) ? "-0" : String(v));
   }
   if (v instanceof $Decoded) return $canonData(v.raw);
-  if (Array.isArray(v)) return v.map((x) => $encodeData(x, naming));
-  if (v instanceof Map) return new $DataObj([...v].map(([k, x]) => [k, $encodeData(x, naming)]));
+  if (Array.isArray(v)) return v.map((x) => $encodeData(x, naming, within));
+  if (v instanceof Map) return new $DataObj([...v].map(([k, x]) => [k, $encodeData(x, naming, within)]));
   if (v instanceof $Enum) return v.name;
   if (v instanceof $ScalarData) return v.raw;
   if (v instanceof $Operation) return v.$data;
+  if (within.has(v)) $holdsItself(v, [...within]);
+  within.add(v);
   const C = v.$class;
   const record = $isRecord(v);
   const codec = !record && C && C.$codec && C.$codec[naming];
@@ -2473,9 +2507,28 @@ function $encodeData(v, naming) {
       if (o.omitNull && (x == null || (x instanceof $Decoded && x.raw === null))) continue;
       if (o.omitEmpty && $isEmpty(x)) continue;
     }
-    entries.push([o && o.key ? o.key : k, $encodeData(x, naming)]);
+    entries.push([o && o.key ? o.key : k, $encodeData(x, naming, within)]);
   }
+  within.delete(v);
   return new $DataObj(entries);
+}
+
+// $holdsItself raises the error of encoding v inside of itself, the last of the
+// objects within. It names the first one the interpreter comes back to, which
+// is v, or, if v is the self of a method and so not the one held, what v leads
+// to. Only statics have a self of their own here (see $receiver): where an
+// instance's would make a difference, it stops the program.
+function $holdsItself(v, within) {
+  const name = (o) => {
+    if (o.$class) return o.$name;
+    if (!o.$type) $unsupported("naming the type of a record that contains itself, where it isn't known");
+    return o.$type;
+  };
+  const next = within[within.indexOf(v) + 1] || v;
+  if (v.$class && !v.$class.$looping && name(next) !== name(v)) {
+    $unsupported("telling which of a " + name(v) + " and what it holds contains itself");
+  }
+  throw new $DataError("cannot encode " + name(v) + ": it contains itself");
 }
 
 // $isEmpty is omitEmpty's test, Go's: null, "", 0, false, an empty list or

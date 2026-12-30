@@ -52,6 +52,9 @@ Where it stops as it runs:
   such as the number `42`, with the string `"42"`, inside a list or record or as
   a value of a union, where nothing says whether that is the scalar's or a
   String
+- encoding a type's statics that hold themselves through an ordinary object, as
+  `self { let boxed = Box(self) }` does, where the error the interpreter raises
+  may name either. Through lists, maps and records alone, it is that error
 - displaying a whole number whose type says it may be an Int or a Float, as in
   `toString(if (x) { 2 } else { 2.0 })`, or in a list that may be of either. In
   a generic function, so does one beside a value whose type the call leaves

@@ -534,17 +534,17 @@ func (g *jsGen) descTable() string {
 	return b.String()
 }
 
-// codecMeta records a class's codec field directives for encoding: the key
-// each format writes a field under, and when it leaves the field out.
-func (g *jsGen) codecMeta(c *jsClass) string {
-	mod := c.od.Inferred
+// codecMeta records the codec field directives of the class name, with the
+// stored fields of mod, for encoding: the key each format writes a field under,
+// and when it leaves the field out.
+func codecMeta(name string, mod *Type, stored []*FieldDecl) string {
 	if mod == nil {
 		return ""
 	}
 	var formats []string
 	for _, n := range jsNamings {
 		var fields []string
-		for _, f := range c.stored {
+		for _, f := range stored {
 			o := n.naming.FieldOptions(mod, f.Name.Name)
 			var opts []string
 			if o.Key != "" {
@@ -576,10 +576,6 @@ func (g *jsGen) codecMeta(c *jsClass) string {
 	}
 	if len(formats) == 0 {
 		return ""
-	}
-	name := c.decl.js
-	if c.js != "" {
-		name = c.js
 	}
 	return fmt.Sprintf("%s.$codec = {%s};\n", name, strings.Join(formats, ", "))
 }

@@ -1,0 +1,203 @@
+# What JSON can't write is an error that a rescue takes: a function, and a value
+# that holds itself. test_encode_functions.dang and test_encode_cycles.dang cover
+# every format; JSON alone also compiles to JS, which must say the same.
+let message(&encode: String!): String! {
+  encode rescue {
+    e: Error! => e.message
+  }
+}
+
+# --- functions ---
+type Foo {
+  x: Int!
+}
+
+scalar Shout {
+  new(raw: String!) { raw.toUpper }
+}
+
+let double(n: Int!): Int! { n * 2 }
+
+let functions = [
+  message { toString(JSON.encode(&Foo)) },
+  message { toString(JSON.encode(&double)) },
+  message { toString(JSON.encode([&Foo])) },
+  message { toString(JSON.encode([&Shout])) },
+  message { toString(JSON.encode([&double])) },
+  message { toString(JSON.encode([&print])) },
+  message { toString(JSON.encode([&"abc".contains])) },
+  message { toString(JSON.encode(["foo": &Foo])) },
+  message { toString(JSON.encode({{groups: [["foo": &Foo]]}})) },
+]
+assert { functions.uniq == ["JSON.encode: cannot marshal function value"] }
+
+# An object leaves out those it holds directly, but not a list of them.
+type Makers {
+  type Inner {
+    y: Int!
+  }
+
+  x: Int! = 1
+
+  let makers = [&Inner]
+
+  inner: Int! { makers.map { make => make(2).y }.sum }
+}
+
+assert { Makers.inner == 2 }
+assert {
+  message { toString(JSON.encode(Makers)) } == functions[0]
+}
+assert { JSON.encode({{make: &Foo, n: 1}}) == `{"n":1}` }
+
+# --- values that hold themselves ---
+# The error names what comes round first. `self` in a static method isn't the
+# namespace a static holds, so that is what `self` leads to.
+type Listed {
+  self {
+    let all = [self]
+
+    json: String! { toString(JSON.encode(self)) }
+    nested: String! { toString(JSON.encode({{groups: ["all": all]}})) }
+  }
+
+  x: Int!
+}
+
+type Keyed {
+  self {
+    let byName = ["me": self]
+
+    json: String! { toString(JSON.encode(self)) }
+  }
+
+  x: Int!
+}
+
+type Recorded {
+  self {
+    let held = {{n: 1, me: self}}
+
+    json: String! { toString(JSON.encode(self)) }
+    record: String! { toString(JSON.encode(held)) }
+    written: String! {
+      let copy = held
+      copy.n = 2
+      toString(JSON.encode(copy))
+    }
+  }
+
+  x: Int!
+}
+
+type Selected {
+  self {
+    let n = 1
+    let all = [self]
+    let picked = self.{{n, all}}
+
+    json: String! { toString(JSON.encode(picked)) }
+  }
+
+  x: Int!
+}
+
+# A scalar's name is its statics as a value.
+scalar Label {
+  self {
+    let held = {{me: self}}
+
+    json: String! { toString(JSON.encode(self)) }
+    byName: String! { toString(JSON.encode(Label)) }
+  }
+}
+
+let itself(type: String!): String! {
+  `JSON.encode: cannot encode ${type}: it contains itself`
+}
+
+assert {
+  message { Listed.json } == itself("Listed")
+}
+assert {
+  message { Listed.nested } == itself("Listed")
+}
+assert {
+  message { Keyed.json } == itself("Keyed")
+}
+assert {
+  message { Recorded.json } == itself("{me: Recorded!, n: Int!}")
+}
+assert {
+  message { Recorded.record } == itself("{me: Recorded!, n: Int!}")
+}
+# The namespace holds the record, not the changed copy.
+assert {
+  message { Recorded.written } == itself("Recorded")
+}
+assert {
+  message { Selected.json } == itself("Selected")
+}
+assert {
+  message { Label.json } == itself("{me: Label!}")
+}
+assert {
+  message { Label.byName } == itself("Label")
+}
+assert {
+  message { toString(JSON.encode(Label)) } == itself("Label")
+}
+assert {
+  message { toString(JSON.encode([Label])) } == itself("Label")
+}
+
+# --- what is only held twice ---
+scalar Plain {
+  self {
+    sep: String! = "/"
+  }
+}
+
+let sep = `{"sep":"/"}`
+assert { JSON.encode({{a: Plain, b: [Plain, Plain], c: {{d: Plain}}}}) == `{"a":${sep},"b":[${sep},${sep}],"c":{"d":${sep}}}` }
+
+# A static that isn't encoded leads nowhere.
+scalar Quiet {
+  self {
+    let all @JSON.ignore = [self]
+    sep: String! @JSON.field(name: "separator") = "/"
+  }
+}
+
+assert { JSON.encode(Quiet) == `{"separator":"/"}` }
+
+# Statics are written in the order their type has them, those with a type of
+# their own first.
+scalar Ordered {
+  self {
+    pub list = [1]
+    last: Int! = 2
+  }
+}
+
+assert { JSON.encode(Ordered) == `{"last":2,"list":[1]}` }
+
+let foo = Foo(1)
+assert { JSON.encode({{a: foo, b: [foo, foo], c: ["d": foo]}}) == `{"a":{"x":1},"b":[{"x":1},{"x":1}],"c":{"d":{"x":1}}}` }
+
+# An object that stored `self` in its own field holds what it was before.
+type Node {
+  n: Int!
+  kids: [Node!]! = []
+
+  new(n: Int!) {
+    self.n = n
+    self.kids = [self]
+    self
+  }
+}
+
+assert { JSON.encode(Node(1)) == `{"n":1,"kids":[{"n":1,"kids":[]}]}` }
+
+print(functions)
+print(message { Recorded.json })

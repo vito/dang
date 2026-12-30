@@ -2368,7 +2368,7 @@ func (g *jsGen) selection(fn *jsFn, sc *jsScope, o *ObjectSelection, recv string
 		if shapes := g.fieldShapes(sc, names, func(name string) hm.Type { return memberType(o.Inferred, name) }); shapes != "" {
 			rec = "$floatFields(" + rec + ", " + shapes + ")"
 		}
-		rec = g.built(sc, o, rec, o.Inferred)
+		rec = g.built(sc, o, g.recordType(rec, o.Inferred), o.Inferred)
 	}
 	if strings.HasPrefix(rec, "{") {
 		rec = "(" + rec + ")"
@@ -2561,6 +2561,9 @@ func (g *jsGen) record(fn *jsFn, sc *jsScope, o *ObjectLiteral) string {
 		// The record displays its fields by their types' shapes: its
 		// Floats as floats.
 		rec = "$floatFields(" + rec + ", " + shapes + ")"
+	}
+	if o.input == nil {
+		rec = g.recordType(rec, o.Mod)
 	}
 	return g.built(sc, o, rec, o.Mod)
 }
