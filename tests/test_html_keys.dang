@@ -1,0 +1,61 @@
+# An element's key tells it from its siblings, for a runtime showing the view:
+# it is in the runtime's HTML, not in the element's own.
+import HTML
+import Web
+
+type Pick { id: String! }
+
+type Rows implements Component[Pick!] {
+  ids: [String!]! = []
+
+  update(msg: Pick!): Rows! { self }
+
+  view: View[Pick!]! {
+    ul {
+      [li("no key")] + ids.map { id => li(key: id) { [button(id, onClick: Pick(id))] } }
+    }
+  }
+}
+
+let item = li("one", key: "1", id: "a")
+assert { item.key == "1" }
+assert { item.render == "<li id=\"a\">one</li>" }
+
+# Every kind of tag takes one, by name, and none has one unless given it.
+assert { [img("a.png", "", key: "k").key, input(key: "k").key, textarea("x", key: "k").key] == ["k", "k", "k"] }
+assert { [li("one").key, img("a.png", "").key, li("one", key: null).key] == [null, null, null] }
+assert { Element("x-tally", key: "k").key == "k" }
+
+# It stays the element's in a view sending other messages, and in a copy.
+let mapped: View[Int!]! = item.map { msg => 1 }
+
+let key(v: View[Int!]!): String {
+  case (v) {
+    e: Element[Int!]! => e.key
+    else => "not an element"
+  }
+}
+
+assert { key(mapped) == "1" }
+assert { item.withAttr("title", "t").append([text("two")]).key == "1" }
+
+# The runtime's HTML has any text as a key, the empty one too, and says nothing
+# of an element without one. An app's own data-key is another attribute.
+let html(ids: [String!]!): String! { start(Rows(ids)).html }
+
+assert {
+  html(["", "a \"b\" <c> & 'd'"]) == "<ul data-version=\"0\"><li>no key</li>"
+    + "<li data-dang-key=\"\"><button data-on=\"click\" data-path=\"1.0\"></button></li>"
+    + "<li data-dang-key=\"a &quot;b&quot; &lt;c&gt; &amp; 'd'\"><button data-on=\"click\" data-path=\"2.0\">a \"b\" &lt;c&gt; &amp; 'd'</button></li></ul>"
+}
+assert { html([]) == "<ul data-version=\"0\"><li>no key</li></ul>" }
+
+type Own implements Component[Pick!] {
+  update(msg: Pick!): Own! { self }
+
+  view: View[Pick!]! { p("x", key: "k", dataset: ["key": "mine"]) }
+}
+
+assert { start(Own).html == "<p data-key=\"mine\" data-version=\"0\" data-dang-key=\"k\">x</p>" }
+
+print("ok")

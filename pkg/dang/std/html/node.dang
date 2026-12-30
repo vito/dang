@@ -51,6 +51,18 @@ type Element[m] implements View[m] {
   rawText: Boolean! = false
 
   """
+  Which of its siblings the element is, in whatever order a later view has
+  them: for an item of a list, what identifies it in the data, not its place.
+  A page showing the views keeps the element for the one of the same tag and
+  key under the same parent, with its focus and selection, and never makes it
+  one of another key. Siblings of a tag repeating a key, or without one beside
+  others that have one, are told apart by their order among themselves.
+
+  It isn't part of the element's HTML, nor an id: a runtime reads it.
+  """
+  key: String = null
+
+  """
   The element with an attribute set, replacing the one of that name if it has
   one. A null value writes a boolean attribute, by name alone.
   """
@@ -75,6 +87,7 @@ type Element[m] implements View[m] {
       children: children.map { c => c.map { msg => f(msg) } },
       void: void,
       rawText: rawText,
+      key: key,
     )
   }
 
