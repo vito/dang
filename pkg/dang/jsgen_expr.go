@@ -1738,6 +1738,10 @@ func builtinWidth(def *BuiltinDef) int {
 
 // builtinValue is js, the builtin function def, as a function value.
 func (g *jsGen) builtinValue(def *BuiltinDef, js string) string {
+	if def.Name == "assert" {
+		// The blocks passed to it say what they assert.
+		g.needsExprs = true
+	}
 	if def.Name != "toString" && def.Name != "print" {
 		return js
 	}
@@ -1800,9 +1804,9 @@ func (g *jsGen) assertCall(fn *jsFn, sc *jsScope, c *FunCall) string {
 			msg = g.expr(fn, sc, a.Value)
 		}
 	}
-	src := ""
+	expr := ""
 	if c.BlockArg != nil {
-		src = strings.TrimSpace(Format(c.BlockArg.BodyNode))
+		expr = assertedExpr(c.BlockArg)
 	}
 	blk := "() => true"
 	if c.BlockArg != nil {
@@ -1812,7 +1816,17 @@ func (g *jsGen) assertCall(fn *jsFn, sc *jsScope, c *FunCall) string {
 	if c.Loc != nil {
 		loc = fmt.Sprintf("%s:%d", c.Loc.Filename, c.Loc.Line)
 	}
-	return fmt.Sprintf("$assert(%s, %s, %s, %s)", blk, msg, jsQuote(src), jsQuote(loc))
+	return fmt.Sprintf("$assert(%s, %s, %s, %s)", blk, msg, jsQuote(expr), jsQuote(loc))
+}
+
+// assertedExpr is what the block b asserts, its last form, as the interpreter
+// writes it (see buildAssertionError), or "" if it has none.
+func assertedExpr(b *BlockArg) string {
+	body, ok := b.BodyNode.(*Block)
+	if !ok || len(body.Forms) == 0 {
+		return ""
+	}
+	return assertNodeToString(body.Forms[len(body.Forms)-1])
 }
 
 // --- blocks and closures ---
@@ -1862,6 +1876,9 @@ func (g *jsGen) blockArgFn(fn *jsFn, sc *jsScope, b *BlockArg) string {
 		// What a block emits goes to the handlers where it's written,
 		// wherever it's called.
 		block = "$emitsHere(" + block + ")"
+	}
+	if g.blockExprs && len(names) == 0 {
+		block = "$asserts(" + block + ", " + jsQuote(assertedExpr(b)) + ")"
 	}
 	return block
 }

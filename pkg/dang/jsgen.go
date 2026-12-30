@@ -126,7 +126,7 @@ func CompileJS(ctx context.Context, path string, opts JSOptions) (string, error)
 	g := newJSGen(opts)
 	for {
 		out, err := g.program(blocks, !info.IsDir())
-		if g.recordTypes == g.needsTypes && g.passSites == g.needsSites && g.nameFns == g.needsNames && g.fuseBytes == g.needsFuse {
+		if g.recordTypes == g.needsTypes && g.passSites == g.needsSites && g.nameFns == g.needsNames && g.fuseBytes == g.needsFuse && g.blockExprs == g.needsExprs {
 			return out, err
 		}
 		// Something in it needs values to say more than they do: again,
@@ -137,7 +137,9 @@ func CompileJS(ctx context.Context, path string, opts JSOptions) (string, error)
 		g.passSites = last.passSites || last.needsSites
 		g.nameFns = last.nameFns || last.needsNames
 		g.fuseBytes = last.fuseBytes || last.needsFuse
+		g.blockExprs = last.blockExprs || last.needsExprs
 		g.needsTypes, g.needsSites, g.needsNames, g.needsFuse = g.recordTypes, g.passSites, g.nameFns, g.fuseBytes
+		g.needsExprs = g.blockExprs
 	}
 }
 
@@ -323,6 +325,10 @@ type jsGen struct {
 	// make part of a character needs (needsFuse), as recordTypes.
 	fuseBytes bool
 	needsFuse bool
+	// blockExprs has blocks say what they assert, which a program that has
+	// assert as a value needs (needsExprs), as recordTypes.
+	blockExprs bool
+	needsExprs bool
 	// handles is set in a program with a handle, which what runs once must be
 	// kept out of (see outsideHandlers).
 	handles bool

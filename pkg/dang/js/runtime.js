@@ -12,10 +12,11 @@ const $INIT = Symbol("initializing");
 // ---- errors ----
 
 // A raised Dang error: value is the Error object (a BasicError for `raise
-// "msg"`). The JS Error gives it a stack.
+// "msg"`). The JS Error gives it a stack, and says where it was raised, if that
+// is known, which the value doesn't.
 class $Raised extends Error {
-  constructor(value) {
-    super(value != null && typeof value.message === "string" ? value.message : String(value));
+  constructor(value, where = "") {
+    super((value != null && typeof value.message === "string" ? value.message : String(value)) + where);
     this.value = value;
   }
 }
@@ -158,12 +159,21 @@ function $nn(x) {
   return x;
 }
 
-function $assert(blk, msg, src, loc) {
+// $assert runs the block of an assert at loc, whose last form is expr, as the
+// interpreter writes it, or "" if it has none. Called through a function value,
+// it is told neither, and the block says what expr is (see $asserts).
+function $assert(blk, msg, expr, loc) {
   if (!blk()) {
-    $raise(new $AssertionError(msg != null ? msg : "assertion failed: " + src + (loc ? " (" + loc + ")" : "")));
+    if (expr === undefined) expr = $exprs.get(blk);
+    let text = "Assertion failed" + (msg != null ? ": " + msg : "") + "\n";
+    if (expr === "") text = "Empty assertion block";
+    else if (expr !== undefined) text += "  Expression: " + expr + "\n";
+    throw new $Raised(new $AssertionError(text), loc ? "\n  Location: " + loc : "");
   }
   return null;
 }
+const $exprs = new WeakMap();
+function $asserts(blk, expr) { $exprs.set(blk, expr); return blk; }
 
 // ---- numbers ----
 // Int is a JS number, exact up to 2^53; past that an Int operation stops
@@ -629,6 +639,7 @@ function $adapt(f, wrap) {
   if (f == null) return f;
   const g = wrap(f);
   if ($fnNames.has(f)) $fnNames.set(g, $fnNames.get(f));
+  if ($exprs.has(f)) $asserts(g, $exprs.get(f));
   return g;
 }
 
@@ -661,6 +672,7 @@ function $relabel(f, names) {
   const have = $fnNames.get(f);
   if (have === undefined) return f;
   const g = (...a) => f(...a);
+  if ($exprs.has(f)) $asserts(g, $exprs.get(f));
   $fnNames.set(g, have.replace(/\[(.*)\]/, (_, ps) => "[" + ps.split(" ").map((p) => ($has(names, p) ? names[p] : p)).join(" ") + "]"));
   return g;
 }
@@ -3328,9 +3340,7 @@ const $fn = {
   print(v, t) { $stdout($dispAs($shapeOf(t), v)); return null; },
   toString(v, t) { return $dispAs($shapeOf(t), v); },
   loop(f) { for (;;) f(); },
-  // Called through a function value, which has no source to show (the
-  // compiler passes a direct call's).
-  assert(msg, f) { return $assert(f, msg, "", ""); },
+  assert(msg, f) { return $assert(f, msg); },
   // The deprecated predecessors of JSON.encode and JSON.decode.
   toJSON(v) { return $jsonEncode("toJSON", v); },
   fromJSON(data) { return $jsonDecodeValue("fromJSON", data, false); },

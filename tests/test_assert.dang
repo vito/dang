@@ -130,6 +130,46 @@ assert {
   ).contains("must hold")
 }
 
+# What a failure says is the same, whatever name it is called by.
+let said(&f: Int): String! {
+  { f; "passed" } rescue {
+    e: AssertionError! => e.message
+  }
+}
+
+assert {
+  said {
+    assert { 1 == 2 }
+    1
+  } == "Assertion failed\n  Expression: 1 == 2\n"
+}
+assert {
+  said {
+    check { 1 == 2 }
+    1
+  } == "Assertion failed\n  Expression: 1 == 2\n"
+}
+assert {
+  said {
+    assert("must hold") { false }
+    1
+  } == "Assertion failed: must hold\n  Expression: false\n"
+}
+assert {
+  said {
+    check(message: "must hold") { false }
+    1
+  } == "Assertion failed: must hold\n  Expression: false\n"
+}
+
+let checks = {{hold: &assert}}
+assert {
+  said {
+    checks.hold { "a" == "b" }
+    1
+  } == "Assertion failed\n  Expression: \"a\" == \"b\"\n"
+}
+
 let holds(&f: Boolean!): Boolean! {
   assert { f }
   true
