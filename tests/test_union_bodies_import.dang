@@ -1,0 +1,40 @@
+# A module's importers see the alternatives declared in a union's body like its
+# other types, qualified or not.
+import Jobs
+
+let show(j: Jobs.Job!): String! {
+  case (j) {
+    q: Jobs.Queued! => "queued"
+    r: Running! => r.worker.name
+    f: Jobs.Failed! => f.why
+  }
+}
+
+assert { show(Jobs.start("w")) == "w" }
+assert { show(Jobs.Failed("oom")) == "oom" }
+assert { show(Failed("oom")) == "oom" }
+assert { Jobs.describe(Jobs.Queued) == "queued" }
+
+# They may join a union here.
+union Bad = Failed | Lost
+
+type Lost {}
+
+let bad: Bad! = Failed("disk")
+let why = case (bad) {
+  f: Failed! => f.why
+  l: Lost! => "lost"
+}
+assert { why == "disk" }
+
+# A body declares a type of its own, whatever an import has by that name.
+union Retry { Queued { times: Int! } }
+
+let retry: Retry! = Queued(3)
+let times = case (retry) {
+  q: Queued! => q.times
+}
+assert { times == 3 }
+assert { show(Jobs.Queued) == "queued" }
+
+print(show(Jobs.start("w")))
