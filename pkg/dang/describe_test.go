@@ -2,6 +2,8 @@ package dang
 
 import (
 	"context"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -76,6 +78,68 @@ User(name: "alice", tags: ["admin"])
 
 	// A fieldless object is still a value of its type, as Repr shows it.
 	require.Equal(t, `Empty! = Empty()`, describeEval(t, ctx, "type Empty {}\nEmpty", DescribeOptions{}))
+}
+
+// The types and imports of a type's body are no fields of its values, but a
+// namespace is described by what it binds, wherever it is held.
+func TestDescribeNestedTypes(t *testing.T) {
+	ctx := context.Background()
+	const kind = `Kind {ONE: ONE, values: [ONE]}`
+	for _, example := range []struct {
+		name   string
+		source string
+		opts   DescribeOptions
+		want   string
+	}{
+		{"union", "type T { union S { Off }; x: Int! = 1 }\nT", DescribeOptions{}, `T! = T(x: 1)`},
+		{"union of types", "type T {\n type Off {}\n union S = Off\n x: Int! = 1\n}\nT", DescribeOptions{}, `T! = T(x: 1)`},
+		{"enum", "type T { enum Kind { ONE }; x: Int! = 1 }\nT", DescribeOptions{}, `T! = T(x: 1)`},
+		{"interface", "type T { interface N { n: Int! }; x: Int! = 1 }\nT", DescribeOptions{}, `T! = T(x: 1)`},
+		{"scalar", "type T { scalar Id; x: Int! = 1 }\nT", DescribeOptions{}, `T! = T(x: 1)`},
+		{"public only", "type T { enum Kind { ONE }; x: Int! = 1; let y = 2 }\nT", DescribeOptions{PublicOnly: true}, `T! = T(x: 1)`},
+		{"not counted", "type T { enum Kind { ONE }; x: Int! = 1; let y = 2 }\nT", DescribeOptions{MaxItems: 1}, `T! = T(x: 1, … (1 more))`},
+		{"generic", "type Box[a] { enum Kind { ONE }; item: a }\n[Box(1)]", DescribeOptions{}, `[Box[Int!]!]! = [Box(item: 1)]`},
+		{"fields", "union S { Off; On { n: Int! } }\nenum Kind { ONE }\ntype T { enum Kind { TWO }; s: S! = On(3); let kind = Kind.TWO }\nT", DescribeOptions{},
+			`T! = T(s: On(n: 3), kind: TWO)`},
+		{"field holding a namespace", "enum Kind { ONE }\ntype T { union S { Off }; let kinds = Kind }\nT", DescribeOptions{},
+			`T! = T(kinds: ` + kind + `)`},
+		{"selection", "type T { enum Kind { ONE }; x: Int! = 1 }\nT.{{Kind, x}}", DescribeOptions{Width: -1},
+			`{Kind: Kind!, x: Int!}! = {{Kind: ` + kind + `, x: 1}}`},
+		{"nested type", "type T { enum Kind { ONE }; x: Int! = 1 }\nT.Kind", DescribeOptions{}, `Kind! = ` + kind},
+	} {
+		t.Run(example.name, func(t *testing.T) {
+			require.Equal(t, example.want, describeEval(t, ctx, example.source, example.opts))
+		})
+	}
+
+	// A type's statics, a module's scope and an import are namespaces.
+	dir := writeModule(t, map[string]string{
+		"dang.toml": "[imports.Lib]\npath = \"./lib\"\n",
+		"main.dang": `type T {
+  import Lib
+  x: Int! = 1
+  self {
+    enum Kind { ONE }
+    q: Int! = 2
+  }
+}
+enum Top { ONE }
+`,
+	})
+	require.NoError(t, os.Mkdir(filepath.Join(dir, "lib"), 0o700))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "lib", "lib.dang"), []byte("enum Shade { DARK }\nanswer: Int! = 42\n"), 0o600))
+	m, err := LoadDir(ctx, dir, LoadOptions{})
+	require.NoError(t, err)
+	t.Cleanup(m.Close)
+	val, typ, err := m.Eval(ctx, "", "T")
+	require.NoError(t, err)
+	require.Equal(t, `T! = T(x: 1)`, Describe(ctx, val, typ, DescribeOptions{}))
+	statics := val.(*Object).Mod.(*Type).Statics()
+	require.Equal(t, `T! = T {Kind: `+kind+`, q: 2}`, Describe(ctx, statics, nil, DescribeOptions{}))
+	require.Contains(t, Describe(ctx, m.ValueEnv, nil, DescribeOptions{}), "Top: Top {ONE: ONE, values: [ONE]}")
+	val, _, err = m.Eval(ctx, "", "import Lib\nLib")
+	require.NoError(t, err)
+	require.Contains(t, Describe(ctx, val, nil, DescribeOptions{}), "Shade: Shade {DARK: DARK, values: [DARK]}")
 }
 
 func TestDescribeLayout(t *testing.T) {

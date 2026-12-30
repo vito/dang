@@ -1,0 +1,33 @@
+# The types declared in an error type's body are no fields of the error, nor of
+# its cause, so the report leaves them out. A field may still hold one.
+enum Level { LOW HIGH }
+
+type FetchError implements Error {
+  enum Code { TIMEOUT REFUSED }
+
+  union State { Pending; Failed { after: Int! } }
+
+  message: String!
+  status: Int!
+  level: Level! = Level.HIGH
+}
+
+type SyncError[a] implements Error {
+  enum Code { FIRST }
+
+  scalar Token
+
+  message: String!
+  levels: a
+  let secret: String! = "hidden"
+}
+
+fetch: String! { raise FetchError("fetch failed", 503) }
+
+sync: String! {
+  fetch rescue {
+    e: Error! => raise SyncError("sync failed", Level)
+  }
+}
+
+sync
