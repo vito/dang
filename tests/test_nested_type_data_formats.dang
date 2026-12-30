@@ -1,0 +1,57 @@
+# YAML and TOML leave out the types declared in a type's body as JSON does, and
+# take their names for no key (see test_nested_type_data, whose checks the
+# JavaScript backend can run: it has no YAML or TOML).
+type Job {
+  union State { Off; On { level: Int! } }
+
+  enum Color { RED }
+
+  x: Int! = 1
+}
+
+assert { YAML.encode(Job) == "x: 1" }
+assert { TOML.encode(Job) == "x = 1" }
+
+let oldYAML = "State: {}\nColor: {RED: RED}\nx: 3\n"
+let oldTOML = "x = 3\n[State]\n[Color]\nRED = \"RED\"\n"
+assert { (YAML.decode(oldYAML) :: Job!).x == 3 }
+assert { (TOML.decode(oldTOML) :: Job!).x == 3 }
+let refused = [
+  (YAML.decode(oldYAML, strict: true) :: Job!) rescue {
+    err: Error! => err.message
+  },
+  (TOML.decode(oldTOML, strict: true) :: Job!) rescue {
+    err: Error! => err.message
+  },
+]
+assert { refused == ["field Color not found\nfield State not found", "field Color not found\nfield State not found"] }
+assert { (YAML.decode(YAML.encode(Job(4)), strict: true) :: Job!).x == 4 }
+assert { (TOML.decode(TOML.encode(Job(4)), strict: true) :: Job!).x == 4 }
+
+# Each format's keys are its own.
+type Mapped {
+  enum Color { RED }
+
+  a: Int! @YAML.field(name: "Color") = 1
+  b: Int! @TOML.field(name: "Color") = 2
+}
+
+let yaml = YAML.encode(Mapped(3, 4))
+let toml = TOML.encode(Mapped(3, 4))
+assert { yaml == "Color: 3\nb: 4" }
+assert { toml == "Color = 4\na = 3" }
+assert { (YAML.decode(yaml, strict: true) :: Mapped!).a == 3 }
+assert { (TOML.decode(toml, strict: true) :: Mapped!).b == 4 }
+
+# The names are still members of the values.
+assert { toString(Job.State) == "module State" }
+assert { Job.Color.values == [Job.Color.RED] }
+
+# A selection makes a record of what it names, so naming one of the types puts it
+# in a field.
+let selected = Mapped.{{Color, a}}
+assert { toString(selected) == "{{Color: module Color, a: 1}}" }
+assert { YAML.encode(selected) == "Color:\n    RED: RED\n    values:\n        - RED\na: 1" }
+
+print(yaml)
+print(toml)

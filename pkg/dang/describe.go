@@ -298,9 +298,10 @@ func (d *describer) describeList(elems []Value, depth int) describeDoc {
 // describeObject renders a type instance as Repr does, a call to its type,
 // `Name(field: value, ...)`, and a record as `{{field: value, ...}}`, with
 // the data fields its type declares, in declaration order. Methods and
-// computed members are behavior, not state, and are left out; a field not
-// initialized yet is `<lazy>`. A namespace (an import, a type's statics),
-// which Repr shows only by name, lists what it binds: `Name {field: ...}`.
+// computed members are behavior, not state, and are left out, as are the types
+// and imports of the type's body (see isScopeName); a field not initialized yet
+// is `<lazy>`. A namespace (an import, a type's statics), which Repr shows only
+// by name, lists what it binds, types included: `Name {field: ...}`.
 // A Query or a Mutation is its text (see renderOperation).
 func (d *describer) describeObject(o *Object, depth int) describeDoc {
 	if isOperationValue(o) {
@@ -327,6 +328,9 @@ func (d *describer) describeObject(o *Object, depth int) describeDoc {
 	if t, ok := o.Mod.(*Type); ok {
 		for field, scheme := range t.Bindings(vis) {
 			if ft, _ := scheme.Type(); isMethodType(ft) {
+				continue
+			}
+			if !isNamespace && t.isScopeName(field) {
 				continue
 			}
 			names = append(names, field)

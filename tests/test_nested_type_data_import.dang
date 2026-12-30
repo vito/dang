@@ -1,0 +1,48 @@
+# What an import in a type's body brings in is for the body's code, and no part
+# of its values' data: neither its namespace nor the names bound unqualified.
+type Report {
+  import Lib
+
+  x: Int! = 1
+
+  total: Int! { x + answer + Lib.answer }
+
+  red: Lib.Color! { RED }
+}
+
+assert { toString(Report) == "Report(x: 1)" }
+assert { JSON.encode(Report) == """{"x":1}""" }
+assert { Report.total == 85 }
+assert { toString(Report.red) == "RED" }
+let refused = (JSON.decode("""{"x": 1, "answer": 2, "Lib": {}}""", strict: true) :: Report!) rescue {
+  err: Error! => err.message
+}
+assert { refused == "field Lib not found\nfield answer not found" }
+
+# A field that takes an imported name is a field: a value's, a type's or an
+# enum value's.
+type Shadowing {
+  import Lib
+
+  answer: Int! = 5
+  Dog: String! = "rex"
+  GREEN: Boolean! = true
+  Color: Int! = 7
+}
+
+assert { toString(Shadowing) == """Shadowing(answer: 5, Dog: "rex", GREEN: true, Color: 7)""" }
+let shadowing = JSON.encode(Shadowing(6))
+assert { shadowing == """{"answer":6,"Dog":"rex","GREEN":true,"Color":7}""" }
+assert { (JSON.decode(shadowing, strict: true) :: Shadowing!).answer == 6 }
+
+# And one may hold what was imported.
+type Keeping {
+  import Lib
+
+  let color = Lib.Color
+}
+
+assert { JSON.encode(Keeping) == """{"color":{"RED":"RED","GREEN":"GREEN","BLUE":"BLUE","values":["RED","GREEN","BLUE"]}}""" }
+
+print(Report)
+print(Shadowing)
