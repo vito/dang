@@ -1,0 +1,10 @@
+dang = "2.5"
+
+[imports.Page]
+path = "../../../demos/page"
+
+[imports.Layout]
+path = "../../../demos/layout"
+
+[imports.Logbook]
+path = "../../../demos/web/logbook"

@@ -1,0 +1,53 @@
+# A library for web apps whose links and forms load pages, as they do on any site
+# (see "Addresses" in the web app reference): where the page is, as it loads, and
+# its fragment once what that names is there. It hears of nothing later, and
+# leaves links, forms, Back and Forward to the browser. demos/web/logbook uses it.
+import Web
+
+"""
+Where the page is, and how the visitor came to it.
+"""
+type Here {
+  """
+  Each parameter's values, decoded, in order.
+  """
+  query: Map[[String!]!]!
+
+  """
+  What follows the #, decoded, or "".
+  """
+  fragment: String!
+
+  """
+  Whether this is Back, Forward or a reload: the browser then has a position to
+  go back to.
+  """
+  returning: Boolean!
+
+  """
+  The first value of a parameter, or null if it has none.
+  """
+  param(name: String!): String { (query[name] ?? [])[0] }
+}
+
+"""
+The command reading the address, for an app to start with. It changes nothing.
+"""
+here: Cmd[Here!]! {
+  hostCommand("./page.mjs", "here", {{}}, rendered: false) { r => r :: Here! }
+}
+
+"""
+The command going to what the address's fragment names, once the page shows the
+view it was emitted with: for what came too late for the browser to. Emit it with
+each view that may be the first to have it. It answers whether it went there.
+
+It goes once a page load, after here. It doesn't if there is no fragment, on Back,
+Forward or a reload, whose position is the browser's, or if the page was scrolled
+since here. If nothing has that id, that is an error, for rescuing.
+
+It only scrolls: CSS's :target doesn't match, and the focus stays where it is.
+"""
+reveal: Cmd[Boolean!]! {
+  hostCommand("./page.mjs", "reveal", {{}}) { r => r :: Boolean! }
+}

@@ -1,0 +1,13 @@
+dang = "2.5"
+
+# Requests of the page's origin.
+[imports.Http]
+path = "../../http"
+
+# Focus, scrolling and measurements, once a view is shown.
+[imports.Layout]
+path = "../../layout"
+
+# The address the page was loaded with.
+[imports.Page]
+path = "../../page"

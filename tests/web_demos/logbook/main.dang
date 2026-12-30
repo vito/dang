@@ -1,0 +1,111 @@
+import Layout
+import Logbook
+import Page
+import Web
+
+# The Page and Layout libraries and the app using them, with the page played here:
+# tests/browser/page.test.mjs has it for real.
+
+# What looks at the page waits for its view. The address is there before it.
+assert { !Page.here.rendered and Page.reveal.rendered }
+assert { Layout.viewport.rendered and Layout.measure("#a").rendered }
+assert { Layout.focusOn("#a").args == '{"selector":"#a"}' }
+
+let names(runtime: Runtime[Logbook.Msg!]!): [String!]! {
+  runtime.sent.map { s => s.cmd.name }
+}
+
+# What is shown, whichever view it is.
+let view(runtime: Runtime[Logbook.Msg!]!): String! { runtime.app.view.render }
+
+let here(place: String!, sort: String!, returning: Boolean! = false): String! {
+  hostReply({{
+    query: ["place": [place, "other"], "sort": [sort]],
+    fragment: "",
+    returning
+  }})
+}
+
+let rows(species: [String!]!): String! {
+  let sightings = species.map { s, i =>
+    {{id: "x${i}", species: s, place: "pond"}}
+  }
+  hostReply({{status: 200, statusText: "OK", body: JSON.encode({{sightings}})}})
+}
+
+let cut = hostFailure("no response", name: "NetworkError")
+let tall = "min-height"
+
+# There is space for a position to go back to until the page says there is none,
+# and as long as there are no rows on a return.
+let begun = start(Logbook.Logbook, init: Logbook.Start)
+assert { names(begun) == ["here"] and begun.html.contains(tall) }
+let loaded = begun.answer(1, here("pond", "species"))
+assert { names(loaded) == ["get"] and !loaded.html.contains(tall) }
+assert { loaded.sent[0]!.cmd.args.contains('["place","pond"]') }
+assert { loaded.html.contains("Birds seen at pond, by species") and loaded.html.contains("Looking…") }
+let returned = begun.answer(1, here("pond", "nope", returning: true))
+assert { returned.html.contains("as recorded") and returned.html.contains(tall) }
+let failed = returned.answer(2, cut)
+assert { failed.html.contains("Not listed: no response. ") and failed.html.contains(tall) }
+let again = failed.dispatch(Logbook.LookAgain)
+assert { again.html.contains("Looking…") and !again.html.contains("Not listed") }
+
+# Only the last look counts, whichever is answered last.
+let twice = again.dispatch(Logbook.LookAgain)
+assert { twice.answer(3, rows(["Old"])).html.contains("Looking…") }
+let listed = twice.answer(4, rows(["Wren", "Coot"]))
+assert { names(listed) == ["reveal"] and !listed.html.contains(tall) }
+assert { view(listed.answer(3, cut)) == view(listed) }
+assert { view(listed.answer(5, hostReply(false))) == view(listed) }
+assert {
+  listed.answer(5, hostFailure("nothing", name: "NotFoundError")).html.contains("names isn't here")
+}
+
+# The menu: keys move where it is at, not where the focus happens to be.
+let asked(runtime: Runtime[Logbook.Msg!]!): [String!]! {
+  runtime.sent.map { s => s.cmd.name + " " + s.cmd.args }
+}
+
+let opened = listed.dispatch(Logbook.Down)
+assert { names(opened) == ["focusLeaves", "viewport"] }
+assert { opened.html.contains('aria-expanded="true"') }
+let window = hostReply({{
+  width: 600.0,
+  height: 300.0,
+  scrollX: 0.0,
+  scrollY: 0.0
+}})
+
+let bounds(y: Float!): String! {
+  hostReply({{x: 0.0, y, width: 100.0, height: 90.0}})
+}
+
+let measuring = opened.answer(7, window)
+assert { names(measuring) == ["measure"] }
+let below = measuring.answer(8, bounds(150.0))
+assert { asked(below) == ['focusOn {"selector":"#sort-recorded"}'] }
+assert { !below.html.contains('class="above"') }
+assert { measuring.answer(8, bounds(250.0)).html.contains('class="above"') }
+assert { asked(below.dispatch(Logbook.Up)) == ['focusOn {"selector":"#sort-place"}'] }
+let chosen = below.dispatch(Logbook.Down).dispatch(Logbook.Down).dispatch(Logbook.Down).dispatch(
+  Logbook.Down,
+).dispatch(Logbook.Choose)
+assert { chosen.html.contains("by species") and chosen.html.contains('aria-expanded="false"') }
+assert { asked(chosen) == ['focusOn {"selector":"#sort-button"}'] }
+
+# What is said of a menu that is gone, or of the one before, changes nothing.
+let gone = opened.dispatch(Logbook.Dismiss)
+let missed = gone.answer(7, window).answer(9, hostFailure("nothing", name: "NotFoundError"))
+assert { view(missed) == view(gone) and missed.sent.isEmpty }
+let next = gone.dispatch(Logbook.Up)
+let late = next.answer(6, hostReply(true))
+assert { view(late) == view(next) and late.html.contains('aria-expanded="true"') }
+assert { next.answer(9, hostReply(true)).html.contains('aria-expanded="false"') }
+
+# Sorting has the pinned row in sight, or says that it isn't listed.
+let pinned = listed.dispatch(Logbook.Pin("x0")).dispatch(Logbook.Pick(1))
+assert { names(pinned) == ["focusOn", "bringIntoView"] }
+assert { pinned.sent[1]!.cmd.args == '{"selector":"#sighting-x0"}' }
+let unseen = pinned.answer(pinned.sent[1]!.id, hostFailure("nothing", name: "NotFoundError"))
+assert { unseen.html.contains("pinned sighting isn't in this list") }

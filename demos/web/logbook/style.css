@@ -1,0 +1,66 @@
+body {
+  font: 16px/1.5 system-ui, sans-serif;
+  max-width: 40rem;
+  margin: 0 auto;
+  padding: 1rem;
+}
+
+#list .state {
+  /* In the window wherever in the space the visitor is. */
+  position: sticky;
+  top: 0;
+  background: Canvas;
+}
+
+#list ul {
+  list-style: none;
+  padding: 0;
+}
+
+#list li {
+  padding: 0.25rem;
+  scroll-margin-top: 3rem;
+  scroll-margin-bottom: 1rem;
+}
+
+#list li:target {
+  outline: 2px solid;
+}
+
+#list li button {
+  margin-left: 1rem;
+}
+
+[aria-pressed="true"] {
+  font-weight: bold;
+}
+
+#sort {
+  position: relative;
+  display: inline-block;
+  z-index: 1;
+}
+
+#sort-menu {
+  position: absolute;
+  top: 100%;
+  left: 0;
+  background: Canvas;
+  border: 1px solid;
+  padding: 0.25rem;
+}
+
+#sort-menu.above {
+  top: auto;
+  bottom: 100%;
+}
+
+#sort-menu button {
+  display: block;
+  width: 12rem;
+  text-align: left;
+}
+
+#sort-menu [aria-checked="true"]::before {
+  content: "✓ ";
+}
