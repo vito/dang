@@ -178,6 +178,8 @@ TypeVariable := [a-z] ('?' !'!')?                 # single lowercase letter; a? 
 TypeParamList := '[' TypeParam (Sep TypeParam)* Sep? ']'  # right after a function/method name or an interface member header's: f[a, k: Ordered](...)
 TypeParam     := Word ('!' | ':' Bound ('&' Bound)*)?     # a single lowercase letter; `!` asks for a non-null type
 Bound         := NamedType '!'?                           # Ordered or Numeric
+UnionDecl     := 'union' Symbol (TypeParamList? '=' TypeRef ('|' TypeRef)* | '{' (Member FormSep)* Member? '}')
+Member        := Symbol ('{' (Symbol ':' Type FormSep)* (Symbol ':' Type)? '}')?   # declares a type (objects.md "Unions")
 ExtendDecl    := 'extend' 'type' Symbol ('[' (TypeParam | Type) (Sep (TypeParam | Type))* ']')? Block   # `extend` is a name anywhere but before `type`
 ```
 

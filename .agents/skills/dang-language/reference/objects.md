@@ -317,6 +317,8 @@ type Book implements Named & Serializable { ... }   # implements A & B for multi
 ```dang
 union Pet = Cat | Dog
 ```
+- **A body declares the members too**: `union Event { Started; Log { message: String! } }` is exactly `type Started {}`, `type Log { message: String! }` and `union Event = Started | Log`. They are sibling types, not nested: construct with `Started` and `Log("hi")` (never `Event.Log`), match with `l: Log! =>`, reuse in another union. Use it for data-only types that belong to the union; use `=` for types that exist already, are generic, or have methods, defaults, docstrings, directives or `implements`. The two don't mix.
+  - The body holds only names and, in braces, `name: Type` fields, all public, separated by newlines or `;`. No `type` keyword, methods or empty braces, and no type parameters on the union. A name always declares a **new** type: `Circle is already declared (line 3), and union Shape declares a new type Circle here: …`.
 - Members must be **object types** (no scalars/interfaces/enums) → `union member X must be an object type, got enum`. Flat unions only.
 - Members must exist. A `case` pattern on a union must overlap it — a member, the union itself, or an interface or union a member belongs to; any other type → `type X is not a member of union Pet`.
 - A `case` with type patterns covering every member is exhaustive (no `else` needed, non-null result; a nullable operand also needs `null =>`); missing members still type-checks, but an unmatched value yields `null`, so the result type is nullable. Add `else => ...` to keep it non-null.
@@ -325,5 +327,5 @@ union Pet = Cat | Dog
 | | what it is | members | discriminate with |
 |---|---|---|---|
 | interface | shared field contract | types that *implement* it | `case` type patterns, inline fragments |
-| union | closed set of object types | object types only, listed explicitly | `case` type patterns, inline fragments |
+| union | closed set of object types | object types only, listed or declared in its body | `case` type patterns, inline fragments |
 | enum | closed set of named constants | bare identifiers (`RED`) | `case` value patterns |

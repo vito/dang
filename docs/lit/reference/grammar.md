@@ -105,6 +105,16 @@ ExtendArgs    := '[' ExtendArg (Sep ExtendArg)* Sep? ']'   # Bag[a: Ordered!], B
 ExtendArg     := TypeParam | Type                          # all parameters, or all types
 ```
 
+A union names its members, or declares them in a body (see [#union-bodies]):
+
+```
+UnionDecl     := 'union' Symbol TypeParamList? '=' TypeRef ('|' TypeRef)*
+               | 'union' Symbol UnionBody                  # 'union' and the name on one line
+UnionBody     := '{' (UnionMember FormSep)* UnionMember? '}'   # at least one
+UnionMember   := Symbol ('{' (UnionField FormSep)* UnionField? '}')?   # braces hold at least one field
+UnionField    := Symbol ':' Type
+```
+
 Each form in use:
 
 ```dang
@@ -121,6 +131,9 @@ adding[a: Numeric!](xs: [a]!): a { xs.sum }
 
 type Bag[a] { let items: [a]! }
 extend type Bag[a: Numeric!] { sum: a { items.sum } }
+
+union Shape { Point; Circle { radius: Int! } }
+union Drawn[a] = Circle | Bag[a]
 
 [grid.length, tags["fruit"]!.length, origin.x, pick(1, 2), opt(4), largest([2, 7, 3]), adding([1, 2]), Bag([3, 4]).sum]
 ```
