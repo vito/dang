@@ -1,0 +1,7 @@
+# A nested type's name is free for a field to be encoded as, but only for one.
+type Paint {
+  enum Color { RED BLUE }
+
+  first: Int! @JSON.field(name: "Color") = 1
+  second: Int! @JSON.field(name: "Color") = 2
+}

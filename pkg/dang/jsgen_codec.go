@@ -488,7 +488,7 @@ func (g *jsGen) objectDesc(t *Type, none string) string {
 			}
 		}
 		for name, scheme := range mod.Bindings(PrivateVisibility) {
-			if isCodecDataField(scheme) {
+			if isCodecDataField(mod, name, scheme) {
 				accept(name)
 			}
 		}

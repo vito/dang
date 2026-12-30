@@ -1779,7 +1779,7 @@ func (s *strictDecode) noteUnknownKeys(obj map[string]any, mod *Type, params []s
 		accept(name)
 	}
 	for name, scheme := range mod.Bindings(PrivateVisibility) {
-		if isCodecDataField(scheme) {
+		if isCodecDataField(mod, name, scheme) {
 			accept(name)
 		}
 	}
