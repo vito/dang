@@ -1,0 +1,9 @@
+# A method goes in the braces of an alternative; the union has none of its own.
+union Event {
+  Started
+  Done {
+    code: Int!
+    ok: Boolean! { code == 0 }
+  }
+  describe(prefix: String!): String! { prefix }
+}
