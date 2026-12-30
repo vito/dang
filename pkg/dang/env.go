@@ -1061,6 +1061,21 @@ func (e *Type) LocalValueOrigin(name string) (BindingOrigin, bool) {
 	return origin, ok
 }
 
+// isScopeName reports whether name, bound in e's body, is only there for the
+// body's code to use: a type declared in it, or what an import in it brought
+// in. Such a name is a member of e's values (`T.State`) but no field of theirs,
+// so it is no part of their data: it isn't shown, encoded or decoded. It goes
+// by the declaration, as a field may hold such a namespace too, and may take
+// the name of an unqualified import.
+func (e *Type) isScopeName(name string) bool {
+	e = e.Origin()
+	if origin, ok := e.LocalValueOrigin(name); ok && origin.Kind == BindingOriginImport {
+		return true
+	}
+	origin, isType := e.LocalTypeOrigin(name)
+	return isType && origin.Kind != BindingOriginImport
+}
+
 func (e *Type) SetVisibility(name string, visibility Visibility) {
 	setIn(&e.visibility, name, visibility)
 }
