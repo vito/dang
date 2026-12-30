@@ -258,6 +258,10 @@ type jsClass struct {
 	// looping marks statics that may hold themselves, as one that is `[self]`
 	// does: what compares and encodes values looks out for them.
 	looping bool
+	// unlike marks a type whose values may hold what doesn't equal itself, so
+	// that its methods have to see a self of their own, as the interpreter's
+	// do: comparing it to the value they were called on tells.
+	unlike bool
 	// nested are the types declared in the type's body.
 	nested []*ObjectDecl
 	// A local type's class is emitted where it's declared (see localClass):
@@ -588,6 +592,10 @@ func (g *jsGen) emitClass(d *jsDecl) string {
 	if c.js != "" {
 		name = c.js
 	}
+	for _, f := range c.stored {
+		t := memberType(c.od.Inferred, f.Name.Name)
+		c.unlike = c.unlike || !isMethodType(t) && mayDifferFromItself(t)
+	}
 	fmt.Fprintf(&b, "class %s {\n", name)
 
 	// The constructor takes every stored field, in order.
@@ -673,9 +681,12 @@ func (g *jsGen) emitMethods(b *strings.Builder, d *jsDecl, c *jsClass) {
 			fn.names["self"] = 1
 		}
 		g.boundEmits(fn, &f.FunctionBase)
-		if c.looping {
+		switch {
+		case c.looping || c.unlike && c.meta != nil:
 			fn.emit("let self = $receiver(this);")
-		} else {
+		case c.unlike:
+			fn.emit("let self = $self(this);")
+		default:
 			fn.emit("let self = this;")
 		}
 		g.nestedTypes(fn, sc, c, f)

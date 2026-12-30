@@ -2,6 +2,7 @@ package dang
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/vito/dang/v2/pkg/hm"
@@ -76,6 +77,7 @@ func (g *jsGen) addStatics(owner *jsDecl, t *Type, body *Block) {
 		} else {
 			c.stored = append(c.stored, f)
 			c.looping = c.looping || mayHoldObjects(f.GetInferredType())
+			c.unlike = c.unlike || mayDifferFromItself(f.GetInferredType())
 		}
 	}
 	g.looping = g.looping || c.looping
@@ -97,6 +99,28 @@ func mayHoldObjects(t hm.Type) bool {
 		}
 	}
 	return tt.Kind != ScalarKind && tt.Kind != EnumKind
+}
+
+// mayDifferFromItself reports whether a value of type t may not equal itself:
+// NaN, a list or map that holds a function, or one that holds such a value. An
+// object always does, being the same one.
+func mayDifferFromItself(t hm.Type) bool {
+	switch v := baseType(t).(type) {
+	case nil, hm.TypeVariable, hm.NullableTypeVariable, *hm.FunctionType, hm.NullableFunctionType:
+		return true
+	case GraphQLListType:
+		return mayDifferFromItself(v.Type)
+	case *hm.UnionType:
+		return slices.ContainsFunc(v.Options, mayDifferFromItself)
+	case *Type:
+		for _, collection := range []*Type{ListTypeModule, MapTypeModule} {
+			if elem, ok := elemOf(collection, v); ok {
+				return mayDifferFromItself(elem)
+			}
+		}
+		return v == FloatType
+	}
+	return false
 }
 
 // recordType is js, a record just made of type t, saying how t is written, in a

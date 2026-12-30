@@ -151,6 +151,7 @@ compile test_enum_contextual_local_vs_import.dang: GraphQL the JS backend can't 
 pass test_enum_declaration.dang
 pass test_equality.dang
 pass test_equality_cycles.dang
+pass test_equality_identity.dang
 compile test_equality_literals.dang: GraphQL the JS backend can't compile: compiled to JS, GraphQL is only ever a query a host sends (a GraphQL.Query, from a query block), and this would have to run
 pass test_equality_types.dang
 compile test_error_taxonomy.dang: GraphQL the JS backend can't compile: compiled to JS, GraphQL is only ever a query a host sends (a GraphQL.Query, from a query block), and this would have to run

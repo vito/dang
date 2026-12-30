@@ -1,0 +1,179 @@
+# An object or a record equals itself, whatever it holds: a function, or a list
+# of them, which equals nothing, itself included. A method's `self` is another
+# object than the one it was called on, so those two compare by what they hold.
+let double(n: Int!): Int! { n * 2 }
+
+let triple(n: Int!): Int! { n * 3 }
+
+type Box {
+  n: Int!
+  let fs = [&double]
+
+  me: Box! { self }
+
+  same: Boolean! { self == self }
+
+  isIn(boxes: [Box!]!): Boolean! { boxes.contains(self) }
+
+  selves: Boolean! { [1, 2].map { _ => self }.uniq.length == 1 }
+
+  written: Boolean! {
+    let before = self
+    self.n = n
+    before == self
+  }
+}
+
+let b = Box(1)
+let alias = b
+
+# --- the same object ---
+assert { b == b }
+assert { !(b != b) }
+assert { b == alias }
+assert { [b].contains(b) }
+assert { [b, alias].uniq.length == 1 }
+assert { [Box(2), b].indexOf(b) == 1 }
+assert { [b] == [b] }
+assert { ["k": b] == ["k": b] }
+assert { {{held: [b]}} == {{held: [b]}} }
+
+let matched = case (b) {
+  Box(1) => "another"
+  b => "same"
+  else => "other"
+}
+assert { matched == "same" }
+
+# --- another one ---
+assert { b != Box(1) }
+assert { [b, Box(1)].uniq.length == 2 }
+assert { ![Box(1)].contains(b) }
+assert { [Box(1)].indexOf(b) == null }
+
+let rewritten = b
+rewritten.n = 1
+assert { rewritten != b }
+
+# --- self ---
+assert { b.same }
+assert { b.selves }
+assert { b.me != b }
+assert { b.me != b.me }
+assert { !b.isIn([b]) }
+assert { !b.written }
+
+let kept = b.me
+assert { kept == kept }
+
+# --- records ---
+let r = {{fs: [&double]}}
+let sameRecord = r
+assert { r == r }
+assert { r == sameRecord }
+assert { [r].contains(r) }
+assert { [r, r].uniq.length == 1 }
+assert { [r].indexOf(r) == 0 }
+assert { r != {{fs: [&double]}} }
+assert { r != {{fs: [&triple]}} }
+assert { {{held: r}} == {{held: r}} }
+
+# --- lists, maps and functions, which have no identity ---
+let fs = [&double]
+let byName = ["f": &double]
+assert { fs != fs }
+assert { ![fs].contains(fs) }
+assert { [fs, fs].uniq.length == 2 }
+assert { byName != byName }
+
+# --- NaN is as a function is ---
+type Reading {
+  value: Float!
+
+  me: Reading! { self }
+}
+
+let huge = 1e300 * 1e300
+let nan = huge - huge
+let reading = Reading(nan)
+assert { nan != nan }
+assert { reading == reading }
+assert { [reading, reading].uniq.length == 1 }
+assert { reading.me != reading }
+assert { Reading(1.5).me == Reading(1.5) }
+
+# --- a type parameter's values, and through an interface ---
+interface Shape {
+  me: Shape!
+}
+
+type Holder[a] implements Shape {
+  value: a
+
+  me: Holder[a]! { self }
+}
+
+let holder = Holder([&double])
+let number = Holder(1)
+assert { holder == holder }
+assert { holder.me != holder }
+assert { number.me == number }
+
+let shapes: [Shape!]! = [holder, number]
+assert { shapes.map { s => s == s } == [true, true] }
+assert { shapes.map { s => s.me == s } == [false, true] }
+
+# --- what holds none compares by its fields, itself or not ---
+type Point {
+  x: Int!
+
+  me: Point! { self }
+}
+
+assert { Point(1) == Point(1) }
+assert { Point(1).me == Point(1) }
+
+type Pair {
+  box: Box!
+}
+
+assert { Pair(b) == Pair(b) }
+assert { Pair(b) != Pair(Box(1)) }
+
+# --- statics that hold themselves, and a function ---
+type Listed {
+  self {
+    let all = [self]
+    let fs = [&hello]
+
+    hello(n: Int!): Int! { n }
+    first: Boolean! { all[0] == all[0] }
+    whole: Boolean! { [self] == all }
+    same: Boolean! { self == self }
+  }
+
+  x: Int!
+}
+
+assert { Listed.first }
+assert { !Listed.whole }
+assert { Listed.same }
+
+let made = [1, 2].map { n =>
+  type Inner {
+    self {
+      pub all = [self]
+      pub fs = [&double]
+    }
+
+    y: Int! = 2
+  }
+
+  Inner.all
+}
+
+assert { made[0] == made[0] }
+assert { made[0] != made[1] }
+assert { made.uniq.length == 2 }
+
+print(shapes.map { s => s.me == s })

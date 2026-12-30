@@ -277,6 +277,13 @@ function $receiver(o) {
   return $hide(Object.create(of), "$of", of);
 }
 
+// $self is the self that a method of o runs with where o may hold what doesn't
+// equal itself (see $eq): another object, as the interpreter's always is.
+function $self(o) {
+  const c = o.$clone();
+  return o.$made ? $hide(c, "$made", o.$made) : c;
+}
+
 // $recordType records on a record just made how its type is written, for
 // $holdsItself, where one of its fields may lead to such statics.
 function $recordType(rec, type) { return $hide(rec, "$type", type); }
@@ -723,8 +730,10 @@ function $scalarEq(a, b) {
 
 // ---- equality and ordering ----
 
-// No function equals any, itself included, nor does NaN, so what holds one
-// isn't equal to itself: only what holds nothing is without a look.
+// No function equals any, itself included, nor does NaN, so a list or map that
+// holds one isn't equal to itself. An object or a record is, whatever it holds;
+// but a method's self is another object than the one it was called on ($self,
+// $receiver), so that one is compared by what it holds.
 //
 // Statics may hold themselves (see $looping), and all else is immutable, so met
 // has the pairs of those compared so far: one met again counts as equal, as the
@@ -760,6 +769,7 @@ function $eq(a, b, met) {
     }
     return true;
   }
+  if (a === b) return true;
   const pa = Object.getPrototypeOf(a), pb = Object.getPrototypeOf(b);
   if (pa !== pb && !(pa.$class && pb.$class && (pa.$class === pb.$class || pa.$class.$base && pa.$class.$base === pb.$class.$base))) return false;
   if (pa === Object.prototype) {
