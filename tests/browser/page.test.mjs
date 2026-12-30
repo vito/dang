@@ -334,7 +334,8 @@ for (const name of BROWSERS) {
     after(() => browser?.close());
 
     // open opens the app at it, at an address of it, closing it when the test
-    // ends. page.errors are what it reported, but for the requests that fail.
+    // ends. page.errors are what it reported, but for the requests that fail, as
+    // those cut off by leaving do: WebKit says access control did it.
     async function open(t, it, address = "", { held = false, rows = ROWS, ...options } = {}) {
       it.reset();
       Object.assign(it, { held, rows });
@@ -343,8 +344,9 @@ for (const name of BROWSERS) {
       context.setDefaultTimeout(TIMEOUT);
       const page = await context.newPage();
       page.errors = [];
-      page.on("pageerror", (err) => page.errors.push(String(err)));
-      page.on("console", (m) => m.type() === "error" && !/favicon|Failed to load resource/.test(m.location().url + m.text()) && page.errors.push(m.text()));
+      const report = (what, from = "") => /favicon|Failed to load resource|due to access control checks/.test(from + what) || page.errors.push(what);
+      page.on("pageerror", (err) => report(String(err)));
+      page.on("console", (m) => m.type() === "error" && report(m.text(), m.location().url));
       await page.addInitScript(inPage);
       await page.goto(it.page + address);
       return page;
@@ -555,6 +557,19 @@ for (const name of BROWSERS) {
           await page.goto(it.page + odd);
           await step(0, odd);
         }
+        // Two clicks are two steps, and two to go back, also when the second comes
+        // before the page has answered the first.
+        for (const slow of mode === "server" ? [0, 100] : [0]) {
+          it.slow = slow;
+          await page.goto(it.page);
+          await step(1, "");
+          await page.getByRole("button", { name: "Next" }).dblclick();
+          await step(3, "?step=3");
+          for (const [n, address] of [[2, "?step=2"], [1, ""]]) {
+            await page.goBack();
+            await step(n, address);
+          }
+        }
         assert.deepEqual(page.errors, []);
       });
 
@@ -679,12 +694,13 @@ for (const name of BROWSERS) {
           assert.deepEqual(page.errors, []);
         });
 
-        test("goes to a row and back without the app or the service", async (t) => {
+        test("goes to a row and back without loading anything", async (t) => {
           const page = await start(t);
           await page.evaluate(() => (window.same = true));
           await frames(page);
           const sent = [];
-          page.on("request", (r) => sent.push(r.url()));
+          // With --server, the page posts where it is.
+          page.on("request", (r) => (mode === "server" && r.method() === "POST") || sent.push(r.url()));
           // One in sight, or the driver would scroll to it first.
           await page.locator("#sighting-b4 a").first().click();
           await page.waitForURL("**/#sighting-b4");
@@ -716,6 +732,20 @@ for (const name of BROWSERS) {
           await page.waitForFunction(() => !document.querySelector(".state").textContent.includes("Looking"));
           await frames(page);
           near(await scrollY(page), 0);
+          assert.equal(await text(page, "notice"), "");
+          assert.deepEqual(page.errors, []);
+        });
+
+        test("goes to that row also if the order was changed before it came", async (t) => {
+          const [page, rows] = await hold(t, "#sighting-b120");
+          await sort(page).click();
+          await page.click("#sort-species");
+          await page.waitForURL("**/?sort=species#sighting-b120");
+          rows.answer();
+          await listed(page);
+          await page.waitForFunction(() => scrollY > 0);
+          const y = await top(page, "sighting-b120");
+          assert.ok(y >= 0 && y < 60, `the row is at ${y}`);
           assert.equal(await text(page, "notice"), "");
           assert.deepEqual(page.errors, []);
         });
@@ -786,6 +816,60 @@ for (const name of BROWSERS) {
           assert.equal(await page.evaluate(() => listening.scroll ?? 0), 0);
         };
 
+        // The driver's own reload starts over at the top in some browsers.
+        const reload = async (page) => {
+          const loaded = page.waitForEvent("load");
+          await page.evaluate(() => void setTimeout(() => location.reload()));
+          await loaded;
+        };
+
+        test("has the order the menu gave it in its address", async (t) => {
+          const page = await start(t, "?place=&sort=recorded&x=1");
+          const length = await page.evaluate(() => history.length);
+          await sort(page).click();
+          await page.click("#sort-species");
+          await page.waitForURL("**/?place=&sort=species&x=1");
+          assert.equal(await page.evaluate(() => history.length), length);
+          const was = await deep(page, "sighting-b150");
+          await elsewhere(page);
+          await back(page);
+          await shows(page);
+          await says(page, "shown", "Birds seen anywhere, by species");
+          await same(page, was);
+          it.held = false;
+          await reload(page);
+          await shows(page);
+          await says(page, "shown", "Birds seen anywhere, by species");
+          await same(page, was);
+          // A link to a row adds an entry, which keeps the order it had.
+          await page.evaluate(() => scrollTo(0, 0));
+          await page.locator("#list li a").first().click();
+          await page.waitForURL("**/?place=&sort=species&x=1#sighting-*");
+          const { hash } = new URL(page.url());
+          await page.evaluate(() => scrollTo(0, 0));
+          await sort(page).click();
+          await page.click("#sort-place");
+          await page.waitForURL(`**/?place=&sort=place&x=1${hash}`);
+          await page.goBack();
+          await says(page, "shown", "Birds seen anywhere, by species");
+          assert.ok(page.url().endsWith("&sort=species&x=1"), page.url());
+          await page.goForward();
+          await says(page, "shown", "Birds seen anywhere, by place");
+          assert.deepEqual(page.errors, []);
+        });
+
+        test("left before any rows came, can still get them", async (t) => {
+          const [page] = await hold(t, "?place=wood");
+          await elsewhere(page);
+          await back(page);
+          await says(page, "shown", "Birds seen at wood, as recorded");
+          it.held = false;
+          await page.getByRole("button", { name: "Look again" }).click();
+          await listed(page);
+          assert.deepEqual(it.places, ["wood"]);
+          assert.deepEqual(page.errors, []);
+        });
+
         test("returns to where the visitor was, with the rows still to come", async (t) => {
           const page = await start(t, "?sort=species");
           const was = await deep(page, "sighting-b150");
@@ -829,19 +913,24 @@ for (const name of BROWSERS) {
           const page = await start(t);
           const was = await deep(page, "sighting-b150");
           it.held = true;
-          // The driver's own reload starts over at the top in some browsers.
-          const loaded = page.waitForEvent("load");
-          await page.evaluate(() => void setTimeout(() => location.reload()));
-          await loaded;
+          await reload(page);
           (await asked()).fail();
           const said = page.locator(".state", { hasText: "Not listed: the service answered 503" });
           await said.waitFor();
           await page.waitForFunction((y) => Math.abs(scrollY - y) <= 1, was.y);
           const box = await said.boundingBox();
           assert.ok(box.y >= 0 && box.y < 100, `it says so at ${box.y}`);
-          await page.getByRole("button", { name: "Look again" }).click();
-          (await asked()).answer();
+          // From the keyboard, whose place is kept too.
+          const again = page.getByRole("button", { name: "Look again" });
+          const focused = () => again.evaluate((el) => el === document.activeElement);
+          await again.focus();
+          await page.keyboard.press("Enter");
+          const rows = await asked();
+          await page.locator(".state", { hasText: "Looking" }).waitFor();
+          assert.equal(await focused(), true, "while looking");
+          rows.answer();
           await shows(page);
+          assert.equal(await focused(), true, "with the rows there");
           await same(page, was);
           assert.deepEqual(page.errors, []);
         });
@@ -1003,6 +1092,20 @@ for (const name of BROWSERS) {
           assert.deepEqual(page.errors, []);
         });
 
+        test("a menu left open with the page is closed on the return", async (t) => {
+          const page = await start(t, "", few);
+          await sort(page).click();
+          await focused(page, "sort-recorded");
+          await elsewhere(page);
+          await back(page);
+          await shows(page);
+          await closed(page);
+          await page.click("[name=place]");
+          await page.keyboard.type("po");
+          assert.equal(await page.inputValue("[name=place]"), "po");
+          assert.deepEqual(page.errors, []);
+        });
+
         test("takes keys as fast as they come, and none from the pointer", async (t) => {
           const page = await start(t, "", few);
           it.slow = mode === "server" ? 100 : 0;
@@ -1014,6 +1117,12 @@ for (const name of BROWSERS) {
             await closed(page);
             await focused(page, "sort-button");
           }
+          // Sorted, and opened again at that, before the address has it.
+          for (const key of ["ArrowDown", "ArrowDown", "Enter", "Enter", "ArrowDown", "Enter"]) await page.keyboard.press(key);
+          await page.waitForURL("**/?sort=place");
+          await says(page, "shown", "Birds seen anywhere, by place");
+          await closed(page);
+          await focused(page, "sort-button");
           await page.keyboard.press("ArrowDown");
           await focused(page, "sort-recorded");
           for (const id of ["place", "species"]) await page.hover(`#sort-${id}`);
