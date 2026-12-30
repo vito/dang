@@ -1,0 +1,10 @@
+import Http
+
+# The Http library posts text: an object, whose function JSON would leave out
+# without a word, isn't taken for it, however it is passed.
+type Label { &text(n: Int!): String! }
+type Note { title: String!; label: Label! }
+
+let note = Note("a", Label { n => "no ${n}" })
+let named = Http.post("/api/notes", bodyJSON: note)
+let placed = Http.post("/api/notes", {{note}})

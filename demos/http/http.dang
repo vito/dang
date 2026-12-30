@@ -1,0 +1,75 @@
+# A library for web apps to read and write JSON over HTTP, on the page's own
+# origin, with JavaScript of its own, http.mjs (see "Requests of the page's
+# origin" in the web app reference). demos/web/sightings is an app using it.
+#
+# The page sends the requests, also when the component runs on a server.
+import Web
+
+"""
+What the service answered, whatever its status: look at that before decoding
+body, which is the text it sent, "" if none. statusText is "" over HTTP/2.
+"""
+type Response {
+  status: Int!
+  statusText: String!
+  body: String!
+}
+
+"""
+The command getting path, with query's values, each name's in order:
+`Http.get("/api/sightings", query: ["place": ["pond", "wood"]])` asks for
+/api/sightings?place=pond&place=wood.
+
+path is one of the page's origin, whole and as it is sent, "/api/sightings":
+nothing in query changes where the request goes. Give apps a function with the
+path in it, and only query to fill in.
+
+Any response is the answer, a 404 or a 500 too. Without a whole one within
+timeoutMs, it is a HostError, for rescuing, whose name says why:
+
+- RequestError: path or timeoutMs isn't one this takes, or what post is to send
+  isn't JSON. Nothing was sent.
+- NetworkError: no response came, or it was cut off.
+- TimeoutError: the response wasn't all here in time. The page stops waiting,
+  and closes the request.
+- RedirectError: the service sent the page elsewhere, which it doesn't follow.
+"""
+get(
+  path: String!,
+  query: Map[[String!]!]! = [:],
+  timeoutMs: Int! = 30000,
+): Cmd[Response!]! {
+  let pairs = query.keys.flatMap { name =>
+    (query[name] ?? []).map { value => [name, value] }
+  }
+  hostCommand("./http.mjs", "get", {{path, query: pairs, timeoutMs}}, rendered: false) { r =>
+    r :: Response!
+  }
+}
+
+"""
+The command posting bodyJSON, JSON text, to path, once and as it is written. path,
+timeoutMs, the answer and the errors are as get's.
+
+It takes text, not a value to encode, for the caller to say what is sent. Give
+apps a function that takes what the service needs, and encodes a record of it:
+
+    let posting(key: String!, species: String!): Cmd[Response!]! {
+      Http.post("/api/sightings", bodyJSON: JSON.encode({{key, species}}))
+    }
+
+JSON.encode of an object instead has its let fields too, and leaves out any
+function in it, without a word.
+
+After any error but a RequestError, the service may have done what it was asked:
+closing a request undoes nothing. Read what it has, rather than post again.
+
+A browser may still send it twice by itself, where a connection it used before
+is cut without a response. If that matters, send a key made for this command
+(UUID.v4), and have the service keep what comes with one key once.
+"""
+post(path: String!, bodyJSON: String!, timeoutMs: Int! = 30000): Cmd[Response!]! {
+  hostCommand("./http.mjs", "post", {{path, bodyJSON, timeoutMs}}, rendered: false) { r =>
+    r :: Response!
+  }
+}
