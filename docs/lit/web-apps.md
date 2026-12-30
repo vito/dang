@@ -54,8 +54,8 @@ past that fails with an error, and the app runs on.
 
 More complete apps live in the repository: a todo list, counters, a clock, a
 search over GraphQL, a box measured with a library's JavaScript, a list read and
-added to over HTTP ([`demos/web`][web-demos]), and a GitHub dashboard
-([`demos/ghdash`][ghdash]).
+added to over HTTP, one searched and sorted by its address, steps with an address
+each ([`demos/web`][web-demos]), and a GitHub dashboard ([`demos/ghdash`][ghdash]).
 [#write-a-web-app] builds one step by step.
 
 [web-demos]: https://github.com/vito/dang/tree/main/demos/web
@@ -523,6 +523,202 @@ answers a request for anything else, a whole URL or `//host/…`, with a 400.
 With `--server`, a page left while a request is on its way may come back, on Back,
 to an app that still waits for it, since nothing told its runtime otherwise. Give
 the visitor a way on: another read, or to stop waiting for a write.
+
+## Addresses {#web-addresses}
+
+**Links and forms are the browser's.** Nothing here handles them for you, or keeps
+them from loading a page. So write them as on any site, `a(href: …)` and
+`form(method: FormMethod.GET)`, and opening one in a tab, copying it, reloading,
+Back and Forward work as they do anywhere. Another page load costs little: the
+browser has the scripts already.
+
+What an app needs then is where the page is, as it loads. The repository has
+libraries for that, experimental as what they are built on. Copy the one you need
+beside your app:
+
+| | For | Listens | Example |
+|---|---|---|---|
+| [`demos/page`][page] | an app whose links and forms load pages | no | [`demos/web/logbook`][logbook] |
+| [`demos/history`][history] | one that changes its address and stays | to Back and Forward, while its element is in the view | [`demos/web/steps`][steps] |
+
+[page]: https://github.com/vito/dang/tree/main/demos/page
+[history]: https://github.com/vito/dang/tree/main/demos/history
+[logbook]: https://github.com/vito/dang/tree/main/demos/web/logbook
+[steps]: https://github.com/vito/dang/tree/main/demos/web/steps
+
+Take the first unless the page has something to lose by loading again, such as
+what is typed in it.
+
+### Pages with an address {#web-page}
+
+`Page.here` reads the address: its parameters, its fragment, and whether the
+visitor is `returning`, by Back, Forward or a reload. Start with it, and ask for
+what the address says once it answers:
+
+```dang
+type Search implements Component[Msg!] {
+  here: Here = null
+
+  update(msg: Msg!): Search! {
+    case (msg) {
+      s: Start! => { emit Page.here.map { h => Arrived(h) } }
+      a: Arrived! => {
+        here = a.here
+        emit Http.get("/api/sightings", query: ["place": [a.here.param("place") ?? ""]]).map { … }
+      }
+      # …
+    }
+    self
+  }
+}
+
+let app = start(Search, init: Start)
+```
+
+A form whose `method` is `GET` puts its fields in the address as it is sent, and
+the app reads them on the page that loads. What is typed and not sent is in no
+address, and goes when the page is left.
+
+**A fragment names what isn't there yet,** when a list comes after the page has
+loaded: the browser looked for it, and gave up. Emit `Page.reveal` with the view
+that has the list. It goes there once a load, unless the visitor has scrolled by
+then, or is returning. If nothing has that id it is an error to rescue: say so.
+
+**On Back, a browser returns to where the visitor was as the page loads,** with the
+list still to come. If the page is short then, that is at its top. So give the list
+its space first:
+
+```dang
+let list: View[Msg!]! {
+  if (rows != null) {
+    ul { rows.map { r => li(key: r.id, r.name) } }
+  } else {
+    # Until the page says whether it returns, too: see below.
+    let tall = here.returning ?? true
+    div(style: if (tall) { "min-height: 10000000px" } else { null }) {[
+      p(problem ?? "Looking…", role: "status", style: "position: sticky; top: 0"),
+    ]}
+  }
+}
+```
+
+The browser goes to its own position in that, and the rows take its place around
+the visitor. Nothing scrolls the page, so a visitor who scrolls meanwhile stays
+where they went, and there is nothing kept in the history, and nothing to clean up.
+
+- **Keep the space when the list fails to load,** with what went wrong and a way to
+  try again in a `sticky` line, which is in sight wherever the visitor is. Leaving a
+  page fails its requests, and a page that shrinks then loses its place.
+- **Have it in the first view.** With `--server`, the browser may be done before the
+  app hears that the visitor is `returning`. A new visitor sees a long scrollbar for
+  that moment.
+- **Drop it on any other load.** A page ten million pixels tall is no place to wait.
+- **It returns to a position, not a row.** If rows were added above, others are there.
+- **Firefox** makes nothing taller than about 8.9 million pixels, and may forget the
+  position if the visitor leaves again the instant they are back.
+- **Where a browser kept the page in memory,** it is as it was left, and nothing runs
+  again.
+
+With `--server`, a visitor who goes back may see the page as it first was for a
+moment, until the server answers. What they click or type in it before then can be
+lost.
+
+### Addresses within a page {#web-history}
+
+`History.push` changes the page's address, and adds an entry for Back, without
+loading anything. Then Back loads nothing either, so something must hear of it
+for as long as the app runs, which no command does: a command answers once. What
+does is an element, `follow`, whose events go to the app as a button's do:
+
+```dang
+type Steps implements Component[Msg!] {
+  address: Address = null
+
+  update(msg: Msg!): Steps! {
+    case (msg) {
+      s: Start! => { emit History.begin }
+      n: Next! => { emit History.push("?step=2").map { a => Moved(a) }.rescuing { e => Failed(e.message) } }
+      m: Moved! => { address = m.address }
+      # …
+    }
+    self
+  }
+
+  view: View[Msg!]! {
+    section {[
+      History.follow(address) { a => Moved(a) },
+      # …
+    ]}
+  }
+}
+
+let app = start(Steps, init: Start)
+```
+
+- **Show what the page says, never what was asked for.** The address is changed when
+  `push` answers, and may not be: it is an error to rescue if it is of another page,
+  or another path of this one, which `push` can't go to, or if the browser refuses.
+- **Every step is heard, in order,** also of several quick ones, over a slow
+  connection, and after one the app failed on. When the app starts, and when it shows
+  another address than the page has, it hears where the page is. So it may hear the
+  same twice.
+- **It listens while it is in the view.** Take it out, and it stops. Put it back,
+  and it says where the page is if that has changed. Keep it in one place, or give
+  it a `key`.
+- **Emit `begin` from the first message only,** which a page that is gone back to
+  sends again.
+- **Two entries with one address are the same to the app.** Put in the address what
+  tells them apart.
+- `replace` changes the address of the entry there is. Use it for what Back
+  shouldn't stop at.
+- An address has to work by itself too: it may be opened in another tab. As the
+  path never changes, whatever serves the app needs no rule for it.
+
+## Focus, keys and measurements {#web-input}
+
+[`demos/layout`][layout] asks the page for what a view can't say, once it is there:
+no delay to guess. Its answer is of that moment, and by the time the app hears of it,
+the view may be another.
+
+- `measure(selector)` and `viewport` say how big things are, and where.
+  `bringIntoView(selector)` scrolls to an element, no further than it takes.
+- `focusOn(selector)` moves the focus. It is an error if it can't, unlike Web's
+  `focus`.
+- `focusLeaves(selector)` waits for the focus to go elsewhere, once, to close what
+  was opened.
+
+**Name an element by what it is,** `#row-12`, never by where: if it is gone, that is
+a `NotFoundError` to rescue, and no other is taken for it. **Number what you ask
+for,** and ignore an answer to a question the app is no longer asking, such as
+where a menu fits that has been closed. No element is ever an answer: the app gets
+numbers and text.
+
+**A key's handler is for keys the app takes from the browser.** `onKeydown` takes a
+map from names to messages, and what is in it does nothing else: the page doesn't
+scroll, the form isn't sent, no character is typed. So:
+
+- Leave Tab, and letters, out. A key counts with Ctrl, Alt, Shift or Command held
+  too, and its message doesn't say so.
+- Leave Enter out of a map around a text field. While a word is being composed, as in
+  Japanese, Enter ends that, and a message can't tell. Send a form's `onSubmit`
+  instead, or let the form load its page.
+- Use real `button`s and `a`s: what Enter and Space do on them, focus and names for
+  screen readers come with them.
+- **Keep where a menu is in the component,** and have the focus follow. With
+  `--server`, keys can come faster than views: Enter should choose what the app is
+  at, not what has the focus by then. Keys go to the view the page shows, so one that
+  isn't in its map yet is the browser's.
+
+`demos/web/logbook` has a menu like that, opened, moved in, chosen from and closed with
+the keyboard, which goes above its button where there is no room below, and keeps
+the pinned row in sight when it sorts the list.
+
+What a command answers, it answers once. For what goes on, a window being resized, a
+pointer moving, a selection changing, there is no source yet: ask again when it
+matters, as the menu does each time it opens, and leave the rest to CSS.
+
+All of this works in both modes of `dang serve`, and in what `dang build --target web`
+writes, whose `commands.js` has these libraries' JavaScript.
 
 ## The web target {#web-target}
 
