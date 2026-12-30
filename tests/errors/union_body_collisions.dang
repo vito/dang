@@ -1,0 +1,36 @@
+# An alternative in a union's body is always a type of its own: the name can't be
+# that of anything else declared beside it, before or after.
+type Circle {
+  radius: Float!
+}
+
+union Shape {
+  Circle
+  Square { side: Float! }
+  Square { side: Float! }
+  Shape
+  corners { count: Int! }
+  Label
+}
+
+let corners = 4
+
+interface Label {
+  text: String!
+}
+
+union Sign {
+  Label2
+  Square
+}
+
+# In a type's body too.
+type Board {
+  type Red {}
+  union Color { Red; Blue }
+}
+
+# A directive is named apart, and is never what a name is already declared as.
+directive @Label2 on OBJECT
+
+directive @Square on OBJECT

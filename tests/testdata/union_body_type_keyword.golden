@@ -1,0 +1,11 @@
+[1m[31mError:[0m syntax error: leave out `type`: each alternative in a union's body declares one
+  [2m[34m--> errors/union_body_type_keyword.dang:3:3[0m
+ [2m    |[0m
+ [2m  1 | union Event {[0m
+ [2m  2 |   Started[0m
+ [2m[34m[1m  3 | [0m  type Done { code: Int! }
+[2m         [31m^^^^[0m
+ [2m  4 | }[0m
+ [2m  5 | [0m
+ [2m    |[0m
+

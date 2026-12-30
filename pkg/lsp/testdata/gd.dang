@@ -47,5 +47,25 @@ extend type Person {
 
 Person("a", 1).greeting # test: ^fggd => ┃greeting: String! { "hi " + name }
 
+# a type declared in a union's body, its field, and a type the body names
+union Happening { Nothing; Something { who: Person! } }
+
+union Meeting {
+  Met { them: Person! } # test: ^fPgd => type ┃Person {
+
+  Missed {
+    times: Int!
+
+    excuse(reason: String!): String! { reason }
+
+    again: Int! { times + 1 } # test: ^2ftgd => ┃times: Int!
+  }
+}
+
+Nothing # test: ^gd => { ┃Nothing;
+Something(Person("a", 1)) # test: ^gd => ; ┃Something { who: Person! }
+Something(Person("a", 1)).who # test: ^fwgd => { ┃who: Person! }
+Missed(1).excuse("rain") # test: ^2fegd => ┃excuse(reason: String!): String! { reason }
+
 # cross-file: multiply(...) is declared in hover.dang
 multiply # test: ^gd => ┃multiply(x: Int!, y: Int!): Int! {
