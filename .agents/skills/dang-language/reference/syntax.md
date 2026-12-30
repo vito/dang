@@ -179,7 +179,7 @@ TypeParamList := '[' TypeParam (Sep TypeParam)* Sep? ']'  # right after a functi
 TypeParam     := Word ('!' | ':' Bound ('&' Bound)*)?     # a single lowercase letter; `!` asks for a non-null type
 Bound         := NamedType '!'?                           # Ordered or Numeric
 UnionDecl     := 'union' Symbol (TypeParamList? '=' TypeRef ('|' TypeRef)* | '{' (Member FormSep)* Member? '}')
-Member        := Symbol ('{' (Symbol ':' Type FormSep)* (Symbol ':' Type)? '}')?   # declares a type (objects.md "Unions")
+Member        := DocString? Directive* Symbol Implements? Directive* Block?   # declares a type, without the word `type` (objects.md "Unions")
 ExtendDecl    := 'extend' 'type' Symbol ('[' (TypeParam | Type) (Sep (TypeParam | Type))* ']')? Block   # `extend` is a name anywhere but before `type`
 ```
 

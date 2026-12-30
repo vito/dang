@@ -293,15 +293,24 @@ union Aquarium = Cat | Fish
 ### Declaring the members too {#union-bodies}
 
 When a set of types only makes sense together, a union can declare them in
-its body. Each member is a name, followed by its fields in braces if it has
-any:
+its body. Each member is written like a type, without the word `type`, and
+one that holds nothing needs no braces:
 
 ```dang
 union Event {
   Started
   DownloadProgress { percent: Int!; url: String! }
   BuildProgress { percent: Int!; step: String! }
-  Log { message: String! }
+
+  """
+  Something worth telling.
+  """
+  Log {
+    message: String!
+    level: Int! = 0
+
+    label: String! { `${level}: ${message}` }
+  }
 }
 
 let events: [Event!]! = [
@@ -315,7 +324,7 @@ events.map { event =>
     s: Started! => "started"
     d: DownloadProgress! => `${d.url}: ${d.percent}%`
     b: BuildProgress! => `${b.step}: ${b.percent}%`
-    l: Log! => l.message
+    l: Log! => l.label
   }
 }
 ```
@@ -327,7 +336,16 @@ all, and means exactly the same:
 type Started {}
 type DownloadProgress { percent: Int!; url: String! }
 type BuildProgress { percent: Int!; step: String! }
-type Log { message: String! }
+
+"""
+Something worth telling.
+"""
+type Log {
+  message: String!
+  level: Int! = 0
+
+  label: String! { `${level}: ${message}` }
+}
 
 union Event = Started | DownloadProgress | BuildProgress | Log
 ```
@@ -357,19 +375,23 @@ type Circle { radius: Float! }
 union Shape { Circle; Square { side: Float! } }
 ```
 
-The body holds nothing but members, and their braces nothing but `name: Type`
-fields:
+The body itself holds nothing but members. Whatever a type may have goes with
+the member it belongs to: docstrings, directives and `implements` before its
+braces, and fields, defaults and methods inside them. The union has no fields
+or methods of its own:
 
 ```dang-failure
 union Shape {
-  Square { side: Float!; area: Float! { side * side } }
+  Square { side: Float! }
+
+  area: Float! { side * side }
 }
 ```
 
 Which form to use:
 
-- `union Name { … }` for types that belong to this union and only hold data, such as the events or messages of one program
-- `union Name = A | B` for types that already exist or stand on their own: ones with methods, defaults, docstrings, directives or an `implements` clause, ones from an import or another file, and generic ones. A union with type parameters has no body
+- `union Name { … }` for types that belong to this union, such as the events or messages of one program
+- `union Name = A | B` for types that already exist or stand on their own: ones from an import or another file, ones several unions share, and generic ones. A union with type parameters has no body, and the members in a body take none either
 
 The two don't mix in one union.
 
