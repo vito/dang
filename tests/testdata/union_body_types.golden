@@ -1,0 +1,159 @@
+11 inference errors:
+
+Error 1:
+[1m[31mError:[0m type "Strin" not found; did you mean "String"?
+  [2m[34m--> errors/union_body_types.dang:11:21[0m
+ [2m    |[0m
+ [2m  9 | [0m
+ [2m 10 | union Broken {[0m
+ [2m[34m[1m 11 | [0m  Misspelled { url: Strin! }
+[2m                           [31m^^^^^[0m
+ [2m 12 |   Twice { code: Int!; code: String! }[0m
+ [2m 13 | }[0m
+ [2m    |[0m
+
+
+Error 2:
+2 inference errors:
+
+Error 1:
+[1m[31mError:[0m FieldDecl.Infer: "code" already defined as String!, trying to redefine as Int!
+  [2m[34m--> errors/union_body_types.dang:12:11[0m
+ [2m    |[0m
+ [2m 10 | union Broken {[0m
+ [2m 11 |   Misspelled { url: Strin! }[0m
+ [2m[34m[1m 12 | [0m  Twice { code: Int!; code: String! }
+[2m                 [31m^^^^^^^^^^[0m
+ [2m 13 | }[0m
+ [2m 14 | [0m
+ [2m    |[0m
+
+
+Error 2:
+[1m[31mError:[0m FieldDecl.Infer: "code" already defined as Int!, trying to redefine as String!
+  [2m[34m--> errors/union_body_types.dang:12:23[0m
+ [2m    |[0m
+ [2m 10 | union Broken {[0m
+ [2m 11 |   Misspelled { url: Strin! }[0m
+ [2m[34m[1m 12 | [0m  Twice { code: Int!; code: String! }
+[2m                             [31m^^^^^^^^^^^^^[0m
+ [2m 13 | }[0m
+ [2m 14 | [0m
+ [2m    |[0m
+
+
+Error 3:
+[1m[31mError:[0m missing required argument: "url"
+  [2m[34m--> errors/union_body_types.dang:15:15[0m
+ [2m    |[0m
+ [2m 13 | }[0m
+ [2m 14 | [0m
+ [2m[34m[1m 15 | [0mlet missing = Progress(1)
+[2m                     [31m^^^^^^^^^^^[0m
+ [2m 16 | let wrong = Done("0")[0m
+ [2m 17 | let null_ = Log(null)[0m
+ [2m    |[0m
+
+
+Error 4:
+[1m[31mError:[0m cannot use String! as Int!
+  [2m[34m--> errors/union_body_types.dang:16:18[0m
+ [2m    |[0m
+ [2m 14 | [0m
+ [2m 15 | let missing = Progress(1)[0m
+ [2m[34m[1m 16 | [0mlet wrong = Done("0")
+[2m                        [31m^^^[0m
+ [2m 17 | let null_ = Log(null)[0m
+ [2m 18 | let extra = Started(1)[0m
+ [2m    |[0m
+
+
+Error 5:
+[1m[31mError:[0m cannot use a? as String!
+  [2m[34m--> errors/union_body_types.dang:17:17[0m
+ [2m    |[0m
+ [2m 15 | let missing = Progress(1)[0m
+ [2m 16 | let wrong = Done("0")[0m
+ [2m[34m[1m 17 | [0mlet null_ = Log(null)
+[2m                       [31m^^^^[0m
+ [2m 18 | let extra = Started(1)[0m
+ [2m 19 | let field = Done(0).cod[0m
+ [2m    |[0m
+
+
+Error 6:
+[1m[31mError:[0m too many positional arguments: got 1, expected at most 0
+  [2m[34m--> errors/union_body_types.dang:18:13[0m
+ [2m    |[0m
+ [2m 16 | let wrong = Done("0")[0m
+ [2m 17 | let null_ = Log(null)[0m
+ [2m[34m[1m 18 | [0mlet extra = Started(1)
+[2m                   [31m^^^^^^^^^^[0m
+ [2m 19 | let field = Done(0).cod[0m
+ [2m 20 | let unknown: Event! = Finished[0m
+ [2m    |[0m
+
+
+Error 7:
+[1m[31mError:[0m field "cod" not found in Done; did you mean "code"?
+  [2m[34m--> errors/union_body_types.dang:19:13[0m
+ [2m    |[0m
+ [2m 17 | let null_ = Log(null)[0m
+ [2m 18 | let extra = Started(1)[0m
+ [2m[34m[1m 19 | [0mlet field = Done(0).cod
+[2m                   [31m^^^^^^^^^^^[0m
+ [2m 20 | let unknown: Event! = Finished[0m
+ [2m 21 | [0m
+ [2m    |[0m
+
+
+Error 8:
+[1m[31mError:[0m "Finished" not found
+  [2m[34m--> errors/union_body_types.dang:20:23[0m
+ [2m    |[0m
+ [2m 18 | let extra = Started(1)[0m
+ [2m 19 | let field = Done(0).cod[0m
+ [2m[34m[1m 20 | [0mlet unknown: Event! = Finished
+[2m                             [31m^^^^^^^^[0m
+ [2m 21 | [0m
+ [2m 22 | let partly(e: Event!): Int! {[0m
+ [2m    |[0m
+
+
+Error 9:
+[1m[31mError:[0m cannot use Other! as Event!
+  [2m[34m--> errors/union_body_types.dang:40:21[0m
+ [2m    |[0m
+ [2m 38 | }[0m
+ [2m 39 | [0m
+ [2m[34m[1m 40 | [0mlet other: Event! = Other
+[2m                           [31m^^^^^[0m
+ [2m 41 | [0m
+ [2m    |[0m
+
+
+Error 10:
+[1m[31mError:[0m return type mismatch: declared Int!, inferred Int
+  [2m[34m--> errors/union_body_types.dang:22:29[0m
+ [2m    |[0m
+ [2m 20 | let unknown: Event! = Finished[0m
+ [2m 21 | [0m
+ [2m[34m[1m 22 | [0mlet partly(e: Event!): Int! {
+[2m                                   [31m^[0m
+ [2m 23 |   case (e) {[0m
+ [2m 24 |     s: Started! => 0[0m
+ [2m    |[0m
+
+
+Error 11:
+[1m[31mError:[0m type Other is not a member of union Event
+  [2m[34m--> errors/union_body_types.dang:35:8[0m
+ [2m    |[0m
+ [2m 33 |   case (e) {[0m
+ [2m 34 |     d: Done! => d.code[0m
+ [2m[34m[1m 35 | [0m    o: Other! => 1
+[2m              [31m^^^^^[0m
+ [2m 36 |     else => 0[0m
+ [2m 37 |   }[0m
+ [2m    |[0m
+

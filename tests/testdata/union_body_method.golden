@@ -1,0 +1,11 @@
+[1m[31mError:[0m syntax error: an alternative in a union's body only has fields, each written `name: Type`; for anything else, declare it as a `type` of its own, and name it in `union Name = A | B`
+  [2m[34m--> errors/union_body_method.dang:5:5[0m
+ [2m    |[0m
+ [2m  3 |   Done {[0m
+ [2m  4 |     code: Int![0m
+ [2m[34m[1m  5 | [0m    ok: Boolean! { code == 0 }
+[2m           [31m^^[0m
+ [2m  6 |   }[0m
+ [2m  7 | }[0m
+ [2m    |[0m
+

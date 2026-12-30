@@ -1,0 +1,40 @@
+# The types declared in a union's body are checked like any others, where they are
+# written.
+union Event {
+  Started
+  Progress { percent: Int!; url: String! }
+  Log { message: String!; tags: [String!] }
+  Done { code: Int! }
+}
+
+union Broken {
+  Misspelled { url: Strin! }
+  Twice { code: Int!; code: String! }
+}
+
+let missing = Progress(1)
+let wrong = Done("0")
+let null_ = Log(null)
+let extra = Started(1)
+let field = Done(0).cod
+let unknown: Event! = Finished
+
+let partly(e: Event!): Int! {
+  case (e) {
+    s: Started! => 0
+    p: Progress! => p.percent
+    l: Log! => 1
+  }
+}
+
+type Other {}
+
+let never(e: Event!): Int! {
+  case (e) {
+    d: Done! => d.code
+    o: Other! => 1
+    else => 0
+  }
+}
+
+let other: Event! = Other

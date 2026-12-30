@@ -3721,7 +3721,7 @@
     "fields": {
       "block": {
         "multiple": false,
-        "required": true,
+        "required": false,
         "types": [
           {
             "type": "block",
@@ -3735,6 +3735,16 @@
         "types": [
           {
             "type": "prefix_directive_application",
+            "named": true
+          }
+        ]
+      },
+      "f": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "union_fields",
             "named": true
           }
         ]
@@ -3792,7 +3802,7 @@
     },
     "children": {
       "multiple": false,
-      "required": true,
+      "required": false,
       "types": [
         {
           "type": "type_token",
@@ -5941,6 +5951,46 @@
     }
   },
   {
+    "type": "union_body",
+    "named": true,
+    "fields": {
+      "last": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "object_decl",
+            "named": true
+          }
+        ]
+      },
+      "t": {
+        "multiple": true,
+        "required": false,
+        "types": [
+          {
+            "type": "object_decl",
+            "named": true
+          }
+        ]
+      },
+      "types": {
+        "multiple": true,
+        "required": false,
+        "types": [
+          {
+            "type": "form_sep",
+            "named": true
+          },
+          {
+            "type": "object_decl",
+            "named": true
+          }
+        ]
+      }
+    }
+  },
+  {
     "type": "union_decl",
     "named": true,
     "fields": {
@@ -5950,6 +6000,16 @@
         "types": [
           {
             "type": "type_arg_list",
+            "named": true
+          }
+        ]
+      },
+      "body": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "union_body",
             "named": true
           }
         ]
@@ -6002,6 +6062,46 @@
           "named": true
         }
       ]
+    }
+  },
+  {
+    "type": "union_fields",
+    "named": true,
+    "fields": {
+      "f": {
+        "multiple": true,
+        "required": false,
+        "types": [
+          {
+            "type": "type_only_field",
+            "named": true
+          }
+        ]
+      },
+      "fields": {
+        "multiple": true,
+        "required": false,
+        "types": [
+          {
+            "type": "form_sep",
+            "named": true
+          },
+          {
+            "type": "type_only_field",
+            "named": true
+          }
+        ]
+      },
+      "last": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "type_only_field",
+            "named": true
+          }
+        ]
+      }
     }
   },
   {

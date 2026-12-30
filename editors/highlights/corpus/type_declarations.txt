@@ -21,6 +21,41 @@ union Shape = Circle | Square
 )
 
 ===
+types declared in a union body
+===
+
+union Shape {
+  Point
+  Circle { radius: Int! }
+}
+
+---
+
+(highlights
+  (@keyword "union")
+  " "
+  (@variable @type "Shape")
+  " "
+  (@punctuation.bracket "{")
+  "\n  "
+  (@variable @type "Point")
+  "\n  "
+  (@variable @type "Circle")
+  " "
+  (@punctuation.bracket "{")
+  " "
+  (@variable @function.method "radius")
+  (@punctuation.delimiter ":")
+  " "
+  (@type "Int")
+  (@operator "!")
+  " "
+  (@punctuation.bracket "}")
+  "\n"
+  (@punctuation.bracket "}")
+)
+
+===
 self block groups static members
 ===
 

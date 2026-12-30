@@ -1,0 +1,7 @@
+union Event {
+  Started
+  Done {
+    code: Int!
+    ok: Boolean! { code == 0 }
+  }
+}

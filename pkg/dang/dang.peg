@@ -11,7 +11,7 @@
 
 Dang <- _ eles:(e:Expr FormSep { return e, nil })* last:Expr? _ !. {
   return &FileBlock{
-    Forms: sliceOfAppend[Node](eles, last),
+    Forms: declaredForms(sliceOfAppend[Node](eles, last)),
     Loc: c.Loc(),
   }, nil
 }
@@ -392,8 +392,53 @@ UnionDecl <- UnionToken _ name:Symbol params:TypeParamList? _ '=' _ first:TypeRe
     Visibility: PublicVisibility,
     Loc:        c.Loc(),
   }, nil
+} / UnionToken _inlineSpace name:Symbol _ body:UnionBody {
+  c.rejectEmptyUnionBody(name.(*Symbol), body.(*UnionBody))
+  return unionWithBody(name.(*Symbol), body.(*UnionBody), c.Loc()), nil
+} / UnionBodyMistakes UnionToken _inlineSpace name:Symbol params:TypeParamList _ '{' {
+  c.rejectUnionBodyParams(name.(*Symbol), sliceOf[*TypeParam](params))
+  return nil, nil
 }
 UnionToken <- "union" !WordChar
+
+// The body of a union that declares its alternatives, each a type of its own
+// (see union_bodies.go). It holds nothing else: anything more is reported for
+// what it is. `union` is a word only before a name on its line, as a name
+// itself may be followed by a call on the next, `Msg { ... }`.
+UnionBody <- '{' _ types:(t:UnionMember FormSep { return t, nil })* last:UnionMember? _ ('}' / UnionBodyMistakes UnionBodyMistake) {
+  return &UnionBody{Types: sliceOfAppend[*ObjectDecl](types, last), Loc: c.Loc()}, nil
+}
+UnionMember <- !UnionMemberKeyword name:Symbol fields:(_ f:UnionFields { return f, nil })? !UnionRestOfLine {
+  c.rejectEmptyAlternative(name.(*Symbol), fields)
+  return unionAlternative(name.(*Symbol), fields, c.Loc()), nil
+}
+UnionFields <- '{' _ fields:(f:UnionField FormSep { return f, nil })* last:UnionField? _ ('}' / UnionBodyMistakes UnionFieldMistake) {
+  return &Block{Forms: sliceOfAppend[Node](fields, last), Loc: c.Loc()}, nil
+}
+UnionField <- name:Symbol _ ColonToken _ type_:Type !UnionRestOfLine {
+  return &FieldDecl{
+    Name: name.(*Symbol),
+    Type_: type_.(TypeNode),
+    Visibility: PublicVisibility,
+    Loc: c.Loc(),
+  }, nil
+}
+// Like BlockFieldMistakes, UnionBodyMistakes starts an alternative there only to
+// reject a mistake, which tree-sitter leaves out.
+UnionBodyMistakes <- &{ return true, nil }
+UnionBodyMistake <- !UnionUnclosedFields [^\r\n]+ {
+  c.rejectInUnionBody()
+  return nil, nil
+}
+UnionFieldMistake <- [^\r\n]+ {
+  c.rejectInUnionFields()
+  return nil, nil
+}
+// Fields the file ends in, which only lack their brace.
+UnionUnclosedFields <- Symbol _ '{' _ (UnionField FormSep)* UnionField? _ !.
+UnionMemberKeyword <- ("new" / "self") !WordChar _ '{'
+// More on the line than a separator or a comment.
+UnionRestOfLine <- [ \t]* [^ \t\r\n;,}#]
 
 ObjectDecl <- prefixDirectives:(d:PrefixDirectiveApplication _ { return d, nil })* TypeToken _ name:Symbol params:TypeParamList? implements:(_ i:Implements { return i, nil })? suffixDirectives:DirectiveApplication* _ block:Block {
   impls, implArgs := splitTypeRefs(implements)
@@ -822,7 +867,7 @@ ParamBlockArg <- '{' _ params:BlockParams _ ArrowToken _ node:Expr rest:(FormSep
   return &BlockArg{
     Args: params.([]*FieldDecl),
     BodyNode: &Block{
-      Forms: sliceOfPrepend[Node](node, rest),
+      Forms: declaredForms(sliceOfPrepend[Node](node, rest)),
       Loc: c.Loc(),
     },
     Loc: c.Loc(),
@@ -1109,7 +1154,7 @@ ShorthandField <- name:Id {
 
 Block <- '{' _ eles:(e:Expr FormSep { return e, nil })* last:Expr? _ '}' {
   return &Block{
-    Forms: sliceOfAppend[Node](eles, last),
+    Forms: declaredForms(sliceOfAppend[Node](eles, last)),
     Loc: c.Loc(),
   }, nil
 }
@@ -1568,7 +1613,7 @@ BlockArg <- '{' _ paramsAndArrow:(params:BlockParams _ ArrowToken { return param
   return &BlockArg{
     Args: args,
     BodyNode: &Block{
-      Forms: sliceOfPrepend[Node](node, rest),
+      Forms: declaredForms(sliceOfPrepend[Node](node, rest)),
       Loc: c.Loc(),
     },
     Loc: c.Loc(),

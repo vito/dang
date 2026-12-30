@@ -468,6 +468,20 @@ func (f *Formatter) emitStandaloneComments(line int) {
 	}
 }
 
+// emitOpeningLineComments emits the comments up to and on line, which held the
+// opening brace of a body now opened on an earlier line. The one that followed
+// the brace gets a line of its own.
+func (f *Formatter) emitOpeningLineComments(line int) {
+	f.emitStandaloneComments(line)
+	if f.hasTrailingCommentOnLine(line) {
+		f.writeIndent()
+		f.write(f.commentMap[line])
+		f.emittedComments[line] = true
+		f.newline()
+	}
+	f.lastLine = line
+}
+
 // nodeEffectiveStartLine returns the first line where a node's content would appear,
 // accounting for docstrings that precede the actual code
 func nodeEffectiveStartLine(node Node) int {
@@ -715,6 +729,8 @@ func (f *Formatter) formatNode(node Node) {
 		f.formatFileBlock(n)
 	case *ObjectDecl:
 		f.formatObjectDecl(n)
+	case *unionAlternativeForm:
+		f.formatUnionAlternative(n.ObjectDecl)
 	case *ExtendDecl:
 		f.formatExtendDecl(n)
 	case *InterfaceDecl:
@@ -904,7 +920,7 @@ func (f *Formatter) formatFileBlock(m *FileBlock) {
 	if !f.preserveImports {
 		f.sortImports(m)
 	}
-	f.formatDeclForms(m.Forms)
+	f.formatDeclForms(writtenForms(m.Forms))
 }
 
 // needsBlankLineBetween determines if a blank line should separate two forms
@@ -1037,7 +1053,7 @@ func (f *Formatter) isTypeDecl(node Node) bool {
 			return true
 		}
 		return f.spansLines(n)
-	case *UnionDecl:
+	case *UnionDecl, *unionAlternativeForm:
 		return f.spansLines(n)
 	case *ScalarDecl:
 		// Only body-bearing scalars format like type declarations; a bare
@@ -1233,6 +1249,7 @@ func (f *Formatter) formatExtendDecl(d *ExtendDecl) {
 
 // formatTypeBody writes the body of the declaration at loc of the type name.
 func (f *Formatter) formatTypeBody(name *Symbol, body *Block, loc *SourceLocation) {
+	body = writtenBlock(body)
 	if f.inlineDeclBody(body, f.col+len(" ")) {
 		f.write(" ")
 		f.formatBlock(body)
@@ -1252,6 +1269,9 @@ func (f *Formatter) formatTypeBody(name *Symbol, body *Block, loc *SourceLocatio
 
 	// Format block contents with blank lines between function definitions
 	f.indented(func() {
+		if name.Loc != nil && body.Loc != nil && body.Loc.Line > name.Loc.Line {
+			f.emitOpeningLineComments(body.Loc.Line)
+		}
 		f.formatDeclForms(body.Forms)
 
 		// Emit any remaining comments inside the body (before closing brace)
@@ -1319,6 +1339,14 @@ func (f *Formatter) formatUnionDecl(u *UnionDecl) {
 	f.write("union ")
 	f.write(f.ident(u.Name.Name))
 	f.write(formatTypeParams(u.TypeParams))
+	if u.Declared != nil {
+		body := &Block{Loc: u.Declared.Loc}
+		for _, t := range u.Declared.Types {
+			body.Forms = append(body.Forms, &unionAlternativeForm{t})
+		}
+		f.formatTypeBody(u.Name, body, u.Loc)
+		return
+	}
 	f.write(" = ")
 	for i, member := range u.Members {
 		if i > 0 {
@@ -1326,6 +1354,24 @@ func (f *Formatter) formatUnionDecl(u *UnionDecl) {
 		}
 		f.formatTypeRef(member, typeRefArgs(u.MemberArgs, i))
 	}
+}
+
+// unionAlternativeForm is a type declared in the body of a union, which is
+// written there without `type`, and without braces if it has no fields.
+type unionAlternativeForm struct{ *ObjectDecl }
+
+func (f *Formatter) formatUnionAlternative(t *ObjectDecl) {
+	name := f.ident(t.Name.Name)
+	if len(t.Value.Forms) == 0 {
+		f.write(name)
+		return
+	}
+	if name == "new" {
+		// Bare, it would read as a constructor.
+		name = "$new"
+	}
+	f.write(name)
+	f.formatTypeBody(t.Name, t.Value, t.Loc)
 }
 
 // formatTypeRef writes a type a declaration names, with its type arguments
@@ -1433,7 +1479,7 @@ func (f *Formatter) formatScalarDecl(s *ScalarDecl) {
 	}
 
 	f.indented(func() {
-		f.formatDeclForms(s.Value.Forms)
+		f.formatDeclForms(writtenForms(s.Value.Forms))
 		if s.Value.Loc != nil && s.Value.Loc.End != nil {
 			f.emitCommentsBeforeClose(s.Value.Loc.End.Line)
 		}
@@ -2025,6 +2071,7 @@ func (f *Formatter) formatBlock(b *Block) {
 }
 
 func (f *Formatter) formatBlockContents(b *Block) {
+	b = writtenBlock(b)
 	if len(b.Forms) == 0 {
 		// Even with no forms, there may be comments inside the block
 		if b.Loc != nil && b.Loc.End != nil && f.hasCommentsInBlock(b) {
@@ -4380,6 +4427,7 @@ func (f *Formatter) formatBlockArg(b *BlockArg) {
 	}
 
 	block, isBlock := b.BodyNode.(*Block)
+	block = writtenBlock(block)
 	// A body written on one line stays there, unless it no longer renders on
 	// one where it goes (e.g. a case, which always spans lines): then the
 	// block breaks, as it will when formatted again.
