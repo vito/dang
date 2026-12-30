@@ -41,7 +41,27 @@ type dataEntry struct {
 // the format only — Object.MarshalJSON, used for internal state retention,
 // keeps canonical field names.
 func encodeValue(ctx context.Context, val Value, naming FieldNaming) (any, error) {
-	return valueEncoder{ctx: ctx, naming: naming}.encode(val)
+	return valueEncoder{ctx: ctx, naming: naming, within: enclosingObjects{}}.encode(val)
+}
+
+// enclosingObjects are the objects an encoding is inside of. A value can hold
+// itself, as a type's statics do when one of them is `[self]`: every way back
+// to it goes through an object, all else being immutable, and following one
+// would never end.
+type enclosingObjects map[*Object]struct{}
+
+// enter adds obj, to be removed with leave, or fails if the encoding is
+// already inside of it. An object held twice side by side is no cycle.
+func (within enclosingObjects) enter(obj *Object) error {
+	if _, inside := within[obj]; inside {
+		return fmt.Errorf("cannot encode %s: it contains itself", obj.Mod)
+	}
+	within[obj] = struct{}{}
+	return nil
+}
+
+func (within enclosingObjects) leave(obj *Object) {
+	delete(within, obj)
 }
 
 // valueEncoder is encodeValue with its options.
@@ -51,6 +71,8 @@ type valueEncoder struct {
 	ctx context.Context
 	// naming names objects' fields; nil writes each under its own name.
 	naming FieldNaming
+	// within are the objects around the value being encoded.
+	within enclosingObjects
 }
 
 func (e valueEncoder) encode(val Value) (any, error) {
@@ -67,6 +89,10 @@ func (e valueEncoder) encode(val Value) (any, error) {
 		if isOperationValue(v) {
 			return operationData(v)
 		}
+		if err := e.within.enter(v); err != nil {
+			return nil, err
+		}
+		defer e.within.leave(v)
 		obj := &dataObject{}
 		for _, kv := range objectDataBindings(v) {
 			opts := fieldOptions(e.naming, v.Mod, kv.Key)
@@ -145,6 +171,50 @@ func (e valueEncoder) encode(val Value) (any, error) {
 			return nil, err
 		}
 		return decodeOrderedJSON(jsonBytes)
+	}
+}
+
+// stateTree converts val to a data tree for Object.MarshalJSON: an object has
+// all its data fields, under their own names, and what isn't an object, a list
+// or a map is left as the value, which marshals itself.
+func stateTree(val Value, within enclosingObjects) (any, error) {
+	switch v := val.(type) {
+	case *Object:
+		if err := within.enter(v); err != nil {
+			return nil, err
+		}
+		defer within.leave(v)
+		obj := map[string]any{}
+		for _, kv := range objectDataBindings(v) {
+			field, err := stateTree(kv.Value, within)
+			if err != nil {
+				return nil, err
+			}
+			obj[kv.Key] = field
+		}
+		return obj, nil
+	case ListValue:
+		items := make([]any, len(v.Elements))
+		for i, elem := range v.Elements {
+			item, err := stateTree(elem, within)
+			if err != nil {
+				return nil, err
+			}
+			items[i] = item
+		}
+		return items, nil
+	case MapValue:
+		obj := &dataObject{entries: make([]dataEntry, len(v.Keys))}
+		for i, k := range v.Keys {
+			entry, err := stateTree(v.Entries[k], within)
+			if err != nil {
+				return nil, err
+			}
+			obj.entries[i] = dataEntry{key: k, val: entry}
+		}
+		return obj, nil
+	default:
+		return val, nil
 	}
 }
 
