@@ -12,7 +12,7 @@
 import assert from "node:assert/strict";
 import { execFile, spawn } from "node:child_process";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
-import { createServer } from "node:http";
+import { createServer, request } from "node:http";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { createInterface } from "node:readline";
@@ -23,7 +23,7 @@ import { chromium } from "playwright";
 const DANG = process.env.DANG || "dang";
 const DEMOS = resolve(process.env.DEMOS || "demos");
 const TIMEOUT = 30_000;
-const { service, site, text } = await import(join(DEMOS, "web/sightings/service.mjs"));
+const { both, service, site, text } = await import(join(DEMOS, "web/sightings/service.mjs"));
 
 // ── the hosts ───────────────────────────────────────────────────────────
 
@@ -56,7 +56,8 @@ async function serve(app, ...flags) {
 // host is an origin serving what app does, and under /api/ a service the test is
 // in charge of:
 //
-// - sends are the requests that reached it, commits what its POSTs added
+// - sends are the requests that reached it, open how many of them it has yet to
+//   be done with, most the most that ever was, and commits what its POSTs added
 // - reading and posting say what to do with the next GETs and POSTs, instead of
 //   answering at once: each is called with work, which has the service do it and
 //   gives its answer, reply, which sends one, and res. always, if set, says it of
@@ -70,7 +71,7 @@ async function host(app) {
   it.reset = () => {
     const { kept, respond } = service();
     const had = kept.length;
-    Object.assign(it, { sends: [], reading: [], posting: [], always: null, fresh: false, cuts: [], kept, respond, commits: () => kept.slice(had) });
+    Object.assign(it, { sends: [], open: 0, most: 0, reading: [], posting: [], always: null, fresh: false, cuts: [], kept, respond, commits: () => kept.slice(had) });
   };
   it.reset();
   const server = createServer(async (req, res) => {
@@ -89,7 +90,11 @@ async function host(app) {
     const type = req.headers["content-type"];
     const send = { method: req.method, url: req.url, type, accept: req.headers.accept, body: "", cut: false };
     it.sends.push(send);
-    res.on("close", () => (send.cut = !res.writableFinished));
+    it.most = Math.max(it.most, ++it.open);
+    res.on("close", () => {
+      send.cut = !res.writableFinished;
+      if (it.sends.includes(send)) it.open--;
+    });
     send.body = await text(req);
     const work = () => respond(req.method, url.pathname, url.searchParams, type, send.body);
     const reply = ([status, body]) => {
@@ -138,8 +143,28 @@ type Ask {
   # A note to post instead, its title.
   note: String = null
   timeoutMs: Int! = 20000
-  # What the path ends with, if anything, as the docs say to add it.
+  # What to get instead, by its id, as the docs say to.
   id: String = null
+  # What the answer's id is decoded as, if at all.
+  idAs: String! = ""
+}
+let item(id: String!): Cmd[Response!] {
+  if (id == "") { null } else { Http.get(URL("/api/x").appendPath([id]).escapedPath) }
+}
+type Numbered { id: Int! }
+type Named { id: String! }
+let told(res: Response!, idAs: String!): String! {
+  case (idAs) {
+    "Int" => {
+      let r: Numbered! = JSON.decode(res.body)
+      "number \${r.id}"
+    }
+    "String" => {
+      let r: Named! = JSON.decode(res.body)
+      "string \${r.id}"
+    }
+    else => JSON.encode(res)
+  }
 }
 type Do { text: String! }
 type Got { n: Int!; text: String! }
@@ -167,16 +192,21 @@ type Lab implements Component[Msg!] {
       d: Do! => {
         let ask: Ask! = JSON.decode(d.text)
         let id = ask.id
-        let path = if (id == null) { ask.path } else { URL(ask.path).appendPath([id]).escapedPath }
         let note = ask.note
-        let request: Cmd[Response!]! = if (note != null) {
+        let request: Cmd[Response!] = if (note != null) {
           noting(Note(note))
+        } else if (id != null) {
+          item(id)
         } else if (ask.method == "GET") {
-          Http.get(path, query: ask.query, timeoutMs: ask.timeoutMs)
+          Http.get(ask.path, query: ask.query, timeoutMs: ask.timeoutMs)
         } else {
-          Http.post(path, bodyJSON: ask.bodyJSON, timeoutMs: ask.timeoutMs)
+          Http.post(ask.path, bodyJSON: ask.bodyJSON, timeoutMs: ask.timeoutMs)
         }
-        emit request.map { r => Got(ask.n, JSON.encode(r)) }.rescuing { e =>
+        if (request == null) {
+          rows += ["\${ask.n} no id"]
+          return self
+        }
+        emit request.map { r => Got(ask.n, told(r, ask.idAs)) }.rescuing { e =>
           case (e) {
             h: HostError! => Got(ask.n, "\${h.name}: \${h.message}")
             else => Got(ask.n, "not the host's: \${e.message}")
@@ -321,8 +351,9 @@ async function open(t, it, fresh = false) {
   page.asked = [];
   page.on("request", (r) => {
     const { origin, pathname } = new URL(r.url());
-    // (Chromium tells of the request a redirect would make, without making it.)
-    if (origin !== it.url && !r.redirectedFrom()) page.errors.push(`it reached ${r.url()}`);
+    // Chromium tells of the request a redirect would make, without making it.
+    if (r.redirectedFrom()) return;
+    if (origin !== it.url) page.errors.push(`it reached ${r.url()}`);
     if (pathname.startsWith("/api/")) page.asked.push(r.method());
   });
   await page.goto(it.page);
@@ -598,6 +629,65 @@ for (const mode of ["static", "own", "js", "server"]) {
       assert.equal(it.commits().length, 1);
     });
 
+    test("goes on while reads hang, and once they don't", async (t) => {
+      const [page, it] = await app(t);
+      const held = [];
+      const stuck = () => {
+        const slow = hold();
+        held.push(slow);
+        return slow.plan;
+      };
+      it.reading = Array.from({ length: 12 }, stuck);
+      const BUSY = "not sent, as the page is busy waiting for other requests";
+      // Well before anything that hangs is given up.
+      const began = Date.now();
+      for (const places of ["a", "b", "c", "d", "e", "pond"]) await look(page, places);
+      await says(page, "problem", `GET /api/sightings: ${BUSY}`);
+      assert.deepEqual(await rows(page), [HERON, OWL]);
+      await until(() => it.reads().length === 4, "sent three");
+      // The visitor types, and saves.
+      await field(page, "places").fill("wood");
+      await says(page, "looked", "Press Look for birds at wood.");
+      const save = hold();
+      it.posting = [save.plan];
+      await draft(page, "Coot", "pond");
+      await press(page, "Save");
+      await save.here;
+      assert.equal(it.open, 4);
+      await press(page, "Stop waiting");
+      await says(page, "outcome", "Coot may be saved or not: you stopped waiting.");
+      // With that one hanging too, another isn't sent, now or later.
+      await draft(page, "Rail", "pond");
+      await press(page, "Save");
+      await says(page, "outcome", `Not saved: POST /api/sightings: ${BUSY}.`);
+      assert.equal(await field(page, "species").inputValue(), "Rail");
+      save.go();
+      await until(() => it.commits().length === 1, "saved it");
+      await until(() => it.open === 3, "answered");
+      await press(page, "Save");
+      await says(page, "outcome", "Saved Rail as b4.");
+      await says(page, "problem", BUSY);
+      assert.ok(Date.now() - began < 15_000, "it waited for what hangs");
+      assert.deepEqual([it.reads().length, it.posts().length, it.commits().length, it.most], [4, 2, 2, 4]);
+      // One that is answered makes room, though what it says is out of date.
+      it.reading = [];
+      held[0].go();
+      await until(() => it.open === 2, "answered");
+      await settle(page);
+      assert.deepEqual(await rows(page), [HERON, OWL]);
+      await press(page, "Try again");
+      await has(page, "Rail, pond");
+      await says(page, "listing", "Seen at pond");
+      held[1].go();
+      held[2].go();
+      await until(() => it.open === 0, "answered");
+      await settle(page);
+      assert.deepEqual(await rows(page), [HERON, "Coot, pond", "Rail, pond"]);
+      assert.deepEqual(page.asked, ["GET", "GET", "GET", "GET", "POST", "POST", "GET"]);
+      assert.equal(it.most, 4);
+      assert.deepEqual(page.errors, []);
+    });
+
     test("writes nothing again on Back or reload", async (t) => {
       const [page, it] = await app(t);
       await draft(page, "Coot", "pond");
@@ -733,8 +823,105 @@ for (const mode of ["static", "own", "js", "server"]) {
         assert.equal(decodeURIComponent(url.slice("/api/x/".length)), id);
       }
       for (const id of ["..", ".", "../y", "a/b", "/", "a\\b"]) assert.match(await ask({ id }), /^RequestError: /, id);
+      // It would be the path of all of them, "/api/x/".
+      assert.equal(await ask({ id: "" }), "no id");
       assert.equal(it.sends.length, ids.length);
     });
+
+    // Compiled to JS, a number past 2^53 stops the update that decodes it, past
+    // any rescuing: the docs say to send such an id as a string.
+    test("takes a large id as a string", async (t) => {
+      await start(t);
+      const id = "9007199254740993";
+      it.always = ({ reply }) => reply([200, `{"id": "${id}"}`]);
+      assert.equal(await ask({ idAs: "String" }), `string ${id}`);
+      assert.match(await ask({ idAs: "Int" }), /^not the host's: /);
+      it.always = ({ reply }) => reply([200, `{"id": ${id}}`]);
+      if (mode === "server") {
+        assert.equal(await ask({ idAs: "Int" }), `number ${id}`);
+        assert.deepEqual(page.errors, []);
+        return;
+      }
+      await send({ idAs: "Int" });
+      await until(() => page.errors.length > 0, "said what stopped it");
+      await settle(page);
+      assert.equal((await rows(page)).length, 2);
+      assert.equal(page.errors.length, 1);
+      assert.match(page.errors[0], /JS backend/);
+    });
+
+    test("sends no more than four at once, and gives each place back", async (t) => {
+      await start(t);
+      // Each connection is one request's, so that Chromium sends none twice.
+      it.fresh = true;
+      const came = (n) => page.locator("li", { hasText: new RegExp(`^${n} `) }).textContent();
+      const busy = async (method) => assert.equal(await came(await send({ method })), `${n} RequestError: ${method} /api/x: not sent, as the page is busy waiting for other requests`);
+      let sent = 0;
+      // round has four on their way at once, asks for more, and ends each by end.
+      const round = async (methods, timeoutMs, said, end) => {
+        const all = [];
+        it.always = ({ res }) => all.push(res);
+        const ns = [];
+        for (const method of methods.slice(0, 3)) ns.push(await send({ method, timeoutMs }));
+        // Three reads leave room for a write alone.
+        if (methods.slice(0, 3).every((m) => m === "GET")) await busy("GET");
+        ns.push(await send({ method: methods[3], timeoutMs }));
+        sent += 4;
+        await until(() => all.length === 4, "sent four");
+        await busy("GET");
+        await busy("POST");
+        // What isn't sent for another reason takes no place, nor gives one.
+        assert.match(await came(await send({ path: "/api/../x" })), /RequestError: the path/);
+        assert.match(await came(await send({ method: "POST", bodyJSON: "{" })), /RequestError: bodyJSON/);
+        await busy("POST");
+        assert.equal(it.open, 4);
+        for (const res of all) end(res);
+        for (const n of ns) assert.match(await came(n), said);
+        await until(() => it.open === 0, "closed its requests");
+        assert.equal(it.sends.length, sent);
+      };
+      const mixed = ["GET", "GET", "GET", "POST"];
+      const writes = ["POST", "POST", "POST", "POST"];
+      const partly = (res, status = 200, headers = {}) => (res.writeHead(status, headers), res.write("{"));
+      for (const methods of [mixed, writes]) {
+        await round(methods, 20000, /"status":200/, (res) => res.writeHead(200).end());
+        await round(methods, 20000, /"status":500/, (res) => res.writeHead(500).end("no"));
+        await round(methods, 20000, /NetworkError: .*no response/, (res) => res.destroy());
+        await round(methods, 20000, /NetworkError: .*was cut off/, (res) => (partly(res), setTimeout(() => res.destroy(), 50)));
+        // One whose body never ends, as those that take too long.
+        await round(methods, 20000, /RedirectError/, (res) => partly(res, 302, { Location: "/api/there" }));
+        await round(methods, 2000, /TimeoutError/, () => {});
+        await round(methods, 2000, /TimeoutError/, (res) => partly(res));
+      }
+      // Nothing that was refused is sent once there is room.
+      it.always = ({ reply }) => reply([200, "last"]);
+      assert.match(await came(await send({})), /last/);
+      await settle(page);
+      assert.equal(it.sends.length, sent + 1);
+      assert.equal(page.asked.length, sent + 1);
+      assert.equal(it.most, 4);
+      assert.deepEqual(page.errors, []);
+    });
+
+    // With --server, what is typed would wait too.
+    if (mode !== "server") {
+      test("sends nothing that waited for a connection till its time was up", async (t) => {
+        await start(t);
+        const all = [];
+        it.always = ({ res }) => all.push(res);
+        await page.evaluate(() => void Array.from({ length: 6 }, (_, i) => fetch(`/api/other?${i}`)));
+        await until(() => all.length === 6, "took all six connections");
+        assert.match(await ask({ method: "POST", timeoutMs: 500 }), /^TimeoutError/);
+        await send({ method: "POST" });
+        await settle(page);
+        assert.equal(it.posts().length, 0);
+        it.always = ({ reply }) => reply([200, "ok"]);
+        for (const res of all) res.end();
+        assert.equal((await came(n)).body, "ok");
+        await settle(page);
+        assert.equal(it.posts().length, 1);
+      });
+    }
 
     test("answers with any response, and its body as text", async (t) => {
       await start(t);
@@ -847,6 +1034,53 @@ for (const mode of ["static", "own", "js", "server"]) {
     });
   });
 }
+
+// What the app's service is asked for itself, with no browser to tidy it first.
+test("the service passes requests on to the app's host alone", async (t) => {
+  const asks = (to) => {
+    const it = { got: [] };
+    it.server = createServer(async (req, res) => {
+      it.got.push({ method: req.method, url: req.url, host: req.headers.host, body: await text(req) });
+      res.writeHead(202, { "X-From": to }).end(to);
+    });
+    servers.push(it.server);
+    return it;
+  };
+  const [upstream, other] = [asks("upstream"), asks("other")];
+  upstream.url = await listen(upstream.server);
+  other.url = await listen(other.server);
+  const front = both(upstream.url);
+  servers.push(front);
+  const { hostname, port } = new URL(await listen(front));
+  const ask = (path, method = "GET", body) =>
+    new Promise((resolve, reject) => {
+      const req = request({ hostname, port, path, method }, async (res) => resolve([res.statusCode, res.headers["x-from"], await text(res)]));
+      req.on("error", reject).end(body);
+    });
+
+  const { host } = new URL(upstream.url);
+  const fine = ["/", "/?", "/app.js", "/a%20b/%C3%A9?q=a+b&q=%2F..%2F&u=http://x.example/y?z", "/a//b?//x", "/event?visitor=1"];
+  for (const url of fine) assert.deepEqual(await ask(url), [202, "upstream", "upstream"], url);
+  assert.deepEqual(upstream.got, fine.map((url) => ({ method: "GET", url, host, body: "" })));
+  assert.deepEqual(await ask("/event?visitor=1", "POST", "typed"), [202, "upstream", "upstream"]);
+  assert.deepEqual(upstream.got.pop(), { method: "POST", url: "/event?visitor=1", host, body: "typed" });
+
+  const there = new URL(other.url).host;
+  const odd = [
+    `http://${there}/`, `http://${there}/app.js?x`, `HTTP://${there}/`, `http:/${there}/`, `http:${there}`, `https://${there}/`, `//${there}/`, `//${there}`, `///${there}/`,
+    `/\\${there}/`, `\\\\${there}/`, `@${there}/`, `//user@${there}/`, `http://${host}@${there}/`, `${upstream.url}/app.js`, "http://site/app.js", "//site/app.js", "http://[/", "*",
+    "/a/../b", "/..", "/./a", "/a/%2e%2E/b", "/a\\b", "/a#b", "/a?b#c", "/api/../app.js", `//${there}/api/sightings`,
+  ];
+  const had = upstream.got.length;
+  for (const method of ["GET", "POST"]) for (const url of odd) assert.equal((await ask(url, method))[0], 400, url);
+  assert.equal(upstream.got.length, had);
+  assert.deepEqual(other.got, []);
+  // The service's own, and what comes after, are as they were.
+  assert.equal((await ask("/api/sightings?place=pond"))[0], 200);
+  assert.equal(upstream.got.length, had);
+
+  for (const from of [`${upstream.url}/app/`, `${upstream.url}/?x`, `http://user@${host}`, `https://${host}`]) assert.throws(() => both(from), /must be http:/, from);
+});
 
 test("a page that posts an answer again sends no request again", async (t) => {
   const it = at.sightings.server;
