@@ -1,0 +1,169 @@
+# An object's data is the fields its type declares. A type declared in the
+# type's body is a name for the body's code, and for `T.State`, so showing or
+# encoding a T leaves it out, whichever kind of type it is.
+type Body {
+  union State { Off; On { level: Int! } }
+
+  x: Int! = 1
+
+  on(level: Int!): State! { On(level) }
+}
+
+type Spelled {
+  type Off {}
+
+  type On { level: Int! }
+
+  union State = Off | On
+
+  x: Int! = 1
+
+  on(level: Int!): State! { On(level) }
+}
+
+type WithEnum {
+  enum Color { RED BLUE }
+
+  x: Int! = 1
+
+  red: Color! { Color.RED }
+}
+
+type WithInterface {
+  interface Named { name: String! }
+
+  x: Int! = 1
+}
+
+type WithScalar {
+  scalar Id
+
+  x: Int! = 1
+}
+
+type WithObject {
+  type Item {
+    n: Int! = 1
+
+    self {
+      z: Int! = 1
+    }
+  }
+
+  x: Int! = 1
+}
+
+assert { toString(Body) == "Body(x: 1)" }
+assert { toString(Spelled) == "Spelled(x: 1)" }
+assert { toString(WithEnum) == "WithEnum(x: 1)" }
+assert { toString(WithInterface) == "WithInterface(x: 1)" }
+assert { toString(WithScalar) == "WithScalar(x: 1)" }
+assert { toString(WithObject) == "WithObject(x: 1)" }
+
+assert { JSON.encode(Body) == """{"x":1}""" }
+assert { JSON.encode(Spelled) == """{"x":1}""" }
+assert { JSON.encode(WithEnum) == """{"x":1}""" }
+assert { JSON.encode(WithInterface) == """{"x":1}""" }
+assert { JSON.encode(WithScalar) == """{"x":1}""" }
+assert { JSON.encode(WithObject) == """{"x":1}""" }
+
+# Wherever the object is, and for each instance of a generic type.
+type Crate[a] {
+  enum Size { SMALL }
+
+  item: a
+}
+
+let held = {{list: [Body], map: ["a": WithEnum], crate: Crate(Crate("s"))}}
+assert { toString(held) == """{{list: [Body(x: 1)], map: ["a": WithEnum(x: 1)], crate: Crate(item: Crate(item: "s"))}}""" }
+assert { JSON.encode(held) == """{"list":[{"x":1}],"map":{"a":{"x":1}},"crate":{"item":{"item":"s"}}}""" }
+
+# A type's statics are the same.
+type Statics {
+  self {
+    enum Kind { ONE }
+
+    union Choice { Yes }
+
+    q: Int! = 1
+    encoded: String! { JSON.encode(self) }
+  }
+}
+
+assert { Statics.encoded == """{"q":1}""" }
+
+# The names are still there to be used.
+assert { toString(Body.On(3)) == "On(level: 3)" }
+assert { toString(Body.on(4)) == "On(level: 4)" }
+assert { toString(Spelled.on(4)) == "On(level: 4)" }
+assert { toString(WithEnum.red) == "RED" }
+assert { WithObject.Item(2).n == 2 }
+
+# What a field holds is data, whatever it is: a union's member, an enum's
+# value, or even an enum itself.
+enum Shade { DARK LIGHT }
+
+union Signal { Quiet; Loud { volume: Int! } }
+
+type Real {
+  union State { Off }
+
+  enum Color { RED }
+
+  quiet: Signal! = Quiet
+  loud: Signal! = Loud(2)
+  shade: Shade! = Shade.DARK
+  let state = Off :: State!
+  let color = Color.RED
+  let shades = Shade
+}
+
+assert { toString(Real) == "Real(quiet: Quiet(), loud: Loud(volume: 2), shade: Shade.DARK)" }
+assert { JSON.encode(Real) == """{"quiet":{},"loud":{"volume":2},"shade":"DARK","state":{},"color":"RED","shades":{"DARK":"DARK","LIGHT":"LIGHT","values":["DARK","LIGHT"]}}""" }
+
+type Holder[a] { item: a }
+
+assert { toString(Holder(Shade)) == "Holder(item: module Shade)" }
+assert { JSON.encode({{shades: Shade}}) == """{"shades":{"DARK":"DARK","LIGHT":"LIGHT","values":["DARK","LIGHT"]}}""" }
+
+# The name is no key either, as no field reads it: a plain decode ignores it, as
+# one written before it was left out, and a strict one refuses it.
+let old = """{"Color":{"RED":"RED","BLUE":"BLUE","values":["RED","BLUE"]},"x":3}"""
+assert { (JSON.decode(old) :: WithEnum!).x == 3 }
+let refused = (JSON.decode(old, strict: true) :: WithEnum!) rescue {
+  err: Error! => err.message
+}
+assert { refused == "field Color not found" }
+assert { (JSON.decode(JSON.encode(WithEnum(4)), strict: true) :: WithEnum!).x == 4 }
+
+# Nor does data with that key have the type's shape, strictly.
+let shape(data: Decoded!): String! {
+  case (data) {
+    w: WithEnum! => "WithEnum ${w.x}"
+    else => "other"
+  }
+}
+
+assert { shape(JSON.decode(old)) == "WithEnum 3" }
+assert { shape(JSON.decode(old, strict: true)) == "other" }
+assert { shape(JSON.decode("""{"x":3}""", strict: true)) == "WithEnum 3" }
+
+# So a field may be named so in the data.
+type Mapped {
+  enum Color { RED BLUE }
+
+  union State { Off }
+
+  name: String! @JSON.field(name: "Color")
+  count: Int! @JSON.field(name: "State") = 0
+}
+
+let mapped = JSON.encode(Mapped("BLUE", 2))
+assert { mapped == """{"Color":"BLUE","State":2}""" }
+let read = JSON.decode(mapped, strict: true) :: Mapped!
+assert { read.name == "BLUE" }
+assert { read.count == 2 }
+
+print("${Body} ${Spelled} ${WithEnum} ${WithInterface} ${WithScalar} ${WithObject}")
+print(Real)
+print(mapped)
