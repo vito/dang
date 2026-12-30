@@ -42,13 +42,29 @@ export function service() {
   return { kept, respond };
 }
 
+// asked is the URL a request asks for here, or null unless what it asks for is a
+// path and query and nothing else, as a browser sends them: no URL, "//host" or
+// "..", which servers read differently.
+function asked(req) {
+  try {
+    const url = new URL(req.url, "http://site");
+    return url.pathname === req.url.split("?")[0] && !req.url.includes("#") ? url : null;
+  } catch {
+    return null;
+  }
+}
+
 // site serves the app: the files of a directory, or what a URL serves.
 export function site(from) {
-  if (/^http:/.test(from)) {
+  if (/^https?:/.test(from)) {
+    const upstream = new URL(from);
+    if (upstream.href !== `http://${upstream.host}/`) throw new Error(`${from} must be http:// and a host, with no path`);
     return (req, res) => {
+      if (!asked(req)) return res.writeHead(400).end();
       // dang serve answers what is addressed to it, and no other host.
-      const headers = { ...req.headers, host: new URL(from).host };
-      const on = request(new URL(req.url, from), { method: req.method, headers }, (reply) => {
+      const headers = { ...req.headers, host: upstream.host };
+      // Only the path is the request's: where it goes was settled above.
+      const on = request(upstream, { method: req.method, headers, path: req.url }, (reply) => {
         // The connection to the page is another.
         const { connection, "keep-alive": alive, ...rest } = reply.headers;
         res.writeHead(reply.statusCode, rest);
@@ -60,7 +76,9 @@ export function site(from) {
   }
   const types = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css" };
   return async (req, res) => {
-    const path = normalize(new URL(req.url, "http://site").pathname);
+    const url = asked(req);
+    if (!url) return res.writeHead(400).end();
+    const path = normalize(url.pathname);
     try {
       const body = await readFile(join(from, path.endsWith("/") ? `${path}index.html` : path));
       res.writeHead(200, { "Content-Type": types[extname(path)] ?? "text/html" }).end(body);
@@ -77,18 +95,23 @@ export async function text(req) {
   return body;
 }
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) {
+// both is a server of the service, and of the app from where site takes it.
+export function both(from) {
   const { respond } = service();
-  const app = site(process.argv[2]);
-  createServer(async (req, res) => {
-    const { pathname, searchParams } = new URL(req.url, "http://site");
-    if (!pathname.startsWith("/api/")) return app(req, res);
+  const app = site(from);
+  return createServer(async (req, res) => {
+    const url = asked(req);
+    if (!url?.pathname.startsWith("/api/")) return app(req, res);
     let status, answer;
     try {
-      [status, answer] = respond(req.method, pathname, searchParams, req.headers["content-type"], await text(req));
+      [status, answer] = respond(req.method, url.pathname, url.searchParams, req.headers["content-type"], await text(req));
     } catch (err) {
       [status, answer] = [400, { reason: err.message }];
     }
     res.writeHead(status, { "Content-Type": "application/json" }).end(JSON.stringify(answer));
-  }).listen(8000, "localhost", () => console.log("the app and its service are on http://localhost:8000"));
+  });
+}
+
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  both(process.argv[2]).listen(8000, "localhost", () => console.log("the app and its service are on http://localhost:8000"));
 }
