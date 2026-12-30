@@ -83,6 +83,11 @@ path = "./importtwo"
 [imports.ForwardNested]
 path = "./test_forward_nested_lib"
 
+# A directory test declaring types in a union's body (see
+# test_union_bodies_import).
+[imports.Jobs]
+path = "./test_union_bodies_lib"
+
 # Native Dang modules each declaring a type Note, which emits tell apart
 # (see test_emit_modules).
 [imports.NotesA]
