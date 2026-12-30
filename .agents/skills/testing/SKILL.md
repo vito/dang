@@ -65,8 +65,10 @@ write it and run `go test ./tests/ -run TestWeb/my_case -update` (or the
 golden's snippet.
 
 `TestWebDemos` runs `tests/web_demos/*`, modules that import the libraries and
-apps of `demos/` and play their page. `tests/browser/*.test.mjs` run them in
-Chromium (the Dagger checks `test.commands`, `test.http` and `test.playground`).
+apps of `demos/` and play their page. `tests/browser/*.test.mjs` run them, and
+apps of their own, in Chromium (the Dagger checks `test.commands`, `test.http` and
+`test.playground`), and `keys.test.mjs` in Firefox and WebKit too (`test.keys`):
+what keeps the focus or a selection differs between browsers.
 
 ## Editor Highlight Tests
 
