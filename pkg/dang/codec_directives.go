@@ -161,7 +161,7 @@ func (n directiveNaming) validate(mod *Type) error {
 	}
 	seen := map[string]keyClaim{}
 	for fieldName, scheme := range mod.Bindings(PrivateVisibility) {
-		if !isCodecDataField(scheme) {
+		if !isCodecDataField(mod, fieldName, scheme) {
 			continue
 		}
 
@@ -275,9 +275,15 @@ func codecFieldArgs(app *DirectiveApplication) (name, omitNull, omitEmpty Node) 
 	return name, omitNull, omitEmpty
 }
 
-// isCodecDataField reports whether a binding participates in serialization.
-// Functions/methods never do, so directives on them carry no key.
-func isCodecDataField(scheme *hm.Scheme) bool {
+// isCodecDataField reports whether mod's binding of name, of type scheme,
+// participates in serialization. Functions/methods never do, so directives on
+// them carry no key, nor do the types and imports of mod's body, so a field may
+// take one's name as its key. It must agree with objectDataBindings, which picks
+// what is encoded.
+func isCodecDataField(mod *Type, name string, scheme *hm.Scheme) bool {
+	if mod.isScopeName(name) {
+		return false
+	}
 	t, mono := scheme.Type()
 	if !mono {
 		return false
