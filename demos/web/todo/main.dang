@@ -14,16 +14,17 @@ enum Filter {
 }
 
 # The messages the view sends: a closed union, so update must handle each.
-type Draft { text: String! }
-type Add {}
-type Toggle { id: Int! }
-type Remove { id: Int! }
-type Show { filter: Filter! }
-type ClearDone {}
-# The message the app starts with, and the stored todos it loads.
-type Load {}
-type Loaded { saved: String }
-union Msg = Draft | Add | Toggle | Remove | Show | ClearDone | Load | Loaded
+union Msg {
+  Draft { text: String! }
+  Add
+  Toggle { id: Int! }
+  Remove { id: Int! }
+  Show { filter: Filter! }
+  ClearDone
+  # The message the app starts with, and the stored todos it loads.
+  Load
+  Loaded { saved: String }
+}
 
 """
 A todo list that keeps its own state, and updates and views itself. It keeps

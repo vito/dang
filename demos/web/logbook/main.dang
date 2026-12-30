@@ -30,34 +30,35 @@ let orders: [Order!]! = [
   Order("place", "by place"),
 ]
 
-type Start {}
-type Arrived { here: Here! }
-type Typed { place: String! }
-type LookAgain {}
-type Listed { attempt: Int!; listing: Listing! }
-type NotListed { attempt: Int!; why: String! }
-type Pin { id: String! }
-# What the visitor does with the menu: Down, Up and Choose open it too.
-type Toggle {}
-type Down {}
-type Up {}
-type First {}
-type Last {}
-type Choose {}
-type Dismiss {}
-type Pick { order: Int! }
-# The address has the order of one sorting, by its number, or can't.
-type Sorted { sorting: Int!; address: Address! }
-type NotSorted { sorting: Int!; why: String! }
-# The page is at another of its addresses, or was come back to.
-type Moved { address: Address! }
-# What the page says of one opening of it, by its number.
-type Left { opening: Int! }
-type Placed { opening: Int!; above: Boolean! }
-# A command on the page did what it should, or couldn't.
-type Done {}
-type Missed { why: String! }
-union Msg = Start | Arrived | Typed | LookAgain | Listed | NotListed | Pin | Toggle | Down | Up | First | Last | Choose | Dismiss | Pick | Sorted | NotSorted | Moved | Left | Placed | Done | Missed
+union Msg {
+  Start
+  Arrived { here: Here! }
+  Typed { place: String! }
+  LookAgain
+  Listed { attempt: Int!; listing: Listing! }
+  NotListed { attempt: Int!; why: String! }
+  Pin { id: String! }
+  # What the visitor does with the menu: Down, Up and Choose open it too.
+  Toggle
+  Down
+  Up
+  First
+  Last
+  Choose
+  Dismiss
+  Pick { order: Int! }
+  # The address has the order of one sorting, by its number, or can't.
+  Sorted { sorting: Int!; address: Address! }
+  NotSorted { sorting: Int!; why: String! }
+  # The page is at another of its addresses, or was come back to.
+  Moved { address: Address! }
+  # What the page says of one opening of it, by its number.
+  Left { opening: Int! }
+  Placed { opening: Int!; above: Boolean! }
+  # A command on the page did what it should, or couldn't.
+  Done
+  Missed { why: String! }
+}
 
 type Logbook implements Component[Msg!] {
   # Null until the page says, which with --server is after it is first shown.

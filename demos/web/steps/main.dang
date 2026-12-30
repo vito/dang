@@ -17,16 +17,17 @@ let steps: [String!]! = [
   "Write down what you saw.",
 ]
 
-type Start {}
-type Next {}
-type StartOver {}
-type Typed { notes: String! }
-# The page is at an address: because the app asked for it, or for the visitor.
-type Went { address: Address! }
-type Moved { address: Address! }
-type Done {}
-type Failed { why: String! }
-union Msg = Start | Next | StartOver | Typed | Went | Moved | Done | Failed
+union Msg {
+  Start
+  Next
+  StartOver
+  Typed { notes: String! }
+  # The page is at an address: because the app asked for it, or for the visitor.
+  Went { address: Address! }
+  Moved { address: Address! }
+  Done
+  Failed { why: String! }
+}
 
 type Steps implements Component[Msg!] {
   # What the page last said. The step is the one it has, whoever changed it.

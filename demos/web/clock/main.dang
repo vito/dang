@@ -4,16 +4,17 @@ import Web
 # A clock and a stopwatch. The component never reads the time itself: it
 # asks the host for it with Web's now, and ticks with Web's after.
 
-# The message the app starts with.
-type Begin {}
-# A timer went off: time to ask the time again.
-type Tick {}
-# The host's answer to now: the time, and the visitor's UTC offset.
-type Ticked { time: DateTime!; offsetMinutes: Int! }
-type Toggle {}
-type ToggledAt { time: DateTime! }
-type Reset {}
-union Msg = Begin | Tick | Ticked | Toggle | ToggledAt | Reset
+union Msg {
+  # The message the app starts with.
+  Begin
+  # A timer went off: time to ask the time again.
+  Tick
+  # The host's answer to now: the time, and the visitor's UTC offset.
+  Ticked { time: DateTime!; offsetMinutes: Int! }
+  Toggle
+  ToggledAt { time: DateTime! }
+  Reset
+}
 
 type Clock implements Component[Msg!] {
   """

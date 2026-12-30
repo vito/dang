@@ -243,6 +243,16 @@ type Recursing implements Component[Msg!] {
 let app = start(Recursing)
 `;
 
+// edited is source with each [text, replacement] made in turn. The text must be
+// there once, so that no edit is left out as the page's app changes.
+function edited(source, edits) {
+  for (const [text, replacement] of edits) {
+    assert.equal(source.split(text).length - 1, 1, `${JSON.stringify(text)} isn't once in:\n${source}`);
+    source = source.replace(text, () => replacement);
+  }
+  return source;
+}
+
 const mutations = (text) => (text.match(/→ mutation/g) || []).length;
 
 // ── the apps as the pages have them ─────────────────────────────────────
@@ -460,13 +470,13 @@ test("an app takes the focus only while the reader is in it", async () => {
   const page = await open("write-a-web-app.html");
   const a = app(page, COMPONENT);
   // It focuses its input as it starts, and again a while later.
-  const source = (await a.editor.inputValue())
-    .replace("type Add {}", "type Add {}\ntype Later {}")
-    .replace("Msg = Draft | Add", "Msg = Draft | Add | Later")
-    .replace('emit focus("input")\n', 'emit focus("input")\n        emit after(400, Later)\n')
-    .replace("a: Add! =>", 'l: Later! => { emit focus("input") }\n      a: Add! =>')
-    .replace("start(People)", "start(People, init: Add)")
-    .replace('placeholder: "Name"', 'placeholder: "Name", autofocus: true');
+  const source = edited(await a.editor.inputValue(), [
+    ["  Add\n}\n", "  Add\n  Later\n}\n"],
+    ['emit focus("input")\n', 'emit focus("input")\n        emit after(400, Later)\n'],
+    ["a: Add! =>", 'l: Later! => { emit focus("input") }\n      a: Add! =>'],
+    ["start(People)", "start(People, init: Add)"],
+    ['placeholder: "Name"', 'placeholder: "Name", autofocus: true'],
+  ]);
   const answers = async () => (await a.posts()).filter((p) => p.url.startsWith("/answer")).length;
   const writing = () => page.evaluate(() => document.activeElement.localName);
   await a.editor.fill(source);

@@ -92,62 +92,62 @@ type Load {
   }
 }
 
-# The messages: the clock's, data arriving, and the view's.
-
-"""
-The message the app starts with.
-"""
-type Begin {}
-
-"""
-A timer went off: time to ask the time again.
-"""
-type Tick {}
-
-"""
-The host's answer to now: the time, and the visitor's UTC offset.
-"""
-type Ticked { time: DateTime!; offsetMinutes: Int! }
-
-"""
-The auto-refresh setting stored by an earlier visit, if any.
-"""
-type AutoLoaded { saved: String }
-
-type SetAuto { on: Boolean! }
-type Refresh {}
-type RefreshRepo { repo: String! }
-
-"""
-A page of my open PRs (in repo, or all of them if it's ""), with who I am
-and what I merged lately; next is the cursor of the page after, if any.
-"""
-type MinePage {
-  repo: String!
-  login: String!
-  prs: [PR!]!
-  total: Int!
-  next: String
-  merged: [MergedPR!]!
-  mergedTotal: Int!
-}
-
 type Merge { key: String!; at: DateTime! }
-type HistoryPage { merges: [Merge!]!; total: Int!; next: String }
 
-"""
-A load failed: of repo, or of everything if it's "".
-"""
-type Failed { repo: String!; message: String! }
+# The messages: the clock's, data arriving, and the view's.
+union Msg {
+  """
+  The message the app starts with.
+  """
+  Begin
 
-type Pick { filter: StateFilter! }
-type Search { text: String! }
-type PickRepo { repo: String! }
-type ShowDrafts { on: Boolean! }
-type ShowMerged { on: Boolean! }
-type Expand { key: String! }
+  """
+  A timer went off: time to ask the time again.
+  """
+  Tick
 
-union Msg = Begin | Tick | Ticked | AutoLoaded | SetAuto | Refresh | RefreshRepo | MinePage | HistoryPage | Failed | Pick | Search | PickRepo | ShowDrafts | ShowMerged | Expand
+  """
+  The host's answer to now: the time, and the visitor's UTC offset.
+  """
+  Ticked { time: DateTime!; offsetMinutes: Int! }
+
+  """
+  The auto-refresh setting stored by an earlier visit, if any.
+  """
+  AutoLoaded { saved: String }
+
+  SetAuto { on: Boolean! }
+  Refresh
+  RefreshRepo { repo: String! }
+
+  """
+  A page of my open PRs (in repo, or all of them if it's ""), with who I am
+  and what I merged lately; next is the cursor of the page after, if any.
+  """
+  MinePage {
+    repo: String!
+    login: String!
+    prs: [PR!]!
+    total: Int!
+    next: String
+    merged: [MergedPR!]!
+    mergedTotal: Int!
+  }
+
+  HistoryPage { merges: [Merge!]!; total: Int!; next: String }
+
+  """
+  A load failed: of repo, or of everything if it's "".
+  """
+  Failed { repo: String!; message: String! }
+
+  Pick { filter: StateFilter! }
+  Search { text: String! }
+  PickRepo { repo: String! }
+  ShowDrafts { on: Boolean! }
+  ShowMerged { on: Boolean! }
+  Expand { key: String! }
+}
 
 """
 How long after a load the dashboard loads again, with auto-refresh on.

@@ -26,24 +26,25 @@ let posting(key: String!, species: String!, place: String!): Cmd[Response!]! {
   Http.post("/api/sightings", bodyJSON: JSON.encode({{key, species, place}}))
 }
 
-# What the visitor does.
-type TypedPlaces { text: String! }
-type TypedSpecies { text: String! }
-type TypedPlace { text: String! }
-type Look {}
-type Retry {}
-type Save {}
-type StopWaiting {}
-# What came of a read, by the number of the attempt.
-type Listed { attempt: Int!; listing: Listing! }
-type NotListed { attempt: Int!; why: String! }
-# What came of a write, by the number of the submission. Only the service's own
-# word is that it saved it. It is refused if the service says so, or nothing was
-# sent. Unsure is anything else.
-type Saved { submission: Int!; id: String! }
-type Refused { submission: Int!; why: String! }
-type Unsure { submission: Int!; why: String! }
-union Msg = TypedPlaces | TypedSpecies | TypedPlace | Look | Retry | Save | StopWaiting | Listed | NotListed | Saved | Refused | Unsure
+union Msg {
+  # What the visitor does.
+  TypedPlaces { text: String! }
+  TypedSpecies { text: String! }
+  TypedPlace { text: String! }
+  Look
+  Retry
+  Save
+  StopWaiting
+  # What came of a read, by the number of the attempt.
+  Listed { attempt: Int!; listing: Listing! }
+  NotListed { attempt: Int!; why: String! }
+  # What came of a write, by the number of the submission. Only the service's own
+  # word is that it saved it. It is refused if the service says so, or nothing was
+  # sent. Unsure is anything else.
+  Saved { submission: Int!; id: String! }
+  Refused { submission: Int!; why: String! }
+  Unsure { submission: Int!; why: String! }
+}
 
 type Draft { species: String! = ""; place: String! = "" }
 # The last listing there was, and the places it is of.
