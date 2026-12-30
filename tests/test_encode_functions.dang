@@ -1,0 +1,95 @@
+# A function isn't data, and neither is a type's constructor: encoding one, on
+# its own or held in a list or a map, is an error in every format. An object
+# leaves out those it holds directly, like its methods.
+import Test
+
+type Foo {
+  x: Int!
+}
+
+scalar Shout {
+  new(raw: String!) { raw.toUpper }
+}
+
+let refuses(&encode: String!): Boolean! {
+  let message = encode rescue {
+    e: Error! => e.message
+  }
+  message.contains("cannot marshal function value")
+}
+
+# The lists are top-level bindings, so that each constructor closes over the
+# scope that holds it.
+let constructors = [&Foo]
+let byName = ["foo": &Foo]
+let nested = {{groups: [byName]}}
+
+assert { refuses { toString(JSON.encode(constructors)) } }
+assert { refuses { toString(YAML.encode(constructors)) } }
+assert { refuses { toString(TOML.encode({{constructors}})) } }
+assert { refuses { toString(JSON.encode(byName)) } }
+assert { refuses { toString(YAML.encode(byName)) } }
+assert { refuses { toString(TOML.encode(byName)) } }
+assert { refuses { toString(JSON.encode(nested)) } }
+assert { refuses { toString(JSON.encode(&Foo)) } }
+assert { refuses { toString(YAML.encode(&Foo)) } }
+assert { refuses { toString(TOML.encode(&Foo)) } }
+
+# Every other kind of function is refused alike.
+let double(n: Int!): Int! { n * 2 }
+
+let scalars = [&Shout]
+let patterns = [&Regexp]
+let functions = [&double]
+let builtins = [&print]
+let methods = [&"abc".contains]
+let inputs = [&Test.UserSort]
+let fields = [&Test.user]
+let renamed = {
+  let make(n: Int!): Foo! { Foo(n) }
+  make = &Foo
+  [&make]
+}
+assert { refuses { toString(JSON.encode(scalars)) } }
+assert { refuses { toString(JSON.encode(patterns)) } }
+assert { refuses { toString(JSON.encode(functions)) } }
+assert { refuses { toString(JSON.encode(builtins)) } }
+assert { refuses { toString(JSON.encode(methods)) } }
+assert { refuses { toString(JSON.encode(inputs)) } }
+assert { refuses { toString(JSON.encode(fields)) } }
+assert { refuses { toString(JSON.encode(renamed)) } }
+
+# A type declared in an object's body is no part of its data, but a list of its
+# constructors is a field like any other.
+type Maker {
+  type Inner {
+    y: Int!
+  }
+
+  x: Int! = 1
+
+  inner: Int! { Inner(2).y }
+}
+
+type Makers {
+  type Inner {
+    y: Int!
+  }
+
+  x: Int! = 1
+
+  let makers = [&Inner]
+
+  inner: Int! { makers.map { make => make(2).y }.sum }
+}
+
+assert { Maker.inner == 2 and Makers.inner == 2 }
+assert { JSON.encode(Maker) == `{"x":1}` }
+assert { YAML.encode(Maker) == "x: 1" }
+assert { TOML.encode(Maker) == "x = 1" }
+assert { JSON.encode([Maker]) == `[{"x":1}]` }
+assert { refuses { toString(JSON.encode(Makers)) } }
+assert { refuses { toString(YAML.encode(Makers)) } }
+
+# Nor is a constructor held directly in a record.
+assert { JSON.encode({{make: &Foo, n: 1}}) == `{"n":1}` }
