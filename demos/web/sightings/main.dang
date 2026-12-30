@@ -1,0 +1,270 @@
+import HTML
+import Http
+import Web
+
+# Birds seen, by place, which a service on the page's origin keeps. It answers
+# GET /api/sightings?place=pond&place=wood with a Listing, and POST
+# /api/sightings with the id it gives what it is sent, or why it refuses it. What
+# it is sent twice with one key it keeps once: a browser may send a POST again by
+# itself, where a connection it used before is cut.
+# service.mjs is one, which serves this app too.
+
+type Sighting { id: String!; species: String!; place: String! }
+# warnings say what is missing from the sightings.
+type Listing { sightings: [Sighting!]!; warnings: [String!]! }
+type Created { id: String! }
+type Refusal { reason: String! }
+
+# The requests, each to a path of its own: what is typed only fills them in.
+let fetching(places: String!): Cmd[Response!]! {
+  let named = places.split(",").map { p => p.trimSpace }.reject { p => p == "" }
+  Http.get("/api/sightings", query: ["place": named])
+}
+
+# The service gets these three, whatever else a draft may come to hold.
+let posting(key: String!, species: String!, place: String!): Cmd[Response!]! {
+  Http.post("/api/sightings", bodyJSON: JSON.encode({{key, species, place}}))
+}
+
+# What the visitor does.
+type TypedPlaces { text: String! }
+type TypedSpecies { text: String! }
+type TypedPlace { text: String! }
+type Look {}
+type Retry {}
+type Save {}
+type StopWaiting {}
+# What came of a read, by the number of the attempt.
+type Listed { attempt: Int!; listing: Listing! }
+type NotListed { attempt: Int!; why: String! }
+# What came of a write, by the number of the submission. Only the service's own
+# word is that it saved it. It is refused if the service says so, or nothing was
+# sent. Unsure is anything else.
+type Saved { submission: Int!; id: String! }
+type Refused { submission: Int!; why: String! }
+type Unsure { submission: Int!; why: String! }
+union Msg = TypedPlaces | TypedSpecies | TypedPlace | Look | Retry | Save | StopWaiting | Listed | NotListed | Saved | Refused | Unsure
+
+type Draft { species: String! = ""; place: String! = "" }
+# The last listing there was, and the places it is of.
+type Shown { places: String!; listing: Listing! }
+
+type Sightings implements Component[Msg!] {
+  # The places typed, and those last asked for. A read's answer counts if its
+  # attempt is the last: two reads may ask for the same places.
+  places: String! = ""
+  applied: String! = ""
+  attempt: Int! = 0
+  looking: Boolean! = false
+  problem: String! = ""
+  shown: Shown = null
+
+  # What is typed, and what was sent. One submission waits at a time.
+  draft: Draft! = Draft
+  sent: Draft! = Draft
+  submission: Int! = 0
+  waiting: Boolean! = false
+  outcome: String! = ""
+
+  update(msg: Msg!): Sightings! {
+    case (msg) {
+      t: TypedPlaces! => { places = t.text }
+      t: TypedSpecies! => { draft.species = t.text }
+      t: TypedPlace! => { draft.place = t.text }
+
+      l: Look! => {
+        applied = places
+        return look
+      }
+      r: Retry! => return look
+      l: Listed! => {
+        if (l.attempt == attempt) {
+          looking = false
+          shown = Shown(applied, l.listing)
+        }
+      }
+      n: NotListed! => {
+        if (n.attempt == attempt) {
+          looking = false
+          problem = n.why
+        }
+      }
+
+      s: Save! => {
+        # A second click may come from before the button was disabled.
+        if (waiting or draft.species.trimSpace == "") { return self }
+        submission += 1
+        waiting = true
+        sent = draft
+        outcome = "Saving ${sent.species}…"
+        let n = submission
+        emit posting(UUID.v4, sent.species, sent.place)
+          .map { res => written(n, res) }
+          .rescuing { e =>
+            if (unsent(e)) { Refused(n, why(e)) } else { Unsure(n, why(e)) }
+          }
+      }
+      s: Saved! => {
+        if (s.submission == submission) {
+          waiting = false
+          outcome = "Saved ${sent.species} as ${s.id}."
+          # What was typed since stays.
+          if (draft == sent) { draft = Draft }
+        }
+        return look
+      }
+      r: Refused! => {
+        if (r.submission == submission) {
+          waiting = false
+          outcome = "Not saved: ${r.why}."
+        }
+      }
+      u: Unsure! => {
+        if (u.submission == submission) { return unsure(u.why) }
+        return look
+      }
+      s: StopWaiting! => {
+        if (waiting) { return unsure("you stopped waiting") }
+      }
+    }
+    self
+  }
+
+  """
+  Reads the places last asked for again. Whatever was read before is out of date
+  from here on, though it stays until this answers.
+  """
+  let look: Sightings! emits Cmd[Msg!]! {
+    attempt += 1
+    looking = true
+    problem = ""
+    let n = attempt
+    emit fetching(applied).map { res => read(n, res) }.rescuing { e =>
+      NotListed(n, why(e))
+    }
+    self
+  }
+
+  """
+  No longer waits for the submission, which may be saved or not, or be yet. It
+  isn't sent again: a read may show it.
+  """
+  let unsure(why: String!): Sightings! emits Cmd[Msg!]! {
+    waiting = false
+    outcome = "${sent.species} may be saved or not: ${why}. Look for it before you save it again. It may be late to show."
+    look
+  }
+
+  view: View[Msg!]! {
+    section(class: "sightings") {[
+      h1("Birds seen"),
+      form(class: "look", onSubmit: Look) {[
+        label {[
+          text("Places, with commas "),
+          input(name: "places", value: places, onInput: TypedPlaces),
+        ]},
+        button("Look"),
+      ]},
+      p(looked, class: "looked", role: "status"),
+      if (problem == "") {
+        text("")
+      } else {
+        p(class: "problem", role: "alert") {[
+          text("${problem}. "),
+          button("Try again", type: BUTTON, onClick: Retry),
+        ]}
+      },
+      listing,
+      h2("Add one"),
+      form(class: "add", onSubmit: Save) {[
+        label {[
+          text("Species "),
+          input(name: "species", value: draft.species, onInput: TypedSpecies),
+        ]},
+        label {[
+          text("Place "),
+          input(name: "place", value: draft.place, onInput: TypedPlace),
+        ]},
+        button("Save", disabled: waiting),
+      ]},
+      p(class: "outcome", role: "status") {[
+        text(outcome),
+        if (waiting) { button("Stop waiting", type: BUTTON, onClick: StopWaiting) } else { text("") },
+      ]},
+    ]}
+  }
+
+  """
+  What the page is waiting for, and whether the list is of what is typed.
+  """
+  let looked: String! {
+    if (looking) {
+      "Looking ${at(applied)}…"
+    } else if (places != applied) {
+      "Press Look for birds ${at(places)}."
+    } else {
+      ""
+    }
+  }
+
+  let listing: View[Msg!]! {
+    let last = shown
+    if (last == null) { return p("Nothing read yet.", class: "listing") }
+    div(class: "listing") {[
+      h2("Seen ${at(last.places)}"),
+      div { last.listing.warnings.map { w => p("Incomplete: ${w}", class: "warning") } },
+      ul { last.listing.sightings.map { s => li("${s.species}, ${s.place}", id: "sighting-${s.id}") } },
+    ]}
+  }
+}
+
+let at(places: String!): String! {
+  if (places.trimSpace == "") { "anywhere" } else { "at ${places}" }
+}
+
+# What a read's response says, by its status first: only a 200 holds a listing.
+let read(attempt: Int!, res: Response!): Msg! {
+  if (res.status == 200) {
+    let listing: Listing! = JSON.decode(res.body)
+    Listed(attempt, listing)
+  } else {
+    NotListed(attempt, "the service answered ${res.status} ${res.statusText}".trimSpace)
+  }
+}
+
+# What a write's response says: a 500, say, may come of one that was saved.
+let written(submission: Int!, res: Response!): Msg! {
+  case (res.status) {
+    201 => {
+      let made: Created! = JSON.decode(res.body)
+      Saved(submission, made.id)
+    }
+    422 => {
+      let no: Refusal! = JSON.decode(res.body)
+      Refused(submission, no.reason)
+    }
+    else => Unsure(submission, "the service answered ${res.status} ${res.statusText}".trimSpace)
+  }
+}
+
+# Whether e is that the request couldn't be sent, so that nothing came of it.
+let unsent(e: Error!): Boolean! {
+  case (e) {
+    h: HostError! => h.name == "RequestError"
+    else => false
+  }
+}
+
+# Why there is no answer: no response, or one that isn't what it should be.
+let why(e: Error!): String! {
+  case (e) {
+    h: HostError! => h.message
+    else => "the service's answer can't be read (${e.message})"
+  }
+}
+
+"""
+The app the host serves. It starts with a read, which a browser going back to
+the page may send again: never with a write.
+"""
+let app = start(Sightings, init: Look)

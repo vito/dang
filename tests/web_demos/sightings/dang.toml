@@ -1,0 +1,7 @@
+dang = "2.5"
+
+[imports.Http]
+path = "../../../demos/http"
+
+[imports.Birds]
+path = "../../../demos/web/sightings"

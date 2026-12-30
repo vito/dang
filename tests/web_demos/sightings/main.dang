@@ -1,0 +1,135 @@
+import Birds
+import Http
+import Web
+
+# The Http library and the app using it, with the page and its service played
+# here: tests/browser/http.test.mjs has them for real.
+
+# What a request asks of the page. None of them waits for a view.
+let got = Http.get(
+  "/api/x",
+  query: ["b": ["1", "", "&"], "a": ["2"], "none": []],
+  timeoutMs: 5,
+)
+assert { got.name == "get" and !got.rendered and got.answers }
+assert {
+  got.args == '{"path":"/api/x","query":[["b","1"],["b",""],["b","\u0026"],["a","2"]],"timeoutMs":5}'
+}
+let posted = Http.post("/api/x", bodyJSON: '{"n": 1}')
+assert { posted.name == "post" and !posted.rendered }
+assert { posted.args == '{"path":"/api/x","bodyJSON":"{\"n\": 1}","timeoutMs":30000}' }
+
+# A response is an answer whatever its status; no response is an error; and what
+# can't be decoded is another.
+let answered(status: Int!, text: String!, body: String!): String! {
+  hostReply({{status, statusText: text, body}})
+}
+
+type Count { n: Int! }
+let counted = Http
+  .get("/api/x")
+  .map { res =>
+    if (res.status == 200) {
+      let c: Count! = JSON.decode(res.body)
+      "counted ${c.n}"
+    } else {
+      "answered ${res.status} ${res.statusText}: '${res.body}'"
+    }
+  }
+  .rescuing { e =>
+    case (e) {
+      h: HostError! => "heard nothing: ${h.name}"
+      else => "can't read it"
+    }
+  }
+assert { counted.respond(answered(200, "OK", '{"n": 3}')) == "counted 3" }
+assert { counted.respond(answered(200, "OK", "")) == "can't read it" }
+assert { counted.respond(answered(200, "OK", '{"n": "3"}')) == "can't read it" }
+assert { counted.respond(answered(404, "", "")) == "answered 404 : ''" }
+assert { counted.respond(answered(500, "Oh no", "<p>")) == "answered 500 Oh no: '<p>'" }
+assert { counted.respond(hostFailure("late", name: "TimeoutError")) == "heard nothing: TimeoutError" }
+
+# The app. Its first command is its first read.
+let listed(species: [String!]!): String! {
+  let sightings = species.map { s, i =>
+    {{id: "x${i}", species: s, place: "pond"}}
+  }
+  answered(200, "OK", JSON.encode({{sightings, warnings: ["none yet"]}}))
+}
+
+let made = answered(201, "Created", '{"id": "b9"}')
+let cut = hostFailure("no response", name: "NetworkError")
+let begun = start(Birds.Sightings, init: Birds.Look)
+assert { begun.sent.map { s => s.cmd.name } == ["get"] }
+let shown = begun.answer(1, listed(["Heron"]))
+assert { shown.html.contains("Seen anywhere") and shown.html.contains("Heron") }
+assert { shown.html.contains("Incomplete: none yet") }
+
+# A, B, A: only the last A counts, whichever comes last, and fails or not.
+let thrice = shown
+  .dispatch(Birds.TypedPlaces("a"))
+  .dispatch(Birds.Look)
+  .dispatch(Birds.TypedPlaces("b"))
+  .dispatch(Birds.Look)
+  .dispatch(Birds.TypedPlaces("a"))
+  .dispatch(Birds.Look)
+assert { thrice.pending.map { s => s.id } == [2, 3, 4] }
+let lastFirst = thrice.answer(4, listed(["Last"]))
+assert { lastFirst.html.contains("Seen at a") and lastFirst.html.contains("Last") }
+assert { lastFirst.answer(2, listed(["First"])).answer(3, cut).app.view.render == lastFirst.app.view.render }
+let firstFirst = thrice.answer(2, listed(["First"])).answer(3, cut)
+assert { firstFirst.html.contains("Heron") and !firstFirst.html.contains("First") }
+assert { firstFirst.answer(4, cut).html.contains("no response. ") }
+assert { firstFirst.answer(4, cut).html.contains("Seen anywhere") }
+
+# Two submits are one, and typing goes on.
+let typed = shown.dispatch(Birds.TypedSpecies("Coot")).dispatch(
+  Birds.TypedPlace("pond"),
+)
+let saving = typed.dispatch(Birds.Save)
+assert { saving.sent.map { s => s.cmd.name } == ["post"] }
+assert { saving.dispatch(Birds.Save).sent.isEmpty }
+type Sent { path: String!; bodyJSON: String! }
+type Body { key: String!; species: String!; place: String! }
+
+let body(args: String!): Body! {
+  let sent: Sent! = JSON.decode(args)
+  JSON.decode(sent.bodyJSON, strict: true)
+}
+
+let key = body(saving.sent[0]!.cmd.args).key
+assert { key != "" and body(typed.dispatch(Birds.Save).sent[0]!.cmd.args).key != key }
+
+# Saved is saved, whatever becomes of the read after it.
+let saved = saving.dispatch(Birds.TypedSpecies("Rail")).answer(2, made)
+assert { saved.sent.map { s => s.cmd.name } == ["get"] }
+let savedOnly = saved.answer(3, answered(503, "Down", ""))
+assert { savedOnly.html.contains("Saved Coot as b9.") and savedOnly.html.contains("answered 503 Down") }
+assert { savedOnly.html.contains("Heron") and savedOnly.html.contains("Rail") }
+assert { savedOnly.dispatch(Birds.Retry).sent.map { s => s.cmd.name } == ["get"] }
+
+# Nothing was sent, so nothing was saved, and there is nothing to read.
+let unsent = saving.answer(2, hostFailure("not JSON", name: "RequestError"))
+assert { unsent.html.contains("Not saved: not JSON.") and unsent.sent.isEmpty }
+
+# Only the service refuses what was sent. Any other answer leaves it unknown, and is followed by
+# a read, not another write.
+let refused = saving.answer(2, answered(422, "", '{"reason": "no coots"}'))
+assert { refused.html.contains("Not saved: no coots.") and refused.sent.isEmpty }
+[cut, answered(500, "", ""), answered(201, "", "{}"), answered(200, "", '{"id": "b9"}'), answered(422, "", "no"), answered(404, "", '{"reason": "no"}')].each { doubt =>
+  let unsure = saving.answer(2, doubt)
+  assert { unsure.html.contains("Coot may be saved or not: ") }
+  assert { unsure.sent.map { s => s.cmd.name } == ["get"] }
+  # A read without it proves nothing.
+  assert { unsure.answer(3, listed(["Heron"])).html.contains("Coot may be saved or not: ") }
+}
+
+# Having stopped waiting, a late answer still counts, but not for the next save.
+let stopped = saving.dispatch(Birds.StopWaiting)
+assert { stopped.html.contains("you stopped waiting") and stopped.sent.map { s => s.cmd.name } == ["get"] }
+assert { stopped.answer(2, made).html.contains("Saved Coot as b9.") }
+let next = stopped.dispatch(Birds.TypedSpecies("Rail")).dispatch(Birds.Save).answer(
+  2,
+  made,
+)
+assert { next.html.contains("Saving Rail…") and next.sent.map { s => s.cmd.name } == ["get"] }
