@@ -382,6 +382,50 @@ func starts(locs []analysis.Location) []analysis.Pos {
 	return ps
 }
 
+// A type declared in a union's body is declared where it is written there.
+func TestUnionBodySymbols(t *testing.T) {
+	src := `union Event {
+  Idle
+  Done { code: Int! }
+}
+
+code(d: Done!): Int! { d.code }
+
+let events: [Event!]! = [Idle, Done(1)]
+`
+	other := "pub more = [Done(2).code, code(Done(3))]\n"
+	a := analyzeShadow(t, map[string]string{"events.dang": src, "main.dang": other})
+
+	for _, pos := range []analysis.Pos{
+		at(t, src, "Done {", 0, 0),
+		at(t, src, "Done(1)", 0, 0),
+	} {
+		sym, err := a.Inspect("events.dang", pos)
+		require.NoError(t, err)
+		require.Equal(t, analysis.KindType, sym.Kind)
+		require.Equal(t, &analysis.Location{Path: "events.dang", Range: analysis.Range{
+			Start: at(t, src, "Done {", 0, 0),
+			End:   at(t, src, "Done {", 0, len("Done")),
+		}}, sym.Definition)
+	}
+	// The declaration, once, then each use.
+	require.Equal(t, []analysis.Pos{
+		at(t, src, "Done {", 0, 0),
+		at(t, src, "Done(1)", 0, 0),
+		at(t, other, "Done(2)", 0, 0),
+		at(t, other, "Done(3)", 0, 0),
+	}, starts(a.References("events.dang", at(t, src, "Done {", 0, 1))))
+	require.Equal(t, []analysis.Pos{
+		at(t, src, "Idle", 0, 0),
+		at(t, src, "Idle", 1, 0),
+	}, starts(a.References("events.dang", at(t, src, "Idle", 0, 0))))
+	require.Equal(t, []analysis.Pos{
+		at(t, src, "code: Int!", 0, 0),
+		at(t, src, "d.code", 0, len("d.")),
+		at(t, other, ".code", 0, 1),
+	}, starts(a.References("events.dang", at(t, src, "code: Int!", 0, 0))))
+}
+
 func TestInspectBlockFields(t *testing.T) {
 	src := `type Handler {
   """Reads the message."""

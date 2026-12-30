@@ -2904,7 +2904,11 @@ type UnionDecl struct {
 	MemberArgs [][]TypeNode
 	Visibility Visibility
 	DocString  string
-	Loc        *SourceLocation
+	// Declared is the body declaring the members, `union Msg { Start }`,
+	// or nil if they are only named. Their types are declared by forms
+	// beside the union (see union_bodies.go).
+	Declared *UnionBody
+	Loc      *SourceLocation
 
 	Inferred *Type
 }
@@ -3039,6 +3043,11 @@ func (u *UnionDecl) Eval(ctx context.Context, scope ValueScope) (Value, error) {
 
 func (u *UnionDecl) Walk(fn func(Node) bool) {
 	if !fn(u) {
+		return
+	}
+	if u.Declared != nil {
+		// The members are declared there, by the forms beside the union,
+		// not referred to.
 		return
 	}
 	for _, m := range u.Members {
