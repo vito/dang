@@ -415,6 +415,26 @@ type Test {
   serves it: a static site, a page of one's own, and both modes of dang serve.
   """
   commands: Void @check {
+    inChromium("commands.test.mjs").sync
+
+    null
+  }
+
+  """
+  Run a library that sends HTTP requests, and an app using it, in Chromium, with
+  a service on the page's origin, on every host commands runs on.
+  """
+  http: Void @check {
+    inChromium("http.test.mjs").sync
+
+    null
+  }
+
+  """
+  The test of tests/browser named file, run where there are Chromium, dang and
+  the demos.
+  """
+  let inChromium(file: String!): Container! {
     let release = "1.57.0"
     # Without cgo, for a binary that runs in an image of another libc.
     let bin = dang
@@ -428,11 +448,8 @@ type Test {
       .withExec(["npm", "install", "playwright@" + release])
       .withFile("/usr/local/bin/dang", bin)
       .withDirectory("demos", dang.source.directory("demos"))
-      .withFile("commands.test.mjs", dang.source.file("tests/browser/commands.test.mjs"))
-      .withExec(["timeout", "600", "node", "--test", "--test-timeout=120000", "commands.test.mjs"])
-      .sync
-
-    null
+      .withFile(file, dang.source.file("tests/browser/" + file))
+      .withExec(["timeout", "600", "node", "--test", "--test-timeout=120000", file])
   }
 
   """
