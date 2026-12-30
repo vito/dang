@@ -5169,6 +5169,11 @@ func (b *BlockArg) inferOnce(ctx context.Context, env hm.Env, fresh hm.Fresher) 
 		if b.ExpectedReturnType != nil {
 			// Any failure from here on is the result not fitting.
 			b.resultMisfit, b.gives = true, bodyType
+			// misfit is the error err of n, whose type is t. Where t is a query
+			// or a mutation, its data may have been meant (see queryAsData).
+			misfit := func(t hm.Type, err error, n Node) error {
+				return NewInferError(queryAsData(ctx, t, wanting(b.ExpectedReturnType, err)), n)
+			}
 			if _, expectedNonNull := b.ExpectedReturnType.(hm.NonNullType); expectedNonNull {
 				for _, cont := range continues {
 					if !cont.HasValue {
@@ -5189,7 +5194,8 @@ func (b *BlockArg) inferOnce(ctx context.Context, env hm.Env, fresh hm.Fresher) 
 					if cont.Value != nil {
 						errorNode = cont.Value
 					}
-					return nil, NewInferError(
+					return nil, misfit(
+						contType,
 						boundErrorOr(err, fmt.Errorf("continue type mismatch: expected %s, inferred %s", b.ExpectedReturnType, contType)),
 						errorNode,
 					)
@@ -5199,7 +5205,7 @@ func (b *BlockArg) inferOnce(ctx context.Context, env hm.Env, fresh hm.Fresher) 
 			subs, err := hm.Assignable(bodyType, b.ExpectedReturnType)
 			if err != nil {
 				if ce, ok := boundMismatch(bodyType, b.ExpectedReturnType); ok {
-					return nil, NewInferError(ce, b.BodyNode)
+					return nil, misfit(bodyType, ce, b.BodyNode)
 				}
 				if nullableResult(bodyType, b.ExpectedReturnType) {
 					return nil, NewInferError(
@@ -5207,7 +5213,8 @@ func (b *BlockArg) inferOnce(ctx context.Context, env hm.Env, fresh hm.Fresher) 
 						b.BodyNode,
 					)
 				}
-				return nil, NewInferError(
+				return nil, misfit(
+					bodyType,
 					boundErrorOr(err, withUnionProvenance(
 						fmt.Errorf("block argument body has type %s but expected type %s",
 							bodyType, b.ExpectedReturnType),

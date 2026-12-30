@@ -1,0 +1,23 @@
+import Test
+
+# A script asserts `isAdmin`, which reads it. Here it is a query, so none of
+# these is a test (see operations_in_assert.dang for ones written as blocks).
+let admin = isAdmin
+let check = &assert
+
+assert { isAdmin }
+assert { Test.isAdmin }
+assert { admin }
+assert { isAdmin == true }
+check { isAdmin }
+check { admin }
+assert {
+  if (admin.api == "Test") { continue isAdmin }
+  true
+}
+assert {
+  if (admin.api == "Test") { continue admin }
+  true
+}
+assert { [isAdmin] }
+assert { [admin] }

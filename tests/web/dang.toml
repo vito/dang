@@ -1,8 +1,8 @@
 target = "web"
 
 # The web target's cases (see TestWeb in web_test.go): a schema to describe
-# queries and mutations of, with no endpoint. Nothing is sent: on the web
-# target a host sends them.
+# queries and mutations of. Nothing is sent: on the web target a host sends
+# them. TestWeb adds an endpoint, to see that none is.
 [imports.Test]
 schema = "./schema.graphqls"
 

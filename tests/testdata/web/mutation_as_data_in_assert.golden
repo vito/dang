@@ -1,0 +1,119 @@
+8 inference errors:
+
+Error 1:
+Error: block argument body has type GraphQL.Mutation[Boolean!]! but expected type Boolean!
+  --> web/mutation_as_data_in_assert.dang:8:8
+     |
+   6 | let check = &assert
+   7 | 
+   8 | assert { Mutation.removeUser(name: "ann") }
+              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   9 | assert { gone }
+  10 | check { Mutation.removeUser(name: "ann") }
+     |
+     = hint: on the web target this is a mutation, not its data: nothing is sent until a host performs it, once, so return the mutation or pass it on, and use its data where it is sent (a web app imports Web and emits `send(...)`)
+     = docs: https://danglang.org/web-apps#web-mutations
+
+
+Error 2:
+Error: block argument body has type GraphQL.Mutation[Boolean!]! but expected type Boolean!
+  --> web/mutation_as_data_in_assert.dang:9:8
+     |
+   7 | 
+   8 | assert { Mutation.removeUser(name: "ann") }
+   9 | assert { gone }
+              ^^^^^^^^
+  10 | check { Mutation.removeUser(name: "ann") }
+  11 | check { gone }
+     |
+     = hint: on the web target this is a mutation, not its data: nothing is sent until a host performs it, once, so return the mutation or pass it on, and use its data where it is sent (a web app imports Web and emits `send(...)`)
+     = docs: https://danglang.org/web-apps#web-mutations
+
+
+Error 3:
+Error: block argument body has type GraphQL.Mutation[Boolean!]! but expected type Boolean!
+  --> web/mutation_as_data_in_assert.dang:10:7
+     |
+   8 | assert { Mutation.removeUser(name: "ann") }
+   9 | assert { gone }
+  10 | check { Mutation.removeUser(name: "ann") }
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  11 | check { gone }
+  12 | assert {
+     |
+     = hint: on the web target this is a mutation, not its data: nothing is sent until a host performs it, once, so return the mutation or pass it on, and use its data where it is sent (a web app imports Web and emits `send(...)`)
+     = docs: https://danglang.org/web-apps#web-mutations
+
+
+Error 4:
+Error: block argument body has type GraphQL.Mutation[Boolean!]! but expected type Boolean!
+  --> web/mutation_as_data_in_assert.dang:11:7
+     |
+   9 | assert { gone }
+  10 | check { Mutation.removeUser(name: "ann") }
+  11 | check { gone }
+             ^^^^^^^^
+  12 | assert {
+  13 |   if (gone.api == "Test") { continue Mutation.removeUser(name: "ann") }
+     |
+     = hint: on the web target this is a mutation, not its data: nothing is sent until a host performs it, once, so return the mutation or pass it on, and use its data where it is sent (a web app imports Web and emits `send(...)`)
+     = docs: https://danglang.org/web-apps#web-mutations
+
+
+Error 5:
+Error: continue type mismatch: expected Boolean!, inferred GraphQL.Mutation[Boolean!]!
+  --> web/mutation_as_data_in_assert.dang:13:38
+     |
+  11 | check { gone }
+  12 | assert {
+  13 |   if (gone.api == "Test") { continue Mutation.removeUser(name: "ann") }
+                                            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  14 |   true
+  15 | }
+     |
+     = hint: on the web target this is a mutation, not its data: nothing is sent until a host performs it, once, so return the mutation or pass it on, and use its data where it is sent (a web app imports Web and emits `send(...)`)
+     = docs: https://danglang.org/web-apps#web-mutations
+
+
+Error 6:
+Error: continue type mismatch: expected Boolean!, inferred GraphQL.Mutation[Boolean!]!
+  --> web/mutation_as_data_in_assert.dang:17:38
+     |
+  15 | }
+  16 | assert {
+  17 |   if (gone.api == "Test") { continue gone }
+                                            ^^^^
+  18 |   true
+  19 | }
+     |
+     = hint: on the web target this is a mutation, not its data: nothing is sent until a host performs it, once, so return the mutation or pass it on, and use its data where it is sent (a web app imports Web and emits `send(...)`)
+     = docs: https://danglang.org/web-apps#web-mutations
+
+
+Error 7:
+Error: block argument body has type [GraphQL.Mutation[Boolean!]!]! but expected type Boolean!
+  --> web/mutation_as_data_in_assert.dang:20:8
+     |
+  18 |   true
+  19 | }
+  20 | assert { [Mutation.removeUser(name: "ann")] }
+              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  21 | assert { [gone] }
+  22 | 
+     |
+     = hint: on the web target this is a mutation, not its data: nothing is sent until a host performs it, once, so return the mutation or pass it on, and use its data where it is sent (a web app imports Web and emits `send(...)`)
+     = docs: https://danglang.org/web-apps#web-mutations
+
+
+Error 8:
+Error: block argument body has type [GraphQL.Mutation[Boolean!]!]! but expected type Boolean!
+  --> web/mutation_as_data_in_assert.dang:21:8
+     |
+  19 | }
+  20 | assert { [Mutation.removeUser(name: "ann")] }
+  21 | assert { [gone] }
+              ^^^^^^^^^^
+  22 | 
+     |
+     = hint: on the web target this is a mutation, not its data: nothing is sent until a host performs it, once, so return the mutation or pass it on, and use its data where it is sent (a web app imports Web and emits `send(...)`)
+     = docs: https://danglang.org/web-apps#web-mutations

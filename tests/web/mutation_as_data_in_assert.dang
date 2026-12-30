@@ -1,0 +1,21 @@
+import Test
+
+# A script asserts what a mutation answers, which sends it. Here it is only
+# described, and asserting it would not send it.
+let gone = Mutation.removeUser(name: "ann")
+let check = &assert
+
+assert { Mutation.removeUser(name: "ann") }
+assert { gone }
+check { Mutation.removeUser(name: "ann") }
+check { gone }
+assert {
+  if (gone.api == "Test") { continue Mutation.removeUser(name: "ann") }
+  true
+}
+assert {
+  if (gone.api == "Test") { continue gone }
+  true
+}
+assert { [Mutation.removeUser(name: "ann")] }
+assert { [gone] }

@@ -1,0 +1,254 @@
+17 inference errors:
+
+Error 1:
+Error: block argument body has type GraphQL.Query[Boolean!]! but expected type Boolean!
+  --> web/operations_in_assert.dang:11:8
+     |
+   9 | let check = &assert
+  10 | 
+  11 | assert { GraphQL.query { isAdmin } }
+              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  12 | assert { GraphQL.mutation { Mutation.removeUser(name: "ann") } }
+  13 | assert { admin }
+     |
+     = hint: on the web target this is a query, not its data: nothing is sent until a host fetches it, so return the query or pass it on, and compute with its data where it is fetched (a web app imports Web and emits `fetch(...)`)
+     = docs: https://danglang.org/web-apps#graphql-on-the-web-target
+
+
+Error 2:
+Error: block argument body has type GraphQL.Mutation[Boolean!]! but expected type Boolean!
+  --> web/operations_in_assert.dang:12:8
+     |
+  10 | 
+  11 | assert { GraphQL.query { isAdmin } }
+  12 | assert { GraphQL.mutation { Mutation.removeUser(name: "ann") } }
+              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  13 | assert { admin }
+  14 | assert { gone }
+     |
+     = hint: on the web target this is a mutation, not its data: nothing is sent until a host performs it, once, so return the mutation or pass it on, and use its data where it is sent (a web app imports Web and emits `send(...)`)
+     = docs: https://danglang.org/web-apps#web-mutations
+
+
+Error 3:
+Error: block argument body has type GraphQL.Query[Boolean!]! but expected type Boolean!
+  --> web/operations_in_assert.dang:13:8
+     |
+  11 | assert { GraphQL.query { isAdmin } }
+  12 | assert { GraphQL.mutation { Mutation.removeUser(name: "ann") } }
+  13 | assert { admin }
+              ^^^^^^^^^
+  14 | assert { gone }
+  15 | assert("message") { admin }
+     |
+     = hint: on the web target this is a query, not its data: nothing is sent until a host fetches it, so return the query or pass it on, and compute with its data where it is fetched (a web app imports Web and emits `fetch(...)`)
+     = docs: https://danglang.org/web-apps#graphql-on-the-web-target
+
+
+Error 4:
+Error: block argument body has type GraphQL.Mutation[Boolean!]! but expected type Boolean!
+  --> web/operations_in_assert.dang:14:8
+     |
+  12 | assert { GraphQL.mutation { Mutation.removeUser(name: "ann") } }
+  13 | assert { admin }
+  14 | assert { gone }
+              ^^^^^^^^
+  15 | assert("message") { admin }
+  16 | 
+     |
+     = hint: on the web target this is a mutation, not its data: nothing is sent until a host performs it, once, so return the mutation or pass it on, and use its data where it is sent (a web app imports Web and emits `send(...)`)
+     = docs: https://danglang.org/web-apps#web-mutations
+
+
+Error 5:
+Error: block argument body has type GraphQL.Query[Boolean!]! but expected type Boolean!
+  --> web/operations_in_assert.dang:15:19
+     |
+  13 | assert { admin }
+  14 | assert { gone }
+  15 | assert("message") { admin }
+                         ^^^^^^^^^
+  16 | 
+  17 | assert {
+     |
+     = hint: on the web target this is a query, not its data: nothing is sent until a host fetches it, so return the query or pass it on, and compute with its data where it is fetched (a web app imports Web and emits `fetch(...)`)
+     = docs: https://danglang.org/web-apps#graphql-on-the-web-target
+
+
+Error 6:
+Error: block argument body has type GraphQL.Query[Boolean!]! but expected type Boolean!
+  --> web/operations_in_assert.dang:17:8
+     |
+  15 | assert("message") { admin }
+  16 | 
+  17 | assert {
+              ^
+  18 |   let held = admin
+  19 |   held
+     |
+     = hint: on the web target this is a query, not its data: nothing is sent until a host fetches it, so return the query or pass it on, and compute with its data where it is fetched (a web app imports Web and emits `fetch(...)`)
+     = docs: https://danglang.org/web-apps#graphql-on-the-web-target
+
+
+Error 7:
+Error: block argument body has type GraphQL.Query[Boolean!]! but expected type Boolean!
+  --> web/operations_in_assert.dang:21:8
+     |
+  19 |   held
+  20 | }
+  21 | assert { if (gone.api == "Test") { admin } else { GraphQL.query { isAdmin } } }
+              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  22 | 
+  23 | check { GraphQL.query { isAdmin } }
+     |
+     = hint: on the web target this is a query, not its data: nothing is sent until a host fetches it, so return the query or pass it on, and compute with its data where it is fetched (a web app imports Web and emits `fetch(...)`)
+     = docs: https://danglang.org/web-apps#graphql-on-the-web-target
+
+
+Error 8:
+Error: block argument body has type GraphQL.Query[Boolean!]! but expected type Boolean!
+  --> web/operations_in_assert.dang:23:7
+     |
+  21 | assert { if (gone.api == "Test") { admin } else { GraphQL.query { isAdmin } } }
+  22 | 
+  23 | check { GraphQL.query { isAdmin } }
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  24 | check { admin }
+  25 | check { gone }
+     |
+     = hint: on the web target this is a query, not its data: nothing is sent until a host fetches it, so return the query or pass it on, and compute with its data where it is fetched (a web app imports Web and emits `fetch(...)`)
+     = docs: https://danglang.org/web-apps#graphql-on-the-web-target
+
+
+Error 9:
+Error: block argument body has type GraphQL.Query[Boolean!]! but expected type Boolean!
+  --> web/operations_in_assert.dang:24:7
+     |
+  22 | 
+  23 | check { GraphQL.query { isAdmin } }
+  24 | check { admin }
+             ^^^^^^^^^
+  25 | check { gone }
+  26 | 
+     |
+     = hint: on the web target this is a query, not its data: nothing is sent until a host fetches it, so return the query or pass it on, and compute with its data where it is fetched (a web app imports Web and emits `fetch(...)`)
+     = docs: https://danglang.org/web-apps#graphql-on-the-web-target
+
+
+Error 10:
+Error: block argument body has type GraphQL.Mutation[Boolean!]! but expected type Boolean!
+  --> web/operations_in_assert.dang:25:7
+     |
+  23 | check { GraphQL.query { isAdmin } }
+  24 | check { admin }
+  25 | check { gone }
+             ^^^^^^^^
+  26 | 
+  27 | assert {
+     |
+     = hint: on the web target this is a mutation, not its data: nothing is sent until a host performs it, once, so return the mutation or pass it on, and use its data where it is sent (a web app imports Web and emits `send(...)`)
+     = docs: https://danglang.org/web-apps#web-mutations
+
+
+Error 11:
+Error: continue type mismatch: expected Boolean!, inferred GraphQL.Query[Boolean!]!
+  --> web/operations_in_assert.dang:28:39
+     |
+  26 | 
+  27 | assert {
+  28 |   if (admin.api == "Test") { continue GraphQL.query { isAdmin } }
+                                             ^^^^^^^^^^^^^^^^^^^^^^^^^
+  29 |   true
+  30 | }
+     |
+     = hint: on the web target this is a query, not its data: nothing is sent until a host fetches it, so return the query or pass it on, and compute with its data where it is fetched (a web app imports Web and emits `fetch(...)`)
+     = docs: https://danglang.org/web-apps#graphql-on-the-web-target
+
+
+Error 12:
+Error: continue type mismatch: expected Boolean!, inferred GraphQL.Query[Boolean!]!
+  --> web/operations_in_assert.dang:32:39
+     |
+  30 | }
+  31 | assert {
+  32 |   if (admin.api == "Test") { continue admin }
+                                             ^^^^^
+  33 |   true
+  34 | }
+     |
+     = hint: on the web target this is a query, not its data: nothing is sent until a host fetches it, so return the query or pass it on, and compute with its data where it is fetched (a web app imports Web and emits `fetch(...)`)
+     = docs: https://danglang.org/web-apps#graphql-on-the-web-target
+
+
+Error 13:
+Error: continue type mismatch: expected Boolean!, inferred GraphQL.Mutation[Boolean!]!
+  --> web/operations_in_assert.dang:36:39
+     |
+  34 | }
+  35 | assert {
+  36 |   if (admin.api == "Test") { continue gone }
+                                             ^^^^
+  37 |   true
+  38 | }
+     |
+     = hint: on the web target this is a mutation, not its data: nothing is sent until a host performs it, once, so return the mutation or pass it on, and use its data where it is sent (a web app imports Web and emits `send(...)`)
+     = docs: https://danglang.org/web-apps#web-mutations
+
+
+Error 14:
+Error: block argument body has type [GraphQL.Query[Boolean!]!]! but expected type Boolean!
+  --> web/operations_in_assert.dang:40:8
+     |
+  38 | }
+  39 | 
+  40 | assert { [admin] }
+              ^^^^^^^^^^^
+  41 | assert { [gone] }
+  42 | 
+     |
+     = hint: on the web target this is a query, not its data: nothing is sent until a host fetches it, so return the query or pass it on, and compute with its data where it is fetched (a web app imports Web and emits `fetch(...)`)
+     = docs: https://danglang.org/web-apps#graphql-on-the-web-target
+
+
+Error 15:
+Error: block argument body has type [GraphQL.Mutation[Boolean!]!]! but expected type Boolean!
+  --> web/operations_in_assert.dang:41:8
+     |
+  39 | 
+  40 | assert { [admin] }
+  41 | assert { [gone] }
+              ^^^^^^^^^^
+  42 | 
+  43 | # So for any block whose value a function wants.
+     |
+     = hint: on the web target this is a mutation, not its data: nothing is sent until a host performs it, once, so return the mutation or pass it on, and use its data where it is sent (a web app imports Web and emits `send(...)`)
+     = docs: https://danglang.org/web-apps#web-mutations
+
+
+Error 16:
+Error: block argument body has type GraphQL.Query[Boolean!]! but expected type Boolean!
+  --> web/operations_in_assert.dang:44:18
+     |
+  42 | 
+  43 | # So for any block whose value a function wants.
+  44 | print([1].filter { n => admin })
+                        ^^^^^^^^^^^^^^
+  45 | print([2, 1].sortBy { n => admin })
+  46 | 
+     |
+     = hint: on the web target this is a query, not its data: nothing is sent until a host fetches it, so return the query or pass it on, and compute with its data where it is fetched (a web app imports Web and emits `fetch(...)`)
+     = docs: https://danglang.org/web-apps#graphql-on-the-web-target
+
+
+Error 17:
+Error: cannot use GraphQL.Query[Boolean!]! for `k: Ordered`: it has no order; Ordered types are Int!, Float!, String!, Boolean!, enums, scalars, and lists and {{ }} records of those
+  --> web/operations_in_assert.dang:45:21
+     |
+  43 | # So for any block whose value a function wants.
+  44 | print([1].filter { n => admin })
+  45 | print([2, 1].sortBy { n => admin })
+                           ^^^^^^^^^^^^^^
+  46 | 
+     |
+     = hint: on the web target this is a query, not its data: nothing is sent until a host fetches it, so return the query or pass it on, and compute with its data where it is fetched (a web app imports Web and emits `fetch(...)`)
+     = docs: https://danglang.org/web-apps#graphql-on-the-web-target

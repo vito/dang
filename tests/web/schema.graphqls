@@ -3,6 +3,7 @@ type Query {
   user(name: String!): User
   search(query: String!, status: Status): [Result!]!
   serverName: String!
+  isAdmin: Boolean!
 }
 
 type User {

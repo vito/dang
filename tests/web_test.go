@@ -3,12 +3,18 @@ package tests
 import (
 	"bytes"
 	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/vito/dang/v2/pkg/dang"
@@ -33,7 +39,8 @@ var ansiCodes = regexp.MustCompile("\x1b\\[[0-9;]*m")
 //     test ./tests -update writes it);
 //   - any other is accepted by all three, without a warning;
 //   - the JS of one accepted, run under node, prints what the interpreter
-//     printed: its asserts hold in both.
+//     printed: its asserts hold in both;
+//   - none sends a request, which on the web target only a host does.
 func TestWeb(t *testing.T) {
 	shared, cases := webCases(t)
 	// A golden is a case's: one left behind by a case renamed or deleted
@@ -54,6 +61,12 @@ func TestWeb(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			root, dir := stageWebCase(t, shared, entry)
+			requests := serveWebCase(t, root)
+			defer func() {
+				if sent := requests(); len(sent) != 0 {
+					t.Errorf("sent %q", sent)
+				}
+			}()
 
 			// warning is a context whose warnings go to w.
 			warning := func(w *bytes.Buffer) context.Context {
@@ -129,6 +142,91 @@ func TestWebInputObjectsInAScript(t *testing.T) {
 	}
 }
 
+// In a script, which declares no target, asserting a query or a mutation is
+// refused in the same words, less the web target's advice, and what is
+// accepted of one does the same. Neither sends a request; asserting the
+// Boolean! a GraphQL expression reads does, as it always did.
+func TestWebAssertInAScript(t *testing.T) {
+	ctx := dang.ContextOverridingTarget(context.Background(), "")
+	shared, cases := webCases(t)
+	stage := func(t *testing.T, name string) (dir string, requests func() []string) {
+		t.Helper()
+		i := slices.IndexFunc(cases, func(e os.DirEntry) bool { return caseName(e) == name })
+		if i < 0 {
+			t.Fatalf("no web/%s.dang", name)
+		}
+		root, dir := stageWebCase(t, shared, cases[i])
+		return dir, serveWebCase(t, root)
+	}
+
+	t.Run("accepts", func(t *testing.T) {
+		dir, requests := stage(t, "assert_accepts")
+		var out bytes.Buffer
+		if _, err := dang.RunDir(ioctx.StdoutToContext(ctx, &out), dir, false); err != nil {
+			t.Fatal(err)
+		}
+		if want := "passed\nfailed\nfailed\npassed\nfailed\n"; out.String() != want {
+			t.Errorf("printed %q, want %q", out.String(), want)
+		}
+		if sent := requests(); len(sent) != 0 {
+			t.Errorf("sent %q", sent)
+		}
+	})
+
+	t.Run("refuses", func(t *testing.T) {
+		dir, requests := stage(t, "operations_in_assert")
+		onWeb, err := os.ReadFile(filepath.Join("testdata", "web", "operations_in_assert.golden"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		messages := regexp.MustCompile(`(?m)^Error: .*$`)
+		want := messages.FindAllString(string(onWeb), -1)
+		// (CompileJS checks a script for the web target, as TestWeb does.)
+		_, runErr := dang.RunDir(ctx, dir, false)
+		mod, loadErr := dang.LoadDir(ctx, dir, dang.LoadOptions{})
+		if loadErr == nil {
+			mod.Close()
+		}
+		for what, err := range map[string]error{"RunDir": runErr, "LoadDir": loadErr} {
+			if err == nil {
+				t.Errorf("%s accepted them", what)
+				continue
+			}
+			got := ansiCodes.ReplaceAllString(err.Error(), "")
+			if messages := messages.FindAllString(got, -1); len(want) == 0 || !slices.Equal(messages, want) {
+				t.Errorf("%s says\n%s\nwant\n%s", what, strings.Join(messages, "\n"), strings.Join(want, "\n"))
+			}
+			if strings.Contains(got, "web target") {
+				t.Errorf("%s advises a script on the web target\n%s", what, got)
+			}
+		}
+		if sent := requests(); len(sent) != 0 {
+			t.Errorf("sent %q", sent)
+		}
+	})
+
+	t.Run("reads", func(t *testing.T) {
+		dir, requests := stage(t, "assert_accepts")
+		src := "import Test\n\nassert { isAdmin }\nassert { Mutation.removeUser(name: \"ann\") }\n"
+		if err := os.WriteFile(filepath.Join(dir, "assert_accepts.dang"), []byte(src), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		// JS reads nothing itself, so it can't run this.
+		if _, err := dang.CompileJS(ctx, dir, dang.JSOptions{}); err == nil {
+			t.Error("CompileJS accepted it")
+		}
+		if sent := requests(); len(sent) != 0 {
+			t.Errorf("compiling it sent %q", sent)
+		}
+		if _, err := dang.RunDir(ctx, dir, false); err != nil {
+			t.Fatal(err)
+		}
+		if sent := requests(); len(sent) != 2 || !strings.Contains(sent[0], "isAdmin") || !strings.Contains(sent[1], "removeUser") {
+			t.Errorf("sent %q, want the query and then the mutation, once each", sent)
+		}
+	})
+}
+
 // webCases reads web/: the files every case shares, and the cases, each a
 // .dang file or a directory with a main.dang.
 func webCases(t *testing.T) (shared, cases []os.DirEntry) {
@@ -167,6 +265,44 @@ func stageWebCase(t *testing.T, shared []os.DirEntry, entry os.DirEntry) (root, 
 		return root, filepath.Join(web, entry.Name())
 	}
 	return root, web
+}
+
+// serveWebCase gives web/dang.toml's Test import, in the copy at root, an
+// endpoint that answers whether isAdmin and removeUser are true, and returns
+// a function listing the documents it was sent. A case with a dang.toml of its
+// own has no endpoint, so sending anything fails there.
+func serveWebCase(t *testing.T, root string) func() []string {
+	t.Helper()
+	var mu sync.Mutex
+	var sent []string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var req struct{ Query string }
+		_ = json.NewDecoder(r.Body).Decode(&req)
+		mu.Lock()
+		sent = append(sent, req.Query)
+		mu.Unlock()
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, `{"data": {"isAdmin": true, "removeUser": true}}`)
+	}))
+	t.Cleanup(server.Close)
+	config := filepath.Join(root, "web", "dang.toml")
+	data, err := os.ReadFile(config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const test = "[imports.Test]\n"
+	if !bytes.Contains(data, []byte(test)) {
+		t.Fatal("web/dang.toml imports no Test")
+	}
+	data = bytes.Replace(data, []byte(test), fmt.Appendf(nil, "%sendpoint = %q\n", test, server.URL), 1)
+	if err := os.WriteFile(config, data, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return func() []string {
+		mu.Lock()
+		defer mu.Unlock()
+		return slices.Clone(sent)
+	}
 }
 
 // copyEntry copies the file or directory entry of web/ into dir.
