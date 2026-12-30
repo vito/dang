@@ -74,7 +74,9 @@ in. If something else has the focus by then, it has left. Leaving for another
 window isn't leaving it.
 
 An element has one waiting at a time: another answers the one before, false. It
-goes with the page, or with the element, unanswered.
+goes with the page, or with the element, unanswered. With dang serve --server, an
+app whose page is left and gone back to still has open what it was to close: close
+that when History's follow says where the page is, say.
 """
 focusLeaves(selector: String!): Cmd[Boolean!]! {
   hostCommand("./layout.mjs", "focusLeaves", {{selector}}) { r => r :: Boolean! }

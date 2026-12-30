@@ -529,8 +529,8 @@ the visitor a way on: another read, or to stop waiting for a write.
 **Links and forms are the browser's.** Nothing here handles them for you, or keeps
 them from loading a page. So write them as on any site, `a(href: …)` and
 `form(method: FormMethod.GET)`, and opening one in a tab, copying it, reloading,
-Back and Forward work as they do anywhere. Another page load costs little: the
-browser has the scripts already.
+Back and Forward work as they do anywhere. Each page loads the app's scripts again,
+unless your server lets the browser cache them, which `dang serve` doesn't.
 
 What an app needs then is where the page is, as it loads. The repository has
 libraries for that, experimental as what they are built on. Copy the one you need
@@ -547,7 +547,10 @@ beside your app:
 [steps]: https://github.com/vito/dang/tree/main/demos/web/steps
 
 Take the first unless the page has something to lose by loading again, such as
-what is typed in it.
+what is typed in it. An app may use both: the logbook's menu sorts the rows it has,
+and uses `demos/history` to put the order in the address. **What a control changes and
+an address should bring back has to be in the address,** or a reload, a copied link
+and Back show something else.
 
 ### Pages with an address {#web-page}
 
@@ -591,7 +594,7 @@ its space first:
 ```dang
 let list: View[Msg!]! {
   if (rows != null) {
-    ul { rows.map { r => li(key: r.id, r.name) } }
+    ul { rows.map { r => li(r.name, key: r.id) } }
   } else {
     # Until the page says whether it returns, too: see below.
     let tall = here.returning ?? true
@@ -621,7 +624,9 @@ where they went, and there is nothing kept in the history, and nothing to clean 
 
 With `--server`, a visitor who goes back may see the page as it first was for a
 moment, until the server answers. What they click or type in it before then can be
-lost.
+lost. The app is the one they left, and may wait for what the page it was in took
+with it: an answer to a request, or `focusLeaves`. So offer a way to try again while
+a list is loading too, not only once it failed.
 
 ### Addresses within a page {#web-history}
 
@@ -658,13 +663,21 @@ let app = start(Steps, init: Start)
 - **Show what the page says, never what was asked for.** The address is changed when
   `push` answers, and may not be: it is an error to rescue if it is of another page,
   or another path of this one, which `push` can't go to, or if the browser refuses.
+- **A second click can come before `push` answers,** with `--server`. Counted from
+  what is shown, it asks for the same address again, and then one Back does nothing.
+  Count from what was asked for last, as `demos/web/steps` does, or ignore it.
 - **Every step is heard, in order,** also of several quick ones, over a slow
   connection, and after one the app failed on. When the app starts, and when it shows
   another address than the page has, it hears where the page is. So it may hear the
   same twice.
 - **It listens while it is in the view.** Take it out, and it stops. Put it back,
-  and it says where the page is if that has changed. Keep it in one place, or give
-  it a `key`.
+  and it says where the page is if that has changed.
+- **Back may not find its scroll position.** The browser goes there before the app
+  shows the view that was left, and loses it if the one there is then is shorter:
+  in every browser with `--server`, and in some compiled to JS. Where the position
+  matters, use a link that loads the page.
+- **`push` scrolls nowhere,** whatever the fragment. Emit `Layout.bringIntoView` once
+  it answers.
 - **Emit `begin` from the first message only,** which a page that is gone back to
   sends again.
 - **Two entries with one address are the same to the app.** Put in the address what
