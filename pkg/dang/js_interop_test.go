@@ -236,7 +236,7 @@ func TestJSBindingCompileErrors(t *testing.T) {
 		"module imports": {
 			dang: "@js(module: \"./x.mjs\")\npub f: Int! {\n  1\n}\n",
 			js:   "import { g } from \"./g.mjs\";\nexport function f() { return g(); }\n",
-			want: "@js module x.mjs: line 1: a binding module can't import",
+			want: "@js module x.mjs: line 1: the module can't import",
 		},
 		"type variable": {
 			dang: "@js(module: \"./x.mjs\")\npub f(x: a): a {\n  x\n}\n",

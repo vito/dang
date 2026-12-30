@@ -93,7 +93,7 @@ func (m *jsModuleSource) checkImport(i int) error {
 	case next.is("."):
 		return t.errorf("import.%s isn't supported: the module is inlined into a classic script", m.at(i+2).text)
 	case !next.is("("):
-		return t.errorf("a binding module can't import (there is no bundler); put what it needs in the module")
+		return t.errorf("the module can't import (there is no bundler); put what it needs in the module")
 	}
 	// A dynamic import is an expression, which works in a script too, but
 	// one relative to the module would load relative to the bundle.
@@ -103,7 +103,7 @@ func (m *jsModuleSource) checkImport(i int) error {
 	}
 	if arg := m.at(j); arg.kind == jsString || arg.kind == jsTemplate {
 		if path := strings.Trim(arg.text, "\"'`"); strings.HasPrefix(path, "./") || strings.HasPrefix(path, "../") {
-			return t.errorf("a binding module can't import %s: it is inlined into the bundle, so a relative path would resolve from there", arg.text)
+			return t.errorf("the module can't import %s: it is inlined into the bundle, so a relative path would resolve from there", arg.text)
 		}
 	}
 	return nil
