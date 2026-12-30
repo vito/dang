@@ -87,6 +87,9 @@ type Effect struct {
 	// binding's: what interpreted code may not reach (js_interop.go).
 	reaches []effReach
 	jsOnly  bool
+	// host names the function of std Web's that this is of, if it makes
+	// host commands (host_commands.go): it is only ever called.
+	host string
 
 	// effParam: the function owning the parameter, and why it must be bound
 	// to a pure function: because it escapes, or because it is called inside
@@ -555,6 +558,9 @@ func fnAllowedAt(ctx context.Context, node Node) bool {
 // may.
 func checkEscape(ctx context.Context, node Node, name string, t hm.Type) error {
 	eff := effectOf(t)
+	if eff != nil && eff.host != "" {
+		return reportEffectError(ctx, hostFunctionValueError(node, eff.host))
+	}
 	if eff != nil && eff.kind == effParam {
 		requirePure(eff, false, fmt.Sprintf("`%s` captures `%s`", eff.owner.name, eff.name))
 		eff.resultRead = true
@@ -633,10 +639,12 @@ func snapshotEffectSolver(ctx context.Context) func() {
 	errs, bindings, reads := len(s.errs), len(s.bindings), len(s.top.reads)
 	numeric, replaced, drops := len(s.numeric), len(s.replaced), len(s.drops)
 	roots, methods := len(s.roots), len(s.methods)
+	hostCalls := len(s.hostCalls)
 	reported := maps.Clone(s.reported)
 	return func() {
 		s.roots = s.roots[:roots]
 		s.methods = s.methods[:methods]
+		s.hostCalls = s.hostCalls[:hostCalls]
 		s.errs = s.errs[:errs]
 		s.reported = reported
 		s.bindings = s.bindings[:bindings]
@@ -701,6 +709,11 @@ type effectSolver struct {
 	// the method of any type satisfying it.
 	methods    []effMethod
 	dispatches map[effDispatchKey]*Effect
+
+	// hostCalls are the calls of std Web's host functions, and hostFiles
+	// whether to check the JS files they name (host_commands.go).
+	hostCalls []noteOfHostCall
+	hostFiles bool
 }
 
 // escapes reports whether closure eff is bound to a parameter that escapes.
@@ -725,6 +738,7 @@ func withEffectSolver(ctx context.Context) (context.Context, *effectSolver, bool
 	s := &effectSolver{
 		numberIndependent: make(map[effTarget]numericProof),
 		jsOnly:            jsOnlyCheckFrom(ctx),
+		hostFiles:         readsHostFiles(ctx),
 	}
 	return context.WithValue(ctx, effSolverKey{}, s), s, true
 }
@@ -963,6 +977,7 @@ func (s *effectSolver) solve() []error {
 	s.top.check(errs)
 	s.checkNumericCalls(errs)
 	s.checkJSOnly(errs)
+	s.checkHostCalls(errs)
 	return errs.errs
 }
 

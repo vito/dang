@@ -100,6 +100,8 @@ var moduleContextKeys = [...]any{
 	servicesKey{},
 	// Snippets are interpreted too: they may not reach JS-only code.
 	jsOnlyCheckKey{},
+	// Which JS files the program's host commands are of (BindHostCommands).
+	hostBindingsKey{},
 }
 
 // LoadDir loads the .dang files of dir as one module, the way RunDir does,
@@ -175,15 +177,20 @@ func LoadDir(ctx context.Context, dir string, opts LoadOptions) (*Module, error)
 	// The interpreter runs the module, and its host calls its public
 	// functions: none of that may reach JS-only code.
 	ctx = withJSOnlyCheck(ctx, true)
+	if opts.FS == nil {
+		ctx = withHostFiles(ctx)
+	}
 
 	types := NewPreludeTypeScope("")
 	if err := inferFailure(ctx, InferDirectoryFiles(ctx, blocks, types, hm.NewSimpleFresher())); err != nil {
 		return nil, withSourceText(err, m.sources)
 	}
 	if opts.Checked != nil {
-		if err := opts.Checked(&CheckedModule{types: types, files: blocks, sources: m.sources}); err != nil {
+		checked := &CheckedModule{types: types, files: blocks, sources: m.sources}
+		if err := opts.Checked(checked); err != nil {
 			return nil, err
 		}
+		ctx = withHostBindings(ctx, checked.host)
 	}
 
 	values := newDirectoryValueScope(types)

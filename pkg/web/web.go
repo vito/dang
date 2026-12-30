@@ -39,6 +39,12 @@
 // the runtime holds for it (`app.request(id)`) with the app's imports'
 // credentials and answers it with the response.
 //
+// A library may ship JavaScript of its own for the page to perform as commands
+// (Web's hostCommand and hostNotify). What an app may have its page call is
+// known once it is checked: a host serves it as commands.js, which client.js
+// looks a command's handler up in, and nowhere else (see bindCommands). It
+// runs in the page in either mode, with all a page can do.
+//
 // In either mode, a runtime takes its inputs, events and answers, one at a
 // time, in order. The client performs every command an input sent before the
 // runtime takes another, so an answer it has at once (from storage, or the
@@ -169,8 +175,9 @@ func NewHost(ctx context.Context, dir string, opts Options) (*Host, error) {
 		// JS backend compiles it, a GraphQL expression a query to send,
 		// never a request made where it is evaluated.
 		var refused error
+		var commands string
 		mod, err := dang.LoadDir(dang.ContextRefusingGraphQL(dang.ContextWithTarget(services, dang.TargetWeb), errSendsGraphQL), dir, dang.LoadOptions{Checked: func(m *dang.CheckedModule) error {
-			if refused = CheckApp(dir)(m); refused == nil {
+			if refused = bindCommands(CheckApp(dir), &commands)(m); refused == nil {
 				refused = checkSends(m)
 			}
 			return refused
@@ -188,7 +195,7 @@ func NewHost(ctx context.Context, dir string, opts Options) (*Host, error) {
 			mod.Close()
 			return nil, err
 		}
-		srv := newServer(mod, title, style)
+		srv := newServer(mod, title, style, commands)
 		srv.clients = clients
 		srv.logf = opts.logf
 		srv.verbose = opts.Dev
@@ -200,9 +207,10 @@ func NewHost(ctx context.Context, dir string, opts Options) (*Host, error) {
 	// on the server, what is written, whether or not it is compiled.
 	var ops []dang.GraphQLOperation
 	var noApp error
+	var commands string
 	js, err := dang.CompileJS(ctx, dir, dang.JSOptions{Dev: opts.Dev, Queries: queries, Checked: func(m *dang.CheckedModule) error {
 		ops = m.Operations()
-		noApp = CheckApp(dir)(m)
+		noApp = bindCommands(CheckApp(dir), &commands)(m)
 		return noApp
 	}})
 	if noApp != nil {
@@ -218,7 +226,7 @@ func NewHost(ctx context.Context, dir string, opts Options) (*Host, error) {
 		return nil, err
 	}
 	proxy := &graphqlProxy{clients: clients, allow: queries, ttl: opts.GraphQLTTL, timeout: requestTimeout, logf: opts.logf}
-	return &Host{Handler: allowHosts(hosts, newJSServer(js, title, style, proxy)), close: stop}, nil
+	return &Host{Handler: allowHosts(hosts, newJSServer(js, title, style, commands, proxy)), close: stop}, nil
 }
 
 // Serve serves the app in dir on opts.Addr until ctx is done, then shuts
@@ -301,9 +309,8 @@ func Title(dir string) string {
 
 // page writes the page of an app: a document titled title, styled by
 // style.css, whose #app element has attrs (already escaped) and holds view,
-// and which runs scripts, app.js first if the app runs in the page, then
-// client.js. Assets are named relative to the page, so a site may be served
-// from any path.
+// and which runs scripts (see scripts). Assets are named relative to the page,
+// so a site may be served from any path.
 func page(title, attrs, view string, scripts ...string) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, `<!DOCTYPE html>
@@ -325,10 +332,43 @@ func page(title, attrs, view string, scripts ...string) string {
 }
 
 // serveAssets adds the routes of the assets every page loads: its
-// stylesheet and the client script.
-func serveAssets(mux *http.ServeMux, style string) {
+// stylesheet, the client script, and the handlers of its host commands, if it
+// has any.
+func serveAssets(mux *http.ServeMux, style, commands string) {
+	if commands != "" {
+		mux.HandleFunc("GET /commands.js", serveText("text/javascript", commands))
+	}
 	mux.HandleFunc("GET /style.css", serveText("text/css", style))
 	mux.HandleFunc("GET /client.js", serveText("text/javascript", clientJS))
+}
+
+// bindCommands is check, then the binding of the program's host commands: it
+// sets commands to the script of their handlers, commands.js, "" for none, and
+// has the program, compiled or run after, name them as the script does (see
+// dang.CheckedModule.BindHostCommands).
+func bindCommands(check func(*dang.CheckedModule) error, commands *string) func(*dang.CheckedModule) error {
+	return func(m *dang.CheckedModule) error {
+		if err := check(m); err != nil {
+			return err
+		}
+		script, err := m.BindHostCommands()
+		*commands = script
+		return err
+	}
+}
+
+// scripts are the scripts of a page, in the order it runs them: app, the app
+// compiled to JS, unless it runs on the server (""), and the handlers of its
+// host commands, if it has any, both of which client.js reads as it starts.
+func scripts(app, commands string) []string {
+	var names []string
+	if app != "" {
+		names = append(names, app)
+	}
+	if commands != "" {
+		names = append(names, "commands.js")
+	}
+	return append(names, "client.js")
 }
 
 func serveText(contentType, body string) http.HandlerFunc {
@@ -341,12 +381,12 @@ func serveText(contentType, body string) http.HandlerFunc {
 // newJSServer serves an app compiled to JS: a page that loads it, which the
 // client script runs in the browser, and the proxy its GraphQL queries post
 // to (see graphqlProxy).
-func newJSServer(appJS, title, style string, gql http.Handler) http.Handler {
+func newJSServer(appJS, title, style, commands string, gql http.Handler) http.Handler {
 	mux := http.NewServeMux()
 	mux.Handle("POST /graphql/{import}", gql)
-	index := page(title, "", "", "app.js", "client.js")
+	index := page(title, "", "", scripts("app.js", commands)...)
 	mux.HandleFunc("GET /{$}", serveText("text/html", index))
 	mux.HandleFunc("GET /app.js", serveText("text/javascript", appJS))
-	serveAssets(mux, style)
+	serveAssets(mux, style, commands)
 	return mux
 }

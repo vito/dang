@@ -1,0 +1,91 @@
+7 inference errors:
+
+Error 1:
+Error: hostNotify's args go to JavaScript as JSON, so they must be data: at.done is a function
+  --> web/host_command_args.dang:22:41
+     |
+  20 | 
+  21 | inRecord: Cmd[Int!]! {
+  22 |   hostNotify("./host/data.mjs", "echo", {{at: {{done: &double}}}})
+                                               ^^^^^^^^^^^^^^^^^^^^^^^^^
+  23 | }
+  24 | 
+     |
+
+
+Error 2:
+Error: hostNotify's args go to JavaScript as JSON, so they must be data: all[].done is a function
+  --> web/host_command_args.dang:26:41
+     |
+  24 | 
+  25 | inList: Cmd[Int!]! {
+  26 |   hostNotify("./host/data.mjs", "echo", {{all: [{{done: &double}}]}})
+                                               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  27 | }
+  28 | 
+     |
+
+
+Error 3:
+Error: hostNotify's args go to JavaScript as JSON, so they must be data: watched[].changed is a function
+  --> web/host_command_args.dang:30:41
+     |
+  28 | 
+  29 | inObject(w: Watched!): Cmd[Int!]! {
+  30 |   hostNotify("./host/data.mjs", "echo", {{watched: [w]}})
+                                               ^^^^^^^^^^^^^^^^
+  31 | }
+  32 | 
+     |
+
+
+Error 4:
+Error: hostNotify's args go to JavaScript as JSON, so they must be data: kept.done is a function
+  --> web/host_command_args.dang:34:41
+     |
+  32 | 
+  33 | inPrivateField: Cmd[Int!]! {
+  34 |   hostNotify("./host/data.mjs", "echo", {{kept: Kept}})
+                                               ^^^^^^^^^^^^^^
+  35 | }
+  36 | 
+     |
+
+
+Error 5:
+Error: hostNotify's args go to JavaScript as JSON, so they must be data: this is a function
+  --> web/host_command_args.dang:37:60
+     |
+  35 | }
+  36 | 
+  37 | itself: Cmd[Int!]! { hostNotify("./host/data.mjs", "echo", &double) }
+                                                                  ^^^^^^^
+  38 | 
+  39 | ofParameter[a](value: a): Cmd[Int!]! {
+     |
+
+
+Error 6:
+Error: hostNotify's args go to JavaScript as JSON, so they must be data: value is of type a, a type parameter, which may stand for a function
+  --> web/host_command_args.dang:40:41
+     |
+  38 | 
+  39 | ofParameter[a](value: a): Cmd[Int!]! {
+  40 |   hostNotify("./host/data.mjs", "echo", {{value}})
+                                               ^^^^^^^^^
+  41 | }
+  42 | 
+     |
+
+
+Error 7:
+Error: hostNotify's args go to JavaScript as JSON, so they must be data: shape is of type Shape, an interface or a union, whose values may hold a function: pass one of its types
+  --> web/host_command_args.dang:44:41
+     |
+  42 | 
+  43 | ofInterface(shape: Shape!): Cmd[Int!]! {
+  44 |   hostNotify("./host/data.mjs", "echo", {{shape}})
+                                               ^^^^^^^^^
+  45 | }
+  46 | 
+     |

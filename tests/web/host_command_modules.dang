@@ -1,0 +1,42 @@
+import Web
+
+# A library ships the JavaScript it names from its own directory, one
+# self-contained module at a time. Checking reads the files, and runs none.
+
+url: Cmd[Int!]! { hostNotify("https://example.com/x.mjs", "echo", {{}}) }
+
+above: Cmd[Int!]! { hostNotify("../host/data.mjs", "echo", {{}}) }
+
+aboveFromBelow: Cmd[Int!]! { hostNotify("./host/../../data.mjs", "echo", {{}}) }
+
+absolute: Cmd[Int!]! { hostNotify("/etc/data.mjs", "echo", {{}}) }
+
+package: Cmd[Int!]! { hostNotify("lodash", "echo", {{}}) }
+
+backslashed: Cmd[Int!]! { hostNotify(".\\host\\data.mjs", "echo", {{}}) }
+
+missing: Cmd[Int!]! { hostNotify("./host/gone.mjs", "echo", {{}}) }
+
+directory: Cmd[Int!]! { hostNotify("./host", "echo", {{}}) }
+
+missingExport: Cmd[Int!]! { hostNotify("./host/data.mjs", "ecko", {{}}) }
+
+inherited: Cmd[Int!]! { hostNotify("./host/data.mjs", "toString", {{}}) }
+
+nothing: Cmd[Int!]! { hostNotify("./host/broken/empty.mjs", "echo", {{}}) }
+
+syntax: Cmd[Int!]! { hostNotify("./host/broken/syntax.mjs", "echo", {{}}) }
+
+regexp: Cmd[Int!]! { hostNotify("./host/broken/regexp.mjs", "echo", {{}}) }
+
+imports: Cmd[Int!]! { hostNotify("./host/broken/imports.mjs", "echo", {{}}) }
+
+importsLater: Cmd[Int!]! {
+  hostNotify("./host/broken/imports_later.mjs", "echo", {{}})
+}
+
+awaits: Cmd[Int!]! { hostNotify("./host/broken/awaits.mjs", "echo", {{}}) }
+
+byDefault: Cmd[Int!]! { hostNotify("./host/broken/default.mjs", "default", {{}}) }
+
+commonJS: Cmd[Int!]! { hostNotify("./host/broken/common.js", "echo", {{}}) }

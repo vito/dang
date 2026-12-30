@@ -1474,7 +1474,16 @@ func (g *jsGen) callArgSlots(fn *jsFn, sc *jsScope, c *FunCall, params []string)
 				continue
 			}
 		}
-		nodes = append(nodes, keepsNullData(a.Value, c.checked, params, idx))
+		arg := keepsNullData(a.Value, c.checked, params, idx)
+		if c.host != nil && g.host != nil && idx < len(params) && params[idx] == "module" {
+			// The JS file's identity in the program.
+			id, err := g.host.moduleOf(c)
+			if err != nil {
+				g.failAt(c, "%v", err)
+			}
+			arg = &String{Value: id, Loc: c.Loc}
+		}
+		nodes = append(nodes, arg)
 		at = append(at, idx)
 	}
 	vals := g.exprs(fn, sc, nodes)

@@ -28,7 +28,12 @@ values handed to @js bindings, so a binding mutating its input throws.
 With --target web, the module is a web app (see dang serve), written to the
 directory -o names as a static site: index.html, the app compiled to JS as
 app.js, the script running it as client.js, and the directory's style.css,
-or a default. Any static file server can serve it, from any path. An app
+or a default; and, if the app or a module it imports has the page call
+JavaScript of its own (Web's hostCommand and hostNotify), that as
+commands.js. A page of your own loads app.js, commands.js if there is one, and
+client.js, in that order, after an element with the id app. The app runs with
+all that JavaScript can do on a page: read commands.js for what that is. Any
+static file server can serve the site, from any path. An app
 querying or mutating GraphQL, itself or through a module it imports, is
 refused: its requests need dang serve, which holds the credentials. The web
 target, --target web included, is experimental: it may change in any
@@ -71,6 +76,9 @@ reported, and with --allow-unsupported compiled to raise when reached.`,
 					return err
 				}
 				return web.WriteSite(files, out)
+			}
+			opts.Checked = func(m *dang.CheckedModule) error {
+				return m.RefuseHostCommands("--target js writes the program alone: build the app's site with --target web, or serve it with dang serve")
 			}
 			js, err := dang.CompileJS(cmd.Context(), args[0], opts)
 			if errors.As(err, &unsupported) && allowUnsupported {

@@ -243,6 +243,9 @@ func (m *dangModule) compile(ctx context.Context) error {
 
 	m.typeScope = typeScope
 	declared := typeScope.primary.(*Type)
+	if m.std && m.dir == stdModules["Web"] {
+		markHostFunctions(declared)
+	}
 	declared.importedAs = m.name
 	if declared.importedAs == "" {
 		declared.importedAs = filepath.Base(m.dir)

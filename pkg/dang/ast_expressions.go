@@ -80,6 +80,10 @@ type FunCall struct {
 	// by name, among Args, rather than after its parentheses (see
 	// findBlockByName). Evaluation hands that argument over as the block.
 	blockKey string
+
+	// host is set when the call makes a host command (see
+	// host_commands.go): what it names.
+	host *hostCall
 }
 
 var _ Node = (*FunCall)(nil)
@@ -114,7 +118,7 @@ func (c *FunCall) GetSourceLocation() *SourceLocation { return c.Loc }
 
 func (c *FunCall) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.Type, error) {
 	return WithInferErrorHandling(c, func() (hm.Type, error) {
-		c.implicit = nil
+		c.implicit, c.host = nil, nil
 		// The callee is a call position: a function value here does not escape.
 		markCalled(c.Fun)
 		funCtx := withAllowedFn(ctx, unwrapGrouped(c.Fun))
@@ -155,6 +159,7 @@ func (c *FunCall) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.T
 			}
 
 			c.noteNumeric(ctx, env, c, c.Fun, ft)
+			noteHostCall(ctx, c, effectOf(ft))
 
 			// If the function came from a nullable receiver (e.g. t.foo()
 			// where t is nullable), taint the return type as nullable too.
@@ -1400,6 +1405,18 @@ func (c *FunCall) Eval(ctx context.Context, scope ValueScope) (Value, error) {
 		argValues, err := c.evaluateArguments(ctx, blockCtx, scope, funVal)
 		if err != nil {
 			return nil, err
+		}
+
+		// In a bound program, a host command names its JS file by its
+		// identity there.
+		if c.host != nil {
+			if bindings, ok := ctx.Value(hostBindingsKey{}).(hostBindings); ok {
+				id, err := bindings.moduleOf(c)
+				if err != nil {
+					return nil, err
+				}
+				argValues["module"] = StringValue{Val: id}
+			}
 		}
 
 		// The trailing block passed by name is the call's block: or no

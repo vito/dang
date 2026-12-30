@@ -81,7 +81,7 @@ func load(t *testing.T, app string) *server {
 		t.Fatal(err)
 	}
 	t.Cleanup(mod.Close)
-	return newServer(mod, app, styleCSS)
+	return newServer(mod, app, styleCSS, "")
 }
 
 func contains(t *testing.T, html string, want ...string) {

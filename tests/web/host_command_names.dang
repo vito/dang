@@ -1,0 +1,48 @@
+import Web
+
+# What the page may be asked to run is found by the literals of each call, so a
+# call names an export of a file in its own library by them, wherever the call is.
+
+let file = "./host/data.mjs"
+let export = "echo"
+
+moduleComputed: Cmd[Int!]! { hostCommand(file, "echo", {{}}) { r => r :: Int! } }
+
+nameComputed: Cmd[Int!]! { hostCommand("./host/data.mjs", export, {{}}) { r => r :: Int! } }
+
+interpolated: Cmd[Int!]! { hostCommand("./host/${export}.mjs", "echo", {{}}) { r => r :: Int! } }
+
+passed(name: String!): Cmd[Int!]! { hostNotify("./host/data.mjs", name, {{}}) }
+
+chosen(on: Boolean!): Cmd[Int!]! {
+  hostNotify(
+    if (on) { "./host/data.mjs" } else { "./host/other.mjs" },
+    "echo",
+    {{}},
+  )
+}
+
+# Named, and qualified.
+byName: Cmd[Int!]! {
+  Web.hostNotify(name: export, args: {{}}, module: "./host/data.mjs")
+}
+
+# In an argument, a block, a default, a list, a method and a nested function.
+inArgument: [Cmd[Int!]!]! { [1].map { n => hostNotify(file, "echo", {{n}}) } }
+
+inAnother: Cmd[Int!]! {
+  hostNotify("./host/data.mjs", "echo", {{
+    answers: hostNotify(file, "echo", {{}}).answers
+  }})
+}
+
+inDefault(cmd: Cmd[Int!]! = hostNotify(file, "echo", {{}})): Cmd[Int!]! { cmd }
+
+type Holder {
+  field: Cmd[Int!]! = hostNotify(file, "echo", {{}})
+
+  method: Cmd[Int!]! {
+    let nested: Cmd[Int!]! { hostNotify(file, "echo", {{}}) }
+    nested
+  }
+}

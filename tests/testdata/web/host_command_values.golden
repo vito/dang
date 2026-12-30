@@ -1,0 +1,64 @@
+5 inference errors:
+
+Error 1:
+Error: hostCommand can't be used as a value: call it directly, so that the build finds the JavaScript the call names. To pass it on, declare a function that calls it
+  --> web/host_command_values.dang:6:13
+     |
+   4 | # call would name what no build finds.
+   5 | 
+   6 | let taken = &hostCommand
+                   ^^^^^^^^^^^^
+   7 | let qualified = &Web.hostNotify
+   8 | let bare = [Web.hostNotify]
+     |
+
+
+Error 2:
+Error: hostNotify can't be used as a value: call it directly, so that the build finds the JavaScript the call names. To pass it on, declare a function that calls it
+  --> web/host_command_values.dang:7:17
+     |
+   5 | 
+   6 | let taken = &hostCommand
+   7 | let qualified = &Web.hostNotify
+                       ^^^^^^^^^^^^^^^
+   8 | let bare = [Web.hostNotify]
+   9 | let selected = Web.{{hostNotify}}
+     |
+
+
+Error 3:
+Error: hostNotify can't be used as a value: call it directly, so that the build finds the JavaScript the call names. To pass it on, declare a function that calls it
+  --> web/host_command_values.dang:8:13
+     |
+   6 | let taken = &hostCommand
+   7 | let qualified = &Web.hostNotify
+   8 | let bare = [Web.hostNotify]
+                   ^^^^^^^^^^^^^^
+   9 | let selected = Web.{{hostNotify}}
+  10 | 
+     |
+
+
+Error 4:
+Error: hostNotify can't be used as a value: call it directly, so that the build finds the JavaScript the call names. To pass it on, declare a function that calls it
+  --> web/host_command_values.dang:9:22
+     |
+   7 | let qualified = &Web.hostNotify
+   8 | let bare = [Web.hostNotify]
+   9 | let selected = Web.{{hostNotify}}
+                            ^^^^^^^^^^
+  10 | 
+  11 | pass(
+     |
+
+
+Error 5:
+Error: hostNotify can't be used as a value: call it directly, so that the build finds the JavaScript the call names. To pass it on, declare a function that calls it
+  --> web/host_command_values.dang:17:22
+     |
+  15 | }
+  16 | 
+  17 | let passed = pass(f: &hostNotify)
+                            ^^^^^^^^^^^
+  18 | 
+     |

@@ -31,6 +31,9 @@ type server struct {
 	*http.ServeMux
 	mod   *dang.Module
 	title string
+	// commands is the script of the handlers of the app's host commands, or
+	// "" (see bindCommands).
+	commands string
 	// clients are the app's GraphQL imports, which its queries are sent
 	// with (see perform).
 	clients map[string]graphql.Client
@@ -49,11 +52,12 @@ type server struct {
 	timeout time.Duration
 }
 
-func newServer(mod *dang.Module, title, style string) *server {
+func newServer(mod *dang.Module, title, style, commands string) *server {
 	srv := &server{
 		ServeMux: http.NewServeMux(),
 		mod:      mod,
 		title:    title,
+		commands: commands,
 		logf:     func(string, ...any) {},
 		visitors: map[string]*visitor{},
 		ttl:      visitorTTL,
@@ -66,7 +70,7 @@ func newServer(mod *dang.Module, title, style string) *server {
 	srv.HandleFunc("POST /answer", srv.answer)
 	srv.HandleFunc("POST /perform", srv.perform)
 	srv.HandleFunc("POST /sync", srv.sync)
-	serveAssets(srv.ServeMux, style)
+	serveAssets(srv.ServeMux, style, commands)
 	return srv
 }
 
@@ -175,7 +179,7 @@ func (srv *server) page(w http.ResponseWriter, r *http.Request) {
 
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	attrs := fmt.Sprintf(` data-visitor="%s" data-commands="%s"`, html.EscapeString(id), html.EscapeString(string(cmds)))
-	_, _ = fmt.Fprint(w, page(srv.title, attrs, start.HTML, "client.js"))
+	_, _ = fmt.Fprint(w, page(srv.title, attrs, start.HTML, scripts("", srv.commands)...))
 }
 
 // add keeps v as the visitor id, forgetting the visitors idle too long, and

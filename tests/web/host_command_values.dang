@@ -1,0 +1,17 @@
+import Web
+
+# The functions making host commands are only called: through a value of one, a
+# call would name what no build finds.
+
+let taken = &hostCommand
+let qualified = &Web.hostNotify
+let bare = [Web.hostNotify]
+let selected = Web.{{hostNotify}}
+
+pass(
+  &f(module: String!, name: String!, args: Int!, rendered: Boolean): Cmd[Int!]!,
+): Cmd[Int!]! {
+  f("x", "y", 1, true)
+}
+
+let passed = pass(f: &hostNotify)

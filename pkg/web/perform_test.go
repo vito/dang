@@ -39,7 +39,7 @@ func newFlight(t *testing.T, timeout time.Duration) *flight {
 		t.Fatal(err)
 	}
 	t.Cleanup(stop)
-	srv := newServer(mod, "app", "")
+	srv := newServer(mod, "app", "", "")
 	srv.clients, srv.timeout = clients, timeout
 	return (&flight{t: t, up: up, h: srv}).visit()
 }

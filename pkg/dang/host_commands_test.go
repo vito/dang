@@ -1,0 +1,209 @@
+package dang
+
+import (
+	"context"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"testing/fstest"
+
+	"github.com/stretchr/testify/require"
+)
+
+// What programs may write of host commands is tested in Dang: tests/web's
+// host_command cases. These are what a host sees of them, and what the file
+// system can do.
+
+// hostProgram is a program with host commands in every place an expression can
+// be, a library's reached only through another, and two files of one name.
+var hostProgram = map[string]string{
+	"layout/layout.dang": `import Web
+pub measure(selector: String!): Cmd[Int!]! {
+  hostCommand("./js/page.mjs", "measure", {{selector}}) { r => r :: Int! }
+}
+pub flash[m]: Cmd[m]! { hostNotify("./js/page.mjs", "flash", {{}}) }
+`,
+	"layout/js/page.mjs": "export const measure = () => 1;\nexport const flash = () => {};\nexport const unused = () => {};\n",
+	"cards/dang.toml":    "[imports.Boxes]\npath = \"../layout\"\n",
+	"cards/cards.dang":   "import Boxes\nimport Web\npub card: Cmd[Int!]! { Boxes.measure(\"#card\") }\n",
+	"app/dang.toml":      "target = \"web\"\n[imports.Cards]\npath = \"../cards\"\n[imports.Page]\npath = \"../page\"\n",
+	"page/page.dang":     "import Web\npub page: Cmd[Int!]! { hostNotify(\"./x.mjs\", \"go\", {{}}) }\n",
+	"page/x.mjs":         "export const go = () => {};\n",
+	"app/x.mjs":          "export const go = () => {};\n",
+	"app/main.dang": `import Cards
+import Page
+import Web
+
+let go: Cmd[Int!]! = hostNotify("./x.mjs", "go", {{at: "value"}})
+inArgument(c: Cmd[Int!]! = hostNotify("./x.mjs", "go", {{at: "default"}})): Cmd[Int!]! { c }
+type Holder {
+  field: Cmd[Int!]! = hostNotify("./x.mjs", "go", {{at: "field"}})
+  self { static: Cmd[Int!]! = hostNotify("./x.mjs", "go", {{at: "static"}}) }
+  all: [Cmd[Int!]!]! {
+    let nested: Cmd[Int!]! { hostNotify("./x.mjs", "go", {{at: "nested"}}) }
+    let blocks = [1].map { n => if (n == 1) { hostNotify("./x.mjs", "go", {{at: "block"}}) } else { nested } }
+    [nested, inArgument, inArgument(hostNotify("./x.mjs", "go", {{at: "argument"}})), field] + blocks
+  }
+}
+let shown = Holder.all.map { c => c.module } + [Holder.static.module, go.module, Cards.card.module, Page.page.module]
+print(shown.join("\n"))
+`,
+}
+
+// checked is a program loaded from dir, once bound if bind says so.
+func loadHostProgram(t *testing.T, dir string, bind bool) (script string, cmds []HostCommand, js string, err error) {
+	t.Helper()
+	js, err = CompileJS(context.Background(), dir, JSOptions{Checked: func(m *CheckedModule) (err error) {
+		cmds = m.HostCommands()
+		if bind {
+			script, err = m.BindHostCommands()
+		}
+		return err
+	}})
+	return script, cmds, js, err
+}
+
+// Every call is found and bound, wherever it is, a library's that only another
+// library imports too; each file is one entry, whoever names it and however
+// often, and the script is the same wherever the program is.
+func TestBindHostCommands(t *testing.T) {
+	dir := filepath.Join(writeFiles(t, hostProgram), "app")
+	script, cmds, js, err := loadHostProgram(t, dir, true)
+	require.NoError(t, err)
+	var found []string
+	for _, c := range cmds {
+		found = append(found, c.Import+" "+c.File+" "+c.Export)
+	}
+	own := " ./x.mjs go"
+	require.Equal(t, []string{
+		"Boxes ./js/page.mjs measure", "Boxes ./js/page.mjs flash", "Page ./x.mjs go",
+		own, own, own, own, own, own, own,
+	}, found)
+	for _, id := range []string{"Boxes/js/page.mjs", "Page/x.mjs", "app/x.mjs"} {
+		require.Equal(t, 1, strings.Count(script, `"js:`+id+`": once(`), id)
+		require.Contains(t, js, id)
+	}
+	require.NotContains(t, js, "./x.mjs")
+	require.NotContains(t, script, "get unused")
+	require.NotContains(t, script, `get "unused"`)
+
+	again, _, _, err := loadHostProgram(t, filepath.Join(writeFiles(t, hostProgram), "app"), true)
+	require.NoError(t, err)
+	require.Equal(t, script, again)
+
+	// A program nothing bound says what is written: a test plays its page.
+	script, _, js, err = loadHostProgram(t, dir, false)
+	require.NoError(t, err)
+	require.Empty(t, script)
+	require.Contains(t, js, "./x.mjs")
+}
+
+// The interpreter names what a bound program calls as the compiler does.
+func TestBoundHostCommandsRun(t *testing.T) {
+	files := map[string]string{}
+	for name, src := range hostProgram {
+		files[name] = src
+	}
+	files["app/main.dang"] = strings.Replace(files["app/main.dang"], "print(shown.join(\"\\n\"))", "pub said: String! { shown.join(\"\\n\") }", 1)
+	dir := filepath.Join(writeFiles(t, files), "app")
+	for name, bind := range map[string]bool{"bound": true, "unbound": false} {
+		t.Run(name, func(t *testing.T) {
+			ctx := ContextWithTarget(context.Background(), TargetWeb)
+			mod, err := LoadDir(ctx, dir, LoadOptions{Checked: func(m *CheckedModule) error {
+				if bind {
+					_, err := m.BindHostCommands()
+					return err
+				}
+				return nil
+			}})
+			require.NoError(t, err)
+			defer mod.Close()
+			said, _, err := mod.Eval(ctx, "said", "said")
+			require.NoError(t, err)
+			want := strings.Repeat("js:app/x.mjs\n", 7) + "js:Boxes/js/page.mjs\njs:Page/x.mjs"
+			if !bind {
+				want = strings.Repeat("js:./x.mjs\n", 7) + "js:./js/page.mjs\njs:./x.mjs"
+			}
+			require.Equal(t, want, said.String())
+		})
+	}
+}
+
+// A file is told by where it is: libraries imported under one name have their
+// own, and one library under two names has one.
+func TestHostModuleIdentity(t *testing.T) {
+	lib := func(name, imports string) string {
+		return imports + "import Web\npub " + name + ": Cmd[Int!]! { hostNotify(\"./x.mjs\", \"go\", {{}}) }\n"
+	}
+	files := map[string]string{
+		"one/one.dang":     lib("one", ""),
+		"one/x.mjs":        "export const go = 1;\n",
+		"two/two.dang":     lib("two", ""),
+		"two/x.mjs":        "export const go = 2;\n",
+		"left/dang.toml":   "[imports.Lib]\npath = \"../one\"\n",
+		"left/left.dang":   lib("left", "import Lib\n"),
+		"left/x.mjs":       "export const go = 3;\n",
+		"right/dang.toml":  "[imports.Lib]\npath = \"../two\"\n[imports.Again]\npath = \"../one\"\n",
+		"right/right.dang": lib("right", "import Lib\nimport Again\n"),
+		"right/x.mjs":      "export const go = 4;\n",
+		"app/dang.toml":    "target = \"web\"\n[imports.Left]\npath = \"../left\"\n[imports.Right]\npath = \"../right\"\n",
+		"app/main.dang":    "import Left\nimport Right\nprint(1)\n",
+	}
+	script, _, _, err := loadHostProgram(t, filepath.Join(writeFiles(t, files), "app"), true)
+	require.NoError(t, err)
+	require.Equal(t, 4, strings.Count(script, ": once("), script)
+	for id, value := range map[string]string{"Lib/x.mjs": "1", "Lib#2/x.mjs": "2", "Left/x.mjs": "3", "Right/x.mjs": "4"} {
+		require.Contains(t, script, `"js:`+id+"\": once(function () {\nconst go = "+value+";")
+	}
+}
+
+// A library's JavaScript is in its directory, wherever links lead.
+func TestHostModuleLinks(t *testing.T) {
+	const main = "import Web\nlet c: Cmd[Int!]! = hostNotify(\"./x.mjs\", \"go\", {{}})\n"
+	link := func(t *testing.T, to string) error {
+		root := writeFiles(t, map[string]string{
+			"app/main.dang":  main,
+			"app/js/in.mjs":  "export const go = () => {};\n",
+			"other/out.mjs":  "export const go = () => {};\n",
+			"other/key.text": "secret",
+		})
+		require.NoError(t, os.Symlink(filepath.FromSlash(to), filepath.Join(root, "app", "x.mjs")))
+		_, _, _, err := loadHostProgram(t, filepath.Join(root, "app"), true)
+		return err
+	}
+	require.NoError(t, link(t, "js/in.mjs"))
+	require.ErrorContains(t, link(t, "../other/out.mjs"), "./x.mjs is a link out of main.dang's directory")
+	err := link(t, "../other/key.text")
+	require.ErrorContains(t, err, "is a link out of")
+	require.NotContains(t, err.Error(), "secret")
+	require.ErrorContains(t, link(t, "gone.mjs"), "./x.mjs doesn't exist")
+
+	// The program itself may be reached through one.
+	root := writeFiles(t, map[string]string{"real/main.dang": main, "real/x.mjs": "export const go = () => {};\n"})
+	require.NoError(t, os.Symlink("real", filepath.Join(root, "linked")))
+	script, _, _, err := loadHostProgram(t, filepath.Join(root, "linked"), true)
+	require.NoError(t, err)
+	require.Contains(t, script, `"js:app/x.mjs"`)
+}
+
+// A program that wasn't read from files has no JavaScript to give a page, and
+// is refused where the page would need it, not before.
+func TestBindHostCommandsFromFS(t *testing.T) {
+	fsys := fstest.MapFS{"app/main.dang": {Data: []byte("import Web\npub c: Cmd[Int!]! { hostNotify(\"./x.mjs\", \"go\", {{}}) }\n")}}
+	load := func(checked func(*CheckedModule) error) error {
+		mod, err := LoadDir(ContextWithTarget(context.Background(), TargetWeb), "app", LoadOptions{FS: fsys, Checked: checked})
+		if err == nil {
+			mod.Close()
+		}
+		return err
+	}
+	require.NoError(t, load(nil))
+	require.ErrorContains(t, load(func(m *CheckedModule) error {
+		_, err := m.BindHostCommands()
+		return err
+	}), "./x.mjs can't be shipped: the program wasn't read from files")
+	require.ErrorContains(t, load(func(m *CheckedModule) error {
+		return m.RefuseHostCommands("this host won't")
+	}), "hostNotify: the page has to load ./x.mjs for this, and this host won't")
+}

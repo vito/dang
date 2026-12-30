@@ -142,8 +142,98 @@
         setTimeout(() => answer(cmd.id, "null"), Math.max(0, args.ms));
         break;
       default:
-        console.error("unknown command", cmd);
+        if (cmd.module.startsWith("js:")) performHost(cmd, args, answer);
+        else console.error("unknown command", cmd);
     }
+  };
+
+  // A host command (Web's hostCommand) calls an export of JavaScript that a
+  // library ships, which commands.js defines before this script runs:
+  // window.dangCommands holds each module by the name the command gives,
+  // "js:...", as a function running it once and returning its exports. Only
+  // what is the table's own is looked up in it, and nothing is evaluated: a
+  // command can name no code the app's build didn't find.
+  //
+  // The export gets args, and what it returns, or its promise resolves to,
+  // answers as {value}; what it throws, or its promise rejects with, as
+  // {error: {name, message}}, as does an answer that isn't data, or a command
+  // with no handler. One nothing answers (silent) says so here instead. It
+  // answers once, whatever a thenable does, and a promise holds nothing up.
+  const handlers = window.dangCommands;
+  const own = (o, name) => (o != null && Object.prototype.hasOwnProperty.call(o, name) ? o[name] : undefined);
+  const performHost = (cmd, args, answer) => {
+    let settled = false;
+    const failed = (err) => {
+      if (settled) return;
+      settled = true;
+      const error = reason(err);
+      if (cmd.silent) console.error(cmd.module + " " + cmd.name + " failed: " + error.name + ": " + error.message, err);
+      else answer(cmd.id, JSON.stringify({ error }));
+    };
+    const done = (value) => {
+      if (settled) return;
+      let result = "";
+      try {
+        if (!cmd.silent) result = JSON.stringify({ value: value === undefined ? null : data(value, "the answer", []) });
+      } catch (err) {
+        return failed(err);
+      }
+      settled = true;
+      if (!cmd.silent) answer(cmd.id, result);
+    };
+    try {
+      const handler = own(own(handlers, cmd.module)?.(), cmd.name);
+      if (typeof handler !== "function") throw new Error("this page has no function " + cmd.name + " of " + cmd.module);
+      const out = handler(args);
+      if (typeof out?.then === "function") Promise.resolve(out).then(done, failed);
+      else done(out);
+    } catch (err) {
+      failed(err);
+    }
+  };
+
+  // What a handler threw, as data: it may be anything.
+  const reason = (err) => {
+    try {
+      if (err === null || typeof err !== "object") return { name: "Error", message: String(err) };
+      return { name: String(err.name || "Error"), message: String(err.message ?? err) };
+    } catch {
+      return { name: "Error", message: "it threw what can't be shown" };
+    }
+  };
+
+  // value copied, if it is data: null, a boolean, a finite number, a string,
+  // or an array or plain object of them. JSON.stringify would drop a function,
+  // make an object of an element or a DOMRect, and null of NaN, without a
+  // word. A property that is undefined is left out, being as good as absent.
+  const data = (value, at, inside) => {
+    const not = (what) => new TypeError(at + " isn't data: it is " + what);
+    switch (typeof value) {
+      case "string":
+      case "boolean":
+        return value;
+      case "number":
+        if (!Number.isFinite(value)) throw not(String(value));
+        return value;
+      case "object":
+        break;
+      default:
+        throw not(value === undefined ? "undefined" : "a " + typeof value);
+    }
+    if (value === null) return null;
+    if (inside.includes(value)) throw not("inside itself");
+    const within = [...inside, value];
+    if (Array.isArray(value)) return Array.from(value, (v, i) => data(v, at + "[" + i + "]", within));
+    // An object of another frame's is plain too: nothing is above its
+    // prototype.
+    const proto = Object.getPrototypeOf(value);
+    if (proto !== null && Object.getPrototypeOf(proto) !== null) throw not("an instance of " + (proto.constructor?.name || "a class"));
+    const copy = Object.create(null);
+    for (const key of Object.keys(value)) {
+      const v = value[key];
+      if (v !== undefined) copy[key] = data(v, at + "." + key, within);
+    }
+    return copy;
   };
 
   // What keys this page's posts, for the host to know one made again: a page
@@ -279,7 +369,8 @@
       busy = true;
       // The last view, until it is rendered: also where the event it waited
       // for fails, and brings none. The commands on the page's elements
-      // (focus) that came meanwhile wait for it too.
+      // (focus), and those that say they wait for their view (Cmd.rendered),
+      // that came meanwhile wait for it too, in order; the rest go ahead.
       let html = null;
       let held = [];
       while (queue.length) {
@@ -303,8 +394,9 @@
             cmds = held.concat(cmds);
             held = [];
           } else {
-            held.push(...cmds.filter((cmd) => cmd.module === "dom"));
-            cmds = cmds.filter((cmd) => cmd.module !== "dom");
+            const waits = (cmd) => cmd.rendered || cmd.module === "dom";
+            held.push(...cmds.filter(waits));
+            cmds = cmds.filter((cmd) => !waits(cmd));
           }
           perform(cmds, answer, query);
         } catch (err) {

@@ -1,0 +1,10 @@
+Error: this emits Cmd[Sized!], but Parent.update (as Component[FromChild!].update) may only emit Cmd[FromChild!]: handle it, and emit it as a Cmd[FromChild!] (`(emit …) handle { x: Cmd[Sized!]! => emit x.map { … } }`)
+  --> web/host_command_child_unmapped/main.dang:14:5
+     |
+  12 |   update(msg: FromChild!): Parent! {
+  13 |     let child: Cmd[Sized!]! = Layout.measure("#child").map { b => Sized(b.width) }
+  14 |     emit child
+           ^^^^^^^^^^
+  15 |     self
+  16 |   }
+     |

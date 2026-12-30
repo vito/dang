@@ -41,6 +41,10 @@ type App struct {
 // mutations of that name, and those of the Dang modules it imports, are sent
 // with that import's client. So no two may have one name, and one that
 // anything is sent to needs a client.
+//
+// An app or module calling Web's hostCommand or hostNotify is refused: the
+// JavaScript those have a page run is for the page to load, and an embedder has
+// no way to be given it yet.
 func LoadApp(ctx context.Context, fsys fs.FS, dir string, imports ...dang.ImportConfig) (*App, error) {
 	ctx = dang.ContextRefusingGraphQL(dang.ContextWithTarget(ctx, dang.TargetWeb), errSendsGraphQL)
 	if len(imports) > 0 {
@@ -55,6 +59,9 @@ func LoadApp(ctx context.Context, fsys fs.FS, dir string, imports ...dang.Import
 			return err
 		}
 		if err := checkSends(m); err != nil {
+			return err
+		}
+		if err := m.RefuseHostCommands("this app is embedded, which can't ship it to the page: serve the app with dang serve, or build it with dang build --target web"); err != nil {
 			return err
 		}
 		return checkImportClients(m.Operations(), clients)

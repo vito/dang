@@ -1,0 +1,143 @@
+11 inference errors:
+
+Error 1:
+Error: hostNotify's module must be written here as a string literal: the build finds the JavaScript to ship by it
+  --> web/host_command_names.dang:42:34
+     |
+  40 | 
+  41 | type Holder {
+  42 |   field: Cmd[Int!]! = hostNotify(file, "echo", {{}})
+                                        ^^^^
+  43 | 
+  44 |   method: Cmd[Int!]! {
+     |
+
+
+Error 2:
+Error: hostNotify's module must be written here as a string literal: the build finds the JavaScript to ship by it
+  --> web/host_command_names.dang:45:41
+     |
+  43 | 
+  44 |   method: Cmd[Int!]! {
+  45 |     let nested: Cmd[Int!]! { hostNotify(file, "echo", {{}}) }
+                                               ^^^^
+  46 |     nested
+  47 |   }
+     |
+
+
+Error 3:
+Error: hostCommand's module must be written here as a string literal: the build finds the JavaScript to ship by it
+  --> web/host_command_names.dang:9:42
+     |
+   7 | let export = "echo"
+   8 | 
+   9 | moduleComputed: Cmd[Int!]! { hostCommand(file, "echo", {{}}) { r => r :: Int! } }
+                                                ^^^^
+  10 | 
+  11 | nameComputed: Cmd[Int!]! { hostCommand("./host/data.mjs", export, {{}}) { r => r :: Int! } }
+     |
+
+
+Error 4:
+Error: hostCommand's name must be written here as a string literal: the build finds the export to ship by it
+  --> web/host_command_names.dang:11:59
+     |
+   9 | moduleComputed: Cmd[Int!]! { hostCommand(file, "echo", {{}}) { r => r :: Int! } }
+  10 | 
+  11 | nameComputed: Cmd[Int!]! { hostCommand("./host/data.mjs", export, {{}}) { r => r :: Int! } }
+                                                                 ^^^^^^
+  12 | 
+  13 | interpolated: Cmd[Int!]! { hostCommand("./host/${export}.mjs", "echo", {{}}) { r => r :: Int! } }
+     |
+
+
+Error 5:
+Error: hostCommand's module must be written here as a string literal: the build finds the JavaScript to ship by it
+  --> web/host_command_names.dang:13:40
+     |
+  11 | nameComputed: Cmd[Int!]! { hostCommand("./host/data.mjs", export, {{}}) { r => r :: Int! } }
+  12 | 
+  13 | interpolated: Cmd[Int!]! { hostCommand("./host/${export}.mjs", "echo", {{}}) { r => r :: Int! } }
+                                              ^^^^^^^^^^^^^^^^^^^^^^
+  14 | 
+  15 | passed(name: String!): Cmd[Int!]! { hostNotify("./host/data.mjs", name, {{}}) }
+     |
+
+
+Error 6:
+Error: hostNotify's name must be written here as a string literal: the build finds the export to ship by it
+  --> web/host_command_names.dang:15:67
+     |
+  13 | interpolated: Cmd[Int!]! { hostCommand("./host/${export}.mjs", "echo", {{}}) { r => r :: Int! } }
+  14 | 
+  15 | passed(name: String!): Cmd[Int!]! { hostNotify("./host/data.mjs", name, {{}}) }
+                                                                         ^^^^
+  16 | 
+  17 | chosen(on: Boolean!): Cmd[Int!]! {
+     |
+
+
+Error 7:
+Error: hostNotify's module must be written here as a string literal: the build finds the JavaScript to ship by it
+  --> web/host_command_names.dang:19:5
+     |
+  17 | chosen(on: Boolean!): Cmd[Int!]! {
+  18 |   hostNotify(
+  19 |     if (on) { "./host/data.mjs" } else { "./host/other.mjs" },
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  20 |     "echo",
+  21 |     {{}},
+     |
+
+
+Error 8:
+Error: hostNotify's name must be written here as a string literal: the build finds the export to ship by it
+  --> web/host_command_names.dang:27:24
+     |
+  25 | # Named, and qualified.
+  26 | byName: Cmd[Int!]! {
+  27 |   Web.hostNotify(name: export, args: {{}}, module: "./host/data.mjs")
+                              ^^^^^^
+  28 | }
+  29 | 
+     |
+
+
+Error 9:
+Error: hostNotify's module must be written here as a string literal: the build finds the JavaScript to ship by it
+  --> web/host_command_names.dang:31:55
+     |
+  29 | 
+  30 | # In an argument, a block, a default, a list, a method and a nested function.
+  31 | inArgument: [Cmd[Int!]!]! { [1].map { n => hostNotify(file, "echo", {{n}}) } }
+                                                             ^^^^
+  32 | 
+  33 | inAnother: Cmd[Int!]! {
+     |
+
+
+Error 10:
+Error: hostNotify's module must be written here as a string literal: the build finds the JavaScript to ship by it
+  --> web/host_command_names.dang:35:25
+     |
+  33 | inAnother: Cmd[Int!]! {
+  34 |   hostNotify("./host/data.mjs", "echo", {{
+  35 |     answers: hostNotify(file, "echo", {{}}).answers
+                               ^^^^
+  36 |   }})
+  37 | }
+     |
+
+
+Error 11:
+Error: hostNotify's module must be written here as a string literal: the build finds the JavaScript to ship by it
+  --> web/host_command_names.dang:39:40
+     |
+  37 | }
+  38 | 
+  39 | inDefault(cmd: Cmd[Int!]! = hostNotify(file, "echo", {{}})): Cmd[Int!]! { cmd }
+                                              ^^^^
+  40 | 
+  41 | type Holder {
+     |
