@@ -180,6 +180,16 @@ union Pet = Cat | Dog
 Pet # test: K => hover: // Members:
 Pet # test: K => hover: //   Cat
 
+# a union whose body declares its members
+union Signal {
+  Halt
+  Proceed { speed: Int! } # test: ^K => hover: type Proceed {
+}
+
+Signal # test: K => hover: //   Proceed
+Proceed # test: K => hover: type Proceed {
+Halt # test: K => hover: type Halt
+
 # fragment hover
 """
 A user's name.
