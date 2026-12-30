@@ -1,0 +1,9 @@
+dang = "2.5"
+
+# Addresses the app adds to the browser's history, and Back and Forward among them.
+[imports.History]
+path = "../../history"
+
+# Focus, once a view is shown.
+[imports.Layout]
+path = "../../layout"

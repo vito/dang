@@ -1,0 +1,48 @@
+import HTML
+import History
+import Steps
+import Web
+
+# The History library and the app using it, with the page played here:
+# tests/browser/page.test.mjs has it for real.
+
+# None waits for a view: the address is there without one.
+let pushed = History.push("?step=2")
+assert { pushed.name == "push" and !pushed.rendered and pushed.args == '{"to":"?step=2"}' }
+assert { !History.replace("?").rendered }
+
+let address(text: String!, step: String): String! {
+  let query: Map[[String!]!]! = if (step == null) { [:] } else { ["step": [step]] }
+  JSON.encode({{text, query, fragment: ""}})
+}
+
+let addressed(text: String!, step: String): String! {
+  hostReply(JSON.decode(address(text, step)) :: Address!)
+}
+
+# What follows the address says which is shown, and nothing until one is.
+let followed: View[String!]! = History.follow(null) { a => a.text }
+assert { followed.render == "<dang-address></dang-address>" }
+let shown = JSON.decode(address("?a&b", null)) :: Address!
+let following: View[String!]! = History.follow(shown) { a => a.text }
+assert { following.render == '<dang-address shown="?a&amp;b"></dang-address>' }
+
+# Next asks for an address, and shows the step once the page is there.
+let begun = start(Steps.Steps, init: Steps.Start)
+assert { begun.sent.map { s => s.cmd.name } == ["begin"] and begun.html.contains("Step 1") }
+let going = begun.dispatch(Steps.Typed("an owl")).dispatch(Steps.Next)
+assert { going.sent.map { s => s.cmd.args } == ['{"to":"?step=2"}'] and going.html.contains("Step 1") }
+let there = going.answer(going.sent[0]!.id, addressed("?step=2", "2"))
+assert { there.html.contains("Step 2") and there.html.contains('shown="?step=2"') and there.html.contains("an owl") }
+let refused = going.answer(going.sent[0]!.id, hostFailure("too many", name: "SecurityError"))
+assert { refused.html.contains("Step 1") and refused.html.contains("too many") }
+
+# Wherever the visitor goes is what is shown, also where there is no step.
+let moved(step: String): Runtime[Steps.Msg!]! {
+  there.dispatch(Steps.Moved(JSON.decode(address("?", step)) :: Address!))
+}
+
+assert { moved(null).html.contains("Step 1") and moved("3").html.contains("Step 3") }
+["0", "5", "x", ""].each { odd =>
+  assert { moved(odd).html.contains("There is no such step") }
+}
