@@ -441,6 +441,17 @@ type Test {
   }
 
   """
+  Run the libraries for addresses, focus and measurements, and the apps using them,
+  in Chromium, Firefox and WebKit, on every host commands runs on: links, forms,
+  Back and Forward, where a page returns to, and a menu used from the keyboard.
+  """
+  page: Void @check {
+    inBrowsers("page.test.mjs").sync
+
+    null
+  }
+
+  """
   The test of tests/browser named file, run where there are browsers, dang and
   the demos.
   """
