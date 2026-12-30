@@ -468,18 +468,30 @@ func (f *Formatter) emitStandaloneComments(line int) {
 	}
 }
 
-// emitOpeningLineComments emits the comments up to and on line, which held the
-// opening brace of a body now opened on an earlier line. The one that followed
-// the brace gets a line of its own.
-func (f *Formatter) emitOpeningLineComments(line int) {
-	f.emitStandaloneComments(line)
-	if f.hasTrailingCommentOnLine(line) {
-		f.writeIndent()
-		f.write(f.commentMap[line])
-		f.emittedComments[line] = true
-		f.newline()
+// emitOpeningLineComments emits the comments between the name of a declaration
+// and its body, up to and on the line of the opening brace, if that is a later
+// one than the name's, which the brace now follows.
+func (f *Formatter) emitOpeningLineComments(name *Symbol, body *Block) {
+	if name.Loc == nil || body.Loc == nil || body.Loc.Line <= name.Loc.Line {
+		return
 	}
-	f.lastLine = line
+	f.emitCommentLines(name.Loc.Line+1, body.Loc.Line)
+	f.lastLine = body.Loc.Line
+}
+
+// emitCommentLines emits the comments on the lines from first to last. Those that
+// followed code get a line of their own.
+func (f *Formatter) emitCommentLines(first, last int) {
+	for line := first; line <= last; line++ {
+		f.emitStandaloneComments(line)
+		if f.hasTrailingCommentOnLine(line) {
+			f.writeIndent()
+			f.write(f.commentMap[line])
+			f.emittedComments[line] = true
+			f.newline()
+			f.lastLine = line
+		}
+	}
 }
 
 // nodeEffectiveStartLine returns the first line where a node's content would appear,
@@ -1083,24 +1095,32 @@ func (f *Formatter) spansLines(node Node) bool {
 	return strings.Contains(strings.TrimRight(t.buf.String(), "\n"), "\n")
 }
 
-// inlineDeclBody reports whether a type's or interface's body prints on one
-// line, as any block's does (see formatBlockContents): when it is empty, or
-// was written on one line and all its forms render on it, its `{` at column
-// col, within maxLineLength.
-func (f *Formatter) inlineDeclBody(b *Block, col int) bool {
+// inlineDeclBody reports whether the body of the type or interface name prints
+// on one line, as any block's does (see formatBlockContents): when it is empty,
+// or was written on one line and all its forms render on it, its `{` at column
+// col, within maxLineLength. A comment on a line after the name's, before the
+// brace or in an empty body, needs a line of its own there.
+func (f *Formatter) inlineDeclBody(name *Symbol, b *Block, col int) bool {
 	if b == nil {
 		return false
 	}
-	if len(b.Forms) == 0 {
+	if b.Loc != nil && b.Loc.End != nil {
+		first, end := b.Loc.Line+1, b.Loc.Line
+		if name.Loc != nil {
+			first = name.Loc.Line + 1
+		}
+		if len(b.Forms) == 0 {
+			end = b.Loc.End.Line
+		}
 		// Look for comments in the source, not those pending: this is asked
 		// again once they are printed (see isTypeDecl).
-		if b.Loc != nil && b.Loc.End != nil {
-			for line := b.Loc.Line + 1; line < b.Loc.End.Line; line++ {
-				if _, ok := f.commentMap[line]; ok {
-					return false
-				}
+		for line := first; line < end; line++ {
+			if _, ok := f.commentMap[line]; ok {
+				return false
 			}
 		}
+	}
+	if len(b.Forms) == 0 {
 		return true
 	}
 	if wasMultiline(b) {
@@ -1256,7 +1276,7 @@ func (f *Formatter) formatExtendDecl(d *ExtendDecl) {
 // formatTypeBody writes the body of the declaration at loc of the type name.
 func (f *Formatter) formatTypeBody(name *Symbol, body *Block, loc *SourceLocation) {
 	body = writtenBlock(body)
-	if f.inlineDeclBody(body, f.col+len(" ")) {
+	if f.inlineDeclBody(name, body, f.col+len(" ")) {
 		f.write(" ")
 		f.formatBlock(body)
 		if loc != nil && loc.End != nil {
@@ -1275,9 +1295,7 @@ func (f *Formatter) formatTypeBody(name *Symbol, body *Block, loc *SourceLocatio
 
 	// Format block contents with blank lines between function definitions
 	f.indented(func() {
-		if name.Loc != nil && body.Loc != nil && body.Loc.Line > name.Loc.Line {
-			f.emitOpeningLineComments(body.Loc.Line)
-		}
+		f.emitOpeningLineComments(name, body)
 		f.formatDeclForms(body.Forms)
 
 		// Emit any remaining comments inside the body (before closing brace)
@@ -1425,6 +1443,10 @@ func (f *Formatter) formatEnumDecl(e *EnumDecl) {
 		}
 
 		f.indented(func() {
+			// The opening brace may have been on a line after the name's.
+			if e.Name.Loc != nil && len(e.Values) > 0 && e.Values[0].Loc != nil {
+				f.emitCommentLines(e.Name.Loc.Line+1, e.Values[0].Loc.Line-1)
+			}
 			for _, val := range e.Values {
 				// Emit comments for this enum value
 				if val.Loc != nil {
@@ -1484,6 +1506,7 @@ func (f *Formatter) formatScalarDecl(s *ScalarDecl) {
 	}
 
 	f.indented(func() {
+		f.emitOpeningLineComments(s.Name, s.Value)
 		f.formatDeclForms(writtenForms(s.Value.Forms))
 		if s.Value.Loc != nil && s.Value.Loc.End != nil {
 			f.emitCommentsBeforeClose(s.Value.Loc.End.Line)
