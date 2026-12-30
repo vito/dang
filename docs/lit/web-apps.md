@@ -248,6 +248,9 @@ it:
   default` and a top-level `await` aren't supported. Bundle what it needs into
   one file first
 
+The JavaScript is shipped as it is written, all in one script, so a browser that
+lacks syntax one module uses runs none of them: write for the oldest you support.
+
 Every call in the app and the modules it imports counts, directly or not, and
 whether or not the app reaches it. Each file is included once, and runs when a
 command first calls it.
