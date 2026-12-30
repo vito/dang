@@ -470,6 +470,9 @@ pass test_type_name_values.dang
 pass test_type_params.dang
 compile test_unary_minus.dang: Int literal 9223372036854775807 is outside the JS backend's 53-bit Int range
 pass test_unary_negation.dang
+pass test_union_bodies.dang
+pass test_union_bodies_import.dang
+pass test_union_bodies_lib
 pass test_union_case.dang
 pass test_union_dang.dang
 compile test_union_graphql.dang: GraphQL the JS backend can't compile: compiled to JS, GraphQL is only ever a query a host sends (a GraphQL.Query, from a query block), and this would have to run
