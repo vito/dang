@@ -1,0 +1,5 @@
+type Started {}
+
+union Event {
+  Done { code: Int! } | Started
+}

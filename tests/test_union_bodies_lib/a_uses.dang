@@ -1,0 +1,18 @@
+# The union, its alternatives and a field's type are each declared in a file
+# after their use.
+describe(j: Job!): String! {
+  case (j) {
+    q: Queued! => "queued"
+    r: Running! => "running on ${r.worker.name}"
+    f: Failed! => "failed: ${f.why}"
+  }
+}
+
+start(name: String!): Job! { Running(Worker(name)) }
+
+union Finished = Failed | Passed
+
+type Passed {}
+
+assert { describe(Queued) == "queued" }
+assert { describe(start("w1")) == "running on w1" }

@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"slices"
 	"sort"
 	"strings"
 
@@ -155,6 +156,11 @@ func (h *langHandler) findNodeAtPosition(root dang.Node, pos Position) dang.Node
 
 		// Check if position is within this node's range
 		if positionWithinNode(n, pos) {
+			if u, ok := n.(*dang.UnionDecl); ok && declaredInBody(u, pos) {
+				// The type declared there, walked before the union, is
+				// the more specific node.
+				return true
+			}
 			// This node contains the position, keep it as a candidate
 			// Continue walking to find more specific children
 			result = n
@@ -165,6 +171,14 @@ func (h *langHandler) findNodeAtPosition(root dang.Node, pos Position) dang.Node
 	})
 
 	return result
+}
+
+// declaredInBody reports whether pos is within a type that u declares in its
+// body.
+func declaredInBody(u *dang.UnionDecl, pos Position) bool {
+	return u.Declared != nil && slices.ContainsFunc(u.Declared.Types, func(t *dang.ObjectDecl) bool {
+		return positionWithinNode(t, pos)
+	})
 }
 
 // hoverResult builds a hover response, looking up doc strings from the environment.

@@ -1,0 +1,92 @@
+7 inference errors:
+
+Error 1:
+[1m[31mError:[0m Circle is already declared (line 3), and union Shape declares a new type Circle here: give it another name, or make a union of existing types with `union Shape = Circle | ...`
+  [2m[34m--> errors/union_body_collisions.dang:8:3[0m
+ [2m    |[0m
+ [2m  6 | [0m
+ [2m  7 | union Shape {[0m
+ [2m[34m[1m  8 | [0m  Circle
+[2m         [31m^^^^^^[0m
+ [2m  9 |   Square { side: Float! }[0m
+ [2m 10 |   Square { side: Float! }[0m
+ [2m    |[0m
+
+
+Error 2:
+[1m[31mError:[0m Square is already declared (line 9), and union Shape declares a new type Square here: give it another name
+  [2m[34m--> errors/union_body_collisions.dang:10:3[0m
+ [2m    |[0m
+ [2m  8 |   Circle[0m
+ [2m  9 |   Square { side: Float! }[0m
+ [2m[34m[1m 10 | [0m  Square { side: Float! }
+[2m         [31m^^^^^^[0m
+ [2m 11 |   Shape[0m
+ [2m 12 |   corners { count: Int! }[0m
+ [2m    |[0m
+
+
+Error 3:
+[1m[31mError:[0m Shape is already declared (line 7), and union Shape declares a new type Shape here: give it another name
+  [2m[34m--> errors/union_body_collisions.dang:11:3[0m
+ [2m    |[0m
+ [2m  9 |   Square { side: Float! }[0m
+ [2m 10 |   Square { side: Float! }[0m
+ [2m[34m[1m 11 | [0m  Shape
+[2m         [31m^^^^^[0m
+ [2m 12 |   corners { count: Int! }[0m
+ [2m 13 |   Label[0m
+ [2m    |[0m
+
+
+Error 4:
+[1m[31mError:[0m corners is already declared (line 16), and union Shape declares a new type corners here: give it another name
+  [2m[34m--> errors/union_body_collisions.dang:12:3[0m
+ [2m    |[0m
+ [2m 10 |   Square { side: Float! }[0m
+ [2m 11 |   Shape[0m
+ [2m[34m[1m 12 | [0m  corners { count: Int! }
+[2m         [31m^^^^^^^[0m
+ [2m 13 |   Label[0m
+ [2m 14 | }[0m
+ [2m    |[0m
+
+
+Error 5:
+[1m[31mError:[0m Label is already declared (line 18), and union Shape declares a new type Label here: give it another name
+  [2m[34m--> errors/union_body_collisions.dang:13:3[0m
+ [2m    |[0m
+ [2m 11 |   Shape[0m
+ [2m 12 |   corners { count: Int! }[0m
+ [2m[34m[1m 13 | [0m  Label
+[2m         [31m^^^^^[0m
+ [2m 14 | }[0m
+ [2m 15 | [0m
+ [2m    |[0m
+
+
+Error 6:
+[1m[31mError:[0m Square is already declared (line 9), and union Sign declares a new type Square here: give it another name, or make a union of existing types with `union Sign = Square | ...`
+  [2m[34m--> errors/union_body_collisions.dang:24:3[0m
+ [2m    |[0m
+ [2m 22 | union Sign {[0m
+ [2m 23 |   Label2[0m
+ [2m[34m[1m 24 | [0m  Square
+[2m         [31m^^^^^^[0m
+ [2m 25 | }[0m
+ [2m 26 | [0m
+ [2m    |[0m
+
+
+Error 7:
+[1m[31mError:[0m Red is already declared (line 29), and union Color declares a new type Red here: give it another name, or make a union of existing types with `union Color = Red | ...`
+  [2m[34m--> errors/union_body_collisions.dang:30:17[0m
+ [2m    |[0m
+ [2m 28 | type Board {[0m
+ [2m 29 |   type Red {}[0m
+ [2m[34m[1m 30 | [0m  union Color { Red; Blue }
+[2m                       [31m^^^[0m
+ [2m 31 | }[0m
+ [2m 32 | [0m
+ [2m    |[0m
+
