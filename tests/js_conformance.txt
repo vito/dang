@@ -346,6 +346,9 @@ pass test_nested_functions.dang
 compile test_nested_inline_fragment.dang: GraphQL the JS backend can't compile: compiled to JS, GraphQL is only ever a query a host sends (a GraphQL.Query, from a query block), and this would have to run
 compile test_nested_list_selection.dang: GraphQL the JS backend can't compile: compiled to JS, GraphQL is only ever a query a host sends (a GraphQL.Query, from a query block), and this would have to run
 pass test_nested_simple.dang
+pass test_nested_type_data.dang
+compile test_nested_type_data_formats.dang: YAML encoding and decoding are not supported by the JS backend yet
+pass test_nested_type_data_import.dang
 pass test_nested_type_signatures.dang
 pass test_non_null_type_params.dang
 pass test_nonlocal_recursion.dang
