@@ -130,9 +130,9 @@ func errorSummary(raised *RaisedError) string {
 }
 
 // writeErrorFields prints the error's public stored data fields (everything
-// except message, methods, and computed members), using lookupValue so
-// pending initializers are never forced. This mirrors comparison.objects'
-// non-forcing walk.
+// except message, methods, computed members, and the types and imports of its
+// type's body, see isScopeName), using lookupValue so pending initializers are
+// never forced. This mirrors comparison.objects' non-forcing walk.
 func writeErrorFields(out *strings.Builder, val Value) {
 	obj, ok := val.(*Object)
 	if !ok {
@@ -144,7 +144,7 @@ func writeErrorFields(out *strings.Builder, val Value) {
 	}
 
 	for name, scheme := range typ.Bindings(PublicVisibility) {
-		if name == "message" || name == "cause" {
+		if name == "message" || name == "cause" || typ.isScopeName(name) {
 			continue
 		}
 		if t, _ := scheme.Type(); isMethodType(t) {
