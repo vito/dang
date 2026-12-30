@@ -68,6 +68,11 @@ func prepareFileScopes(ctx context.Context, files []*FileBlock, dirScope TypeSco
 	// replace a builtin import of the same name.
 	moduleScope := withoutBuiltinImports(dirScope)
 	scopes := make([]fileScope, 0, len(files))
+	fileForms := make([][]Node, len(files))
+	for i, block := range files {
+		fileForms[i] = block.Forms
+	}
+	checkUnionBodies(errs, fileForms...)
 	for _, block := range files {
 		block.Forms = prependAutoImports(ctx, block.Forms)
 		imports, rest := partitionImports(block.Forms)
