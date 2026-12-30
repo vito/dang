@@ -465,13 +465,13 @@
   function morphChildren(from, to) {
     const old = [...from.childNodes];
     const now = [...to.childNodes];
-    const keyed = (n) => keyOf(n) !== null;
-    if ((!old.some(keyed) && !now.some(keyed)) || (old.length === now.length && now.every((n, i) => kind(n) === kind(old[i])))) {
+    const keyed = [old, now].filter((nodes) => nodes.some((n) => keyOf(n) !== null));
+    keyed.forEach(warnRepeated);
+    if (!keyed.length || (old.length === now.length && now.every((n, i) => kind(n) === kind(old[i])))) {
       now.forEach((n, i) => (i < old.length ? morph(old[i], n) : from.appendChild(n)));
       old.slice(now.length).forEach((n) => n.remove());
       return;
     }
-    warnRepeated(now);
     const waiting = new Map();
     for (const n of old) {
       const same = waiting.get(kind(n));
@@ -510,7 +510,8 @@
   }
 
   // Siblings of one key can't be told apart, so what one holds may pass to
-  // another: said once a page.
+  // another in any update of theirs, one that leaves the keys as they were
+  // too: said once a page.
   function warnRepeated(nodes) {
     if (warned) return;
     const seen = new Set();
@@ -571,9 +572,19 @@
       }
     } else if (x.tagName === "TEXTAREA") {
       if (x.value !== y.textContent) x.value = y.textContent;
-    } else if (x.tagName === "OPTION") {
-      x.selected = y.hasAttribute("selected");
     }
     morphChildren(x, y);
+    // A select chooses among the options it has as each comes, goes or moves:
+    // what the view chose is known once they are all there.
+    // Where that is none, one that drops down has its first one that isn't
+    // disabled, which WebKit doesn't always go back to by itself.
+    if (x.tagName === "SELECT") {
+      const options = [...x.options];
+      for (const option of options) option.selected = option.hasAttribute("selected");
+      if (!x.multiple && x.size < 2 && !options.some((option) => option.hasAttribute("selected"))) {
+        const first = options.find((option) => !option.matches(":disabled"));
+        if (first) first.selected = true;
+      }
+    }
   }
 })();

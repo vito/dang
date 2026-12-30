@@ -25,8 +25,10 @@ const TIMEOUT = 30_000;
 // elsewhere. Its first six keys are ones that could be mistaken: for none, for
 // null, for two words, for markup, for another with a space, and for the tag's.
 // A second list has the same keys, and so has one of disclosures. A row has
-// links, with keys, after what may be a status, without. #state is what the page
-// should show, and #last the last event a row handled.
+// links, with keys, after what may be a status, without. #choice and #radios
+// have the choices there are, with keys, and the one picked. #twins, once there,
+// has rows of one key. #state is what the page should show, and #last the last
+// event a row handled.
 const app = `import HTML
 import Web
 
@@ -53,6 +55,10 @@ type App implements Component[Msg!] {
   status: Boolean! = false
   links: [String!]! = ["one", "two", "three"]
   last: String! = ""
+  choices: [String!]! = ["0", "1"]
+  picked: String! = "0"
+  grouped: Boolean! = false
+  twins: [String!]! = []
 
   update(msg: Msg!): App! {
     case (msg) {
@@ -74,6 +80,12 @@ type App implements Component[Msg!] {
             nextId += 1
           }
           "remove" => { rows = rows.reject { r => r.id == id } }
+          "choose" => {
+            choices = words[1]!.split("")
+            picked = words[2]!
+            grouped = words.length > 3
+          }
+          "twins" => { twins = words[1]!.split("") }
           "drop" => { rows = rows.dropFirst(id) }
           "status" => { status = !status }
           "unlink" => { links = links.takeFirst(id) + links.dropFirst(id + 1) }
@@ -112,7 +124,31 @@ type App implements Component[Msg!] {
           details(key: r.key, dataset: ["id": toString(r.id)]) {[summary("why"), p("because")]}
         }
       },
+      select(id: "choice") {
+        if (grouped) {
+          let first = low(choices[0]!)
+          [first, !first].map { l =>
+            optgroup(key: toString(l), label: toString(l)) { options(choices.filter { c => low(c) == l }) }
+          }
+        } else {
+          options(choices)
+        }
+      },
+      form(id: "radios") {
+        choices.map { c => input(key: c, type: RADIO, name: "choice", value: c, checked: c == picked) }
+      },
+      if (twins.isEmpty) {
+        p("no twins")
+      } else {
+        ul(id: "twins") { twins.map { t => li(key: "twin") { [input(value: t)] } } }
+      },
     ]}
+  }
+
+  let low(c: String!): Boolean! { c.toInt < 3 }
+
+  let options(of: [String!]!): [View[Msg!]!]! {
+    of.map { c => option("choice " + c, key: c, value: c, selected: c == picked) }
   }
 }
 
@@ -455,6 +491,59 @@ for (const name of (process.env.BROWSERS ?? "chromium,firefox,webkit").split(","
           assert.equal(page.warnings.length, 1);
           assert.match(page.warnings[0], /several sibling <li> have the key "same"/);
           assert.deepEqual(page.errors, []);
+        });
+
+        // Also where the keys are one after another as they were, or there are
+        // no two of one any more.
+        for (const [line, focused] of [["twins:21", "2"], ["twins:12", "1"], ["twins:2", "2"]]) {
+          test(`rows that came with one key are told of at their first update, ${line}`, async (t) => {
+            const page = await open(t, mode);
+            await change(page, "twins:12");
+            await page.locator("#twins input").first().focus();
+            assert.deepEqual(page.warnings, []);
+            await change(page, line);
+            assert.equal(await page.evaluate(() => document.activeElement.value), focused);
+            await change(page, "nothing");
+            assert.equal(page.warnings.length, 1);
+            assert.match(page.warnings[0], /several sibling <li> have the key "twin"/);
+            assert.deepEqual(page.errors, []);
+          });
+        }
+
+        // The page's select and radio buttons hold what those of its HTML,
+        // parsed afresh, do.
+        test("a choice is the view's, whatever its options were before", async (t) => {
+          const page = await open(t, mode);
+          await change(page, "choose:234:3");
+          assert.equal(await page.locator("#choice").inputValue(), "3");
+          const wrong = await page.evaluate(async () => {
+            let seed = 11;
+            const rand = (n) => (seed = (seed * 48271) % 2147483647) % n;
+            const select = document.getElementById("choice");
+            const radios = document.getElementById("radios");
+            const held = (select, radios) => JSON.stringify([
+              [...select.options].map((o) => [o.value, o.selected]),
+              [...radios.elements].map((r) => [r.value, r.checked]),
+            ]);
+            const wrong = [];
+            for (let i = 0; i < 200; i++) {
+              // The visitor may have chosen another meanwhile.
+              if (rand(2)) select.selectedIndex = rand(select.options.length);
+              if (rand(2)) radios.elements[rand(radios.elements.length)].checked = true;
+              const all = [..."012345"].map((c) => [rand(1000), c]).sort((a, b) => a[0] - b[0]).map(([, c]) => c);
+              const choices = all.slice(rand(6)).join("");
+              // One that isn't there picks none.
+              const line = `choose:${choices}:${rand(4) ? choices[rand(choices.length)] : 9}${rand(3) ? "" : ":grouped"}`;
+              await change(line);
+              const fresh = document.createElement("div");
+              fresh.innerHTML = select.outerHTML + radios.outerHTML;
+              const [is, should] = [held(select, radios), held(...fresh.children)];
+              if (is !== should) wrong.push(`${i} ${line}: ${is}, not ${should}`);
+            }
+            return wrong;
+          });
+          assert.deepEqual(wrong, []);
+          assert.deepEqual([page.errors, page.warnings], [[], []]);
         });
 
         // Whatever changes, in whatever order, the page is the view, an

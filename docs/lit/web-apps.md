@@ -188,8 +188,8 @@ goes within a row, such as its links, needs keys of its own.
   those of the same tag without one: a notice above the rows disturbs none. Where no
   sibling has a key, each is matched by its place, as before.
 - **Siblings of one tag that repeat a key** are matched in order among themselves, the
-  first with the first. What one holds may then pass to another, so the browser's
-  console warns of it, once.
+  first with the first. Any update may then pass what one holds to another, so the
+  browser's console warns at the first one of such a list, once a page.
 - **It changes nothing else.** It is no `id`, isn't in what `render` returns, and an
   event still goes to the view it was fired from (see [#web-order]).
 
