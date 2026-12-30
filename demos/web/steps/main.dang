@@ -31,6 +31,9 @@ union Msg = Start | Next | StartOver | Typed | Went | Moved | Done | Failed
 type Steps implements Component[Msg!] {
   # What the page last said. The step is the one it has, whoever changed it.
   address: Address = null
+  # The step last asked for, until the page is there. With --server, a second click
+  # comes before that, and is for the step after it.
+  asked: Int = null
   notes: String! = ""
   problem: String! = ""
 
@@ -38,21 +41,35 @@ type Steps implements Component[Msg!] {
     case (msg) {
       s: Start! => { emit History.begin }
       # Not shown until the page is there.
-      n: Next! => { emit going(History.push("?step=${step + 1}")) }
-      s: StartOver! => { emit going(History.replace("?")) }
+      n: Next! => {
+        let next = (asked ?? step) + 1
+        if (next <= steps.length) {
+          asked = next
+          emit going(History.push("?step=${next}"))
+        }
+      }
+      s: StartOver! => {
+        asked = 1
+        emit going(History.replace("?"))
+      }
       t: Typed! => { notes = t.notes }
       w: Went! => {
         address = w.address
+        if (step == asked) { asked = null }
         problem = ""
         # The new step is above the button that brought it.
         emit Layout.focusOn("#step").map { s => Done }.rescuing { e => Failed(e.message) }
       }
       m: Moved! => {
         address = m.address
+        asked = null
         problem = ""
       }
       d: Done! => null
-      f: Failed! => { problem = f.why }
+      f: Failed! => {
+        asked = null
+        problem = f.why
+      }
     }
     self
   }
@@ -61,9 +78,9 @@ type Steps implements Component[Msg!] {
   The step the address asks for, from 1: 0 if there is none such.
   """
   let step: Int! {
-    let asked = address.param("step")
-    if (asked == null) { return 1 }
-    let n = asked.toInt rescue 0
+    let text = address.param("step")
+    if (text == null) { return 1 }
+    let n = text.toInt rescue 0
     if (n >= 1 and n <= steps.length) { n } else { 0 }
   }
 

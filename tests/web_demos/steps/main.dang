@@ -37,6 +37,18 @@ assert { there.html.contains("Step 2") and there.html.contains('shown="?step=2"'
 let refused = going.answer(going.sent[0]!.id, hostFailure("too many", name: "SecurityError"))
 assert { refused.html.contains("Step 1") and refused.html.contains("too many") }
 
+# A second Next before the page answers is for the step after, and none is past the
+# last. What the page then says is where to count from again.
+let twice = going.dispatch(Steps.Next)
+assert { twice.sent.map { s => s.cmd.args } == ['{"to":"?step=3"}'] }
+assert { twice.dispatch(Steps.Next).dispatch(Steps.Next).sent.isEmpty }
+let halfway = twice.answer(2, addressed("?step=2", "2"))
+assert { halfway.html.contains("Step 2") }
+assert { halfway.dispatch(Steps.Next).sent[0]!.cmd.args == '{"to":"?step=4"}' }
+let caught = halfway.answer(3, addressed("?step=3", "3"))
+assert { caught.html.contains("Step 3") and caught.dispatch(Steps.Next).sent[0]!.cmd.args == '{"to":"?step=4"}' }
+assert { refused.dispatch(Steps.Next).sent[0]!.cmd.args == '{"to":"?step=2"}' }
+
 # Wherever the visitor goes is what is shown, also where there is no step.
 let moved(step: String): Runtime[Steps.Msg!]! {
   there.dispatch(Steps.Moved(JSON.decode(address("?", step)) :: Address!))
