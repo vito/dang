@@ -1,5 +1,7 @@
 pass test_addition.dang
 pass test_argument_order.dang
+pass test_assert.dang
+pass test_assert_graphql.dang
 pass test_assignment_simple.dang
 compile test_auto_calling.dang: GraphQL the JS backend can't compile: compiled to JS, GraphQL is only ever a query a host sends (a GraphQL.Query, from a query block), and this would have to run
 pass test_base64.dang

@@ -17,9 +17,8 @@ func TestJSRuntimeHasEveryBuiltin(t *testing.T) {
 	var helpers []string
 	add := func(helper string) { helpers = append(helpers, helper) }
 	ForEachFunction(func(def BuiltinDef) {
-		switch def.Name {
-		case "assert", "fromYAML":
-			// Compiled in place, and refused.
+		if def.Name == "fromYAML" {
+			// Refused.
 			return
 		}
 		add("$fn." + def.Name)

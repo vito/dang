@@ -159,20 +159,10 @@ function $nn(x) {
 }
 
 function $assert(blk, msg, src, loc) {
-  const v = blk();
-  if (!$truthy(v)) {
+  if (!blk()) {
     $raise(new $AssertionError(msg != null ? msg : "assertion failed: " + src + (loc ? " (" + loc + ")" : "")));
   }
   return null;
-}
-
-function $truthy(v) {
-  if (v === true) return true;
-  if (v == null || v === false) return false;
-  if (typeof v === "number") return v !== 0;
-  if (typeof v === "string") return v !== "";
-  if (Array.isArray(v)) return v.length > 0;
-  return true;
 }
 
 // ---- numbers ----
@@ -3271,6 +3261,9 @@ const $fn = {
   print(v, t) { $stdout($dispAs($shapeOf(t), v)); return null; },
   toString(v, t) { return $dispAs($shapeOf(t), v); },
   loop(f) { for (;;) f(); },
+  // Called through a function value, which has no source to show (the
+  // compiler passes a direct call's).
+  assert(msg, f) { return $assert(f, msg, "", ""); },
   // The deprecated predecessors of JSON.encode and JSON.decode.
   toJSON(v) { return $jsonEncode("toJSON", v); },
   fromJSON(data) { return $jsonDecodeValue("fromJSON", data, false); },

@@ -1,0 +1,38 @@
+# assert tests data. A query or a mutation only describes a request, so it is
+# refused (see errors/assert_not_boolean.dang), but the Boolean decoded from its
+# answer is a test, and so is a comparison of operations. Nothing here is sent.
+import Test
+
+let failed(&f: Boolean!): Boolean! {
+  { assert { f }; false } rescue {
+    e: AssertionError! => true
+  }
+}
+
+let gone = GraphQL.mutation { Mutation.deleteUser(id: "User:1") }
+let greeting = GraphQL.query { hello(name: "ann") }
+
+let yes = "{\"data\": {\"f0\": true}}"
+let no = "{\"data\": {\"f0\": false}}"
+
+# A decoded Boolean!
+assert { gone.decode(yes) }
+assert { !gone.decode(no) }
+assert { failed { gone.decode(no) } }
+
+# Comparisons
+assert { gone == GraphQL.mutation { Mutation.deleteUser(id: "User:1") } }
+assert { gone != GraphQL.mutation { Mutation.deleteUser(id: "User:2") } }
+assert { failed { greeting == GraphQL.query { hello(name: "bob") } } }
+assert { greeting.decode("{\"data\": {\"f0\": \"hi\"}}") == "hi" }
+
+# By an early value, and under another name
+let check = &assert
+assert {
+  if (gone.api == "Test") { continue gone.decode(yes) }
+  false
+}
+check { gone.decode(yes) }
+print({ check { gone.decode(no) }; "passed" } rescue {
+  e: AssertionError! => "failed"
+})

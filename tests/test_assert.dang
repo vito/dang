@@ -113,6 +113,23 @@ assert {
   ) == "failed"
 }
 
+check("positional") { true }
+check(message: "named") { true }
+assert {
+  (
+    { check("must hold") { false }; "passed" } rescue {
+      e: AssertionError! => e.message
+    }
+  ).contains("must hold")
+}
+assert {
+  (
+    { check(message: "must hold") { false }; "passed" } rescue {
+      e: AssertionError! => e.message
+    }
+  ).contains("must hold")
+}
+
 let holds(&f: Boolean!): Boolean! {
   assert { f }
   true
