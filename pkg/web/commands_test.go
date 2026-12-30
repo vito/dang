@@ -119,7 +119,9 @@ pub ask(what: String!): Cmd[String!]! {
   hostCommand("./js/page.mjs", "ask", {{what}}, rendered: false) { r => r :: String! }
 }
 `,
-	"other/js/page.mjs": `const ask = ({ what }) => "other's " + what;
+	"other/js/page.mjs": `// Its names are its own, whatever the script around it uses.
+const Object = null, once = null, load = null, exports = null;
+const ask = ({ what }) => "other's " + what;
 export { ask };
 `,
 	// Imports Other for the app, which never hears of it.

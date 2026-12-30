@@ -485,7 +485,7 @@ var dangCommands = (() => {
 const once = (load) => {
   let get = () => {
     try {
-      const exports = load();
+      const exports = Object.freeze(load());
       get = () => exports;
     } catch (err) {
       get = () => { throw err; };
@@ -503,11 +503,11 @@ __proto__: null,
 			names = append(names, name)
 		}
 		sort.Strings(names)
-		fmt.Fprintf(&b, "%s: once(function () {\n%s\nreturn Object.freeze({\n  __proto__: null,\n", jsQuote("js:"+mod.id), strings.TrimRight(mod.body, "\n"))
+		fmt.Fprintf(&b, "%s: once(function () {\n%s\nreturn {\n  __proto__: null,\n", jsQuote("js:"+mod.id), strings.TrimRight(mod.body, "\n"))
 		for _, name := range names {
 			fmt.Fprintf(&b, "  get %s() { return %s; },\n", jsQuote(name), mod.exports[name])
 		}
-		b.WriteString("});\n}),\n")
+		b.WriteString("};\n}),\n")
 	}
 	b.WriteString("});\n})();\n")
 	return b.String()
