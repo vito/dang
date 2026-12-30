@@ -130,6 +130,129 @@ func TestBoundHostCommandsRun(t *testing.T) {
 	}
 }
 
+// Wherever a call is, it is found, bound and run as what it was bound to: each
+// program makes commands of the exports named, and says their modules.
+func TestHostCommandsFoundAnywhere(t *testing.T) {
+	const (
+		first  = `hostNotify("./x.mjs", "first", {{}})`
+		second = `hostNotify("./x.mjs", "second", {{}})`
+	)
+	for name, tc := range map[string]struct {
+		decls, said string
+		// found are the exports called, "first" by default.
+		found []string
+	}{
+		"selected":           {said: `Web.{{c: ` + first + `}}.c.module`},
+		"selected, no alias": {said: `Web.{{` + first + `}}.hostNotify.module`},
+		"selected, answering": {
+			said: `Web.{{c: hostCommand("./x.mjs", "first", {{}}, decode: { r => 1 })}}.c.module`,
+		},
+		"selected, arguments named": {
+			said: `Web.{{c: hostNotify(args: {{}}, name: "first", module: "./x.mjs")}}.c.module`,
+		},
+		"selected with another": {
+			said:  `let both = Web.{{a: ` + first + `, b: ` + second + `}}; both.b.module`,
+			found: []string{"first", "second"},
+		},
+		"selected twice under one key": {said: `Web.{{c: ` + first + `, c: ` + first + `}}.c.module`},
+		"selected from further":        {said: `Web.{{c: ` + first + `.{{module}}}}.c.module`},
+		"selected in a block":          {said: `[1].map { n => Web.{{c: ` + first + `}}.c.module }.join(",")`},
+		"in a selected call's argument": {
+			said:  `Web.{{c: hostNotify("./x.mjs", "first", {{also: ` + second + `.name}})}}.c.module`,
+			found: []string{"first", "second"},
+		},
+		"in a selection's argument": {
+			decls: `type Page { said(what: String!): String! { what } }`,
+			said:  `Page.{{said(what: ` + first + `.module)}}.said`,
+		},
+		"selected in a selection's argument": {
+			decls: `type Page { said(what: String!): String! { what } }`,
+			said:  `Page.{{said(what: Web.{{c: ` + first + `}}.c.module)}}.said`,
+		},
+		"in a nested selection's argument": {
+			decls: `type Page { said(what: String!): String! { what }; page: Page! { self } }`,
+			said:  `Page.{{page.{{said(what: Web.{{c: ` + first + `}}.c.module)}}}}.page.said`,
+		},
+		"in a fragment": {
+			decls: "type Page { said(what: String!): String! { what } }\n" +
+				`fragment Said on Page {{said(what: Web.{{c: ` + first + `}}.c.module)}}`,
+			said: `Page.{{...Said}}.said`,
+		},
+		"in a library's fragment": {said: `Lib.page.{{...Lib.Said}}.said`, found: []string{"lib"}},
+
+		"in an interpolation": {said: `"${` + first + `.module}"`},
+		"in a list":           {said: `[` + first + `][0]!.module`},
+		"in a map":            {said: `["k": ` + first + `]["k"]!.module`},
+		"in a record":         {said: `{{c: ` + first + `}}.c.module`},
+		"in an index":         {said: `["js:app/x.mjs": "js:app/x.mjs"][` + first + `.module] ?? "none"`},
+		"in an operand":       {said: `"" + ` + first + `.module`},
+		"in a condition": {
+			said:  `if (` + first + `.answers) { "answers" } else { ` + second + `.module }`,
+			found: []string{"first", "second"},
+		},
+		"in a case":    {said: "case (1) {\n1 => " + first + ".module\nelse => \"\"\n}"},
+		"in a rescue":  {said: `(raise "no") rescue { e: Error! => ` + first + `.module }`},
+		"in a default": {decls: `let of(c: Cmd[Int!]! = ` + first + `): String! { c.module }`, said: `of`},
+		"in a method added to a type": {
+			decls: "type Page {}\nextend type Page { said: String! { " + first + ".module } }",
+			said:  `Page.said`,
+		},
+		"in a constructor": {
+			decls: `type Page { said: String!; new() { self.said = ` + first + `.module; self } }`,
+			said:  `Page.said`,
+		},
+		"in a handler": {
+			decls: "asks: Int! emits String! { emit \"x\"; 1 }",
+			said:  `let said = ""; let n = asks handle { s: String! => said = ` + first + `.module }; said`,
+		},
+		"in what breaks": {said: `"${[1].each { n => break ` + first + `.module }}"`},
+	} {
+		t.Run(name, func(t *testing.T) {
+			found := tc.found
+			if found == nil {
+				found = []string{"first"}
+			}
+			said := "js:app/x.mjs"
+			if found[0] == "lib" {
+				said = "js:Lib/x.mjs"
+			}
+			const exports = "export const first = 1, second = 2, lib = 3;\n"
+			dir := filepath.Join(writeFiles(t, map[string]string{
+				"lib/lib.dang": "import Web\ntype Page { said(what: String!): String! { what } }\npub page: Page! { Page }\n" +
+					"fragment Said on Page {{said(what: Web.{{c: hostNotify(\"./x.mjs\", \"lib\", {{}})}}.c.module)}}\n",
+				"lib/x.mjs":     exports,
+				"app/x.mjs":     exports,
+				"app/dang.toml": "target = \"web\"\n[imports.Lib]\npath = \"../lib\"\n",
+				// A library's calls are its own, also where a fragment of its is
+				// spread before the import.
+				"app/main.dang": "import Web\n" + tc.decls + "\npub said: String! { " + tc.said + " }\nimport Lib\n",
+			}), "app")
+
+			_, cmds, js, err := loadHostProgram(t, dir, true)
+			require.NoError(t, err)
+			require.NotContains(t, js, "./x.mjs")
+			var calls []string
+			for _, c := range cmds {
+				if c.Export != "lib" || found[0] == "lib" {
+					calls = append(calls, c.Export)
+				}
+			}
+			require.Equal(t, found, calls)
+
+			ctx := ContextWithTarget(context.Background(), TargetWeb)
+			mod, err := LoadDir(ctx, dir, LoadOptions{Checked: func(m *CheckedModule) error {
+				_, err := m.BindHostCommands()
+				return err
+			}})
+			require.NoError(t, err)
+			defer mod.Close()
+			val, _, err := mod.Eval(ctx, "said", "said")
+			require.NoError(t, err)
+			require.Equal(t, said, val.String())
+		})
+	}
+}
+
 // A file is told by where it is: libraries imported under one name have their
 // own, and one library under two names has one.
 func TestHostModuleIdentity(t *testing.T) {

@@ -354,28 +354,64 @@ type HostCommand struct {
 
 // HostCommands are the host commands the program may send: those written in it
 // and in the native modules it imports, directly or not, whether or not
-// anything calls the code they are in, in source order, a module's where it is
-// first imported.
+// anything calls the code they are in. They are in source order, a module's
+// after those of the modules it imports.
 func (m *CheckedModule) HostCommands() []HostCommand {
 	var cmds []HostCommand
 	visited := map[*dangModule]bool{}
+	// A named fragment's arguments are in each selection spreading it.
+	seen := map[*FunCall]bool{}
 	var visit func(name string, files []*FileBlock)
 	visit = func(name string, files []*FileBlock) {
 		for _, file := range files {
 			file.Walk(func(n Node) bool {
-				switch n := n.(type) {
-				case *ImportDecl:
-					if mod := n.dangMod; mod != nil && !mod.std && !visited[mod] {
+				if imp, ok := n.(*ImportDecl); ok {
+					if mod := imp.dangMod; mod != nil && !mod.std && !visited[mod] {
 						visited[mod] = true
-						visit(n.Name.Name, mod.blocks)
-					}
-				case *FunCall:
-					if n.host != nil {
-						cmds = append(cmds, HostCommand{Import: name, File: n.host.module, Export: n.host.name, Location: n.GetSourceLocation(), call: n})
+						visit(imp.Name.Name, mod.blocks)
 					}
 				}
 				return true
 			})
+		}
+		var find func(n Node) bool
+		var findSelected func(fields []*FieldSelection, frags []*InlineFragment)
+		find = func(n Node) bool {
+			switch n := n.(type) {
+			case *FunCall:
+				if seen[n] {
+					return false
+				}
+				seen[n] = true
+				if n.host != nil {
+					cmds = append(cmds, HostCommand{Import: name, File: n.host.module, Export: n.host.name, Location: n.GetSourceLocation(), call: n})
+				}
+			case *ObjectSelection:
+				// A field with arguments, `Web.{{c: hostNotify(…)}}`, is a call,
+				// which the selection as written, what Walk goes through, isn't.
+				if n.Receiver != nil {
+					n.Receiver.Walk(find)
+				}
+				findSelected(n.Fields, n.InlineFragments)
+				return false
+			}
+			return true
+		}
+		findSelected = func(fields []*FieldSelection, frags []*InlineFragment) {
+			for _, f := range fields {
+				if f.InferredCall != nil {
+					f.InferredCall.Walk(find)
+				}
+				if f.Selection != nil {
+					findSelected(f.Selection.Fields, f.Selection.InlineFragments)
+				}
+			}
+			for _, f := range frags {
+				findSelected(f.Fields, nil)
+			}
+		}
+		for _, file := range files {
+			file.Walk(find)
 		}
 	}
 	visit("", m.files)
@@ -399,8 +435,9 @@ func (m *CheckedModule) hostCommandError(cmd HostCommand, err error) error {
 }
 
 // hostBindings are the modules a bound program's host commands name on the
-// wire, by their calls.
-type hostBindings map[*FunCall]string
+// wire, by what their calls name: a call may be run as a copy of the one
+// checked (see evalFieldSelection), which shares that.
+type hostBindings map[*hostCall]string
 
 type hostBindingsKey struct{}
 
@@ -414,7 +451,7 @@ func withHostBindings(ctx context.Context, b hostBindings) context.Context {
 // moduleOf is the module call names on the wire, in the program b is of. A call
 // that isn't one of b's would be of a handler no page has.
 func (b hostBindings) moduleOf(call *FunCall) (string, error) {
-	if id, ok := b[call]; ok {
+	if id, ok := b[call.host]; ok {
 		return id, nil
 	}
 	return "", fmt.Errorf("%s: %s %s isn't one of the program's host commands: the page it was built for has no such handler", call.host.fn, call.host.module, call.host.name)
@@ -465,7 +502,7 @@ func (m *CheckedModule) BindHostCommands() (string, error) {
 			return "", fail(err)
 		}
 		mod.used[cmd.Export] = true
-		m.host[cmd.call] = mod.id
+		m.host[cmd.call.host] = mod.id
 	}
 	if len(mods) == 0 {
 		return "", nil

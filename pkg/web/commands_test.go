@@ -514,6 +514,85 @@ func TestHostCommandAnswerCut(t *testing.T) {
 	})
 }
 
+// selectedFiles are an app whose host commands are all fields of selections, its
+// own and a library's. Its path: the button 0.
+var selectedFiles = map[string]string{
+	"lib/lib.dang": `import Web
+
+pub count: Cmd[Int!]! {
+  Web.{{
+    counted: hostCommand("./count.mjs", "count", {{by: 2}}, rendered: false, decode: { r => r :: Int! })
+  }}.counted
+}
+`,
+	"lib/count.mjs": `let n = 0;
+export const count = ({ by }) => { effects.push("count"); return (n += by); };
+`,
+	"app/dang.toml": "[imports.Lib]\npath = \"../lib\"\n",
+	"app/x.mjs": `export const say = ({ what }) => effects.push("say " + what);
+export const ask = ({ what }) => { effects.push("ask " + what); return what + "!"; };
+`,
+	"app/main.dang": `import HTML
+import Lib
+import Web
+
+type Go {}
+type Got { text: String! }
+union Msg = Go | Got
+
+let asked(what: String!): Cmd[Msg!]! {
+  Web.{{hostCommand("./x.mjs", "ask", {{what}}, decode: { r => Got(r :: String!) })}}.hostCommand
+}
+
+type App implements Component[Msg!] {
+  rows: [String!]! = []
+  update(msg: Msg!): App! {
+    case (msg) {
+      g: Go! => {
+        emit Web.{{c: hostNotify("./x.mjs", "say", {{what: "it"}}, rendered: false)}}.c
+        emit asked("this")
+        emit Lib.count.map { n => Got("${n}") }
+      }
+      g: Got! => { rows += [g.text] }
+    }
+    self
+  }
+  view: View[Msg!]! { div {[button("go", onClick: Go), ul { rows.map { r => li(r) } }]} }
+}
+
+let app = start(App)
+`,
+}
+
+// A command made by a field of a selection is shipped and performed as any,
+// once.
+func TestHostCommandSelected(t *testing.T) {
+	onPages(t, writeApp(t, selectedFiles), func(t *testing.T, _ string, host http.Handler) {
+		page := open(t, host)
+		if got, want := page.strings(`return Object.keys(dangCommands)`), []string{"js:Lib/count.mjs", "js:app/x.mjs"}; !slices.Equal(got, want) {
+			t.Errorf("the page holds %q, want %q", got, want)
+		}
+		for n, counted := range []string{"2", "4"} {
+			page.run(`fire("0", "click")`)
+			page.until("<li>" + counted + "</li>")
+			page.run(fmt.Sprintf(`for (const end = Date.now() + 10000; html().split("<li>this!").length < %d && Date.now() < end; ) await new Promise((r) => setTimeout(r, 5))`, n+2))
+			got := page.strings("return effects")
+			slices.Sort(got)
+			var want []string
+			for _, effect := range []string{"ask this", "count", "say it"} {
+				want = append(want, slices.Repeat([]string{effect}, n+1)...)
+			}
+			if !slices.Equal(got, want) {
+				t.Errorf("after %d clicks, performed %q, want %q", n+1, got, want)
+			}
+			if rows := page.rows(); len(rows) != 2*(n+1) {
+				t.Errorf("after %d clicks, answered %q, want two each", n+1, rows)
+			}
+		}
+		page.noErrors()
+	})
+}
+
 // A site is the same wherever its sources are, holds the handlers only if there
 // are any, and names them as its app does.
 func TestSiteHostCommands(t *testing.T) {
@@ -592,6 +671,9 @@ let app = start(App)
 	const want = "the page has to load ./x.mjs for this, and this app is embedded, which can't ship it"
 	if err := load(app + "let ask: Cmd[Go!]! { hostNotify(\"./x.mjs\", \"ask\", {{}}) }\n"); err == nil || !strings.Contains(err.Error(), want) {
 		t.Errorf("the app's own: got %v, want %q", err, want)
+	}
+	if err := load(app + "let ask: Cmd[Go!]! { Web.{{c: hostNotify(\"./x.mjs\", \"ask\", {{}})}}.c }\n"); err == nil || !strings.Contains(err.Error(), want) {
+		t.Errorf("the app's own, selected: got %v, want %q", err, want)
 	}
 	lib := filepath.Join(filepath.Dir(writeApp(t, map[string]string{
 		"lib/lib.dang": "import Web\npub ask[m]: Cmd[m]! { hostNotify(\"./x.mjs\", \"ask\", {{}}) }\n",

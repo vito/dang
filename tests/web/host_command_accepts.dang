@@ -23,6 +23,15 @@ assert {
 }
 assert { at(hostNotify("./host/data.mjs", "echo", [])).hasSuffix("echo []") }
 
+# As fields of a selection, whatever they are called there.
+let both = Web.{{
+  hostNotify("./host/data.mjs", "echo", {{n: 1}}),
+  asked: hostCommand("./host/data.mjs", "echo", {{n: 2}}, decode: { r => r :: Int! })
+}}
+assert { at(both.hostNotify) == 'js:./host/data.mjs echo {"n":1}' }
+assert { at(both.asked) == 'js:./host/data.mjs echo {"n":2}' }
+assert { both.asked.respond(hostReply(3)) == 3 }
+
 # In a block, a default, a field and an argument of another.
 let made: [Cmd[Int!]!]! = [1, 2].map { n =>
   hostNotify("./host/data.mjs", "echo", {{n}})

@@ -9,7 +9,7 @@
 
 import assert from "node:assert/strict";
 import { execFile, spawn } from "node:child_process";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { extname, join, normalize } from "node:path";
@@ -51,14 +51,14 @@ ${scripts.map((s) => `<script src="measure/${s}"></script>`).join("\n")}
 
 const listen = (server) => new Promise((resolve) => server.listen(0, "127.0.0.1", () => resolve(server.address().port)));
 
-// serve runs dang serve on a port that was free, returning where once it
+// serve runs dang serve for app on a port that was free, returning where once it
 // listens.
 const serving = [];
-async function serve(...flags) {
+async function serve(app, ...flags) {
   const free = createServer();
   const port = await listen(free);
   await new Promise((resolve) => free.close(resolve));
-  const child = spawn(DANG, ["serve", "--addr", `127.0.0.1:${port}`, ...flags, APP], { stdio: ["ignore", "pipe", "pipe"] });
+  const child = spawn(DANG, ["serve", "--addr", `127.0.0.1:${port}`, ...flags, app], { stdio: ["ignore", "pipe", "pipe"] });
   serving.push(child);
   let said = "";
   return new Promise((resolve, reject) => {
@@ -74,6 +74,38 @@ async function serve(...flags) {
   });
 }
 
+// selected is an app whose host commands are fields of selections.
+const selected = {
+  "x.mjs": `let asked = 0;
+export const mark = ({ text }) => { document.title += text; };
+export const ask = () => ++asked;
+`,
+  "main.dang": `import HTML
+import Web
+
+type Go {}
+type Got { n: Int! }
+union Msg = Go | Got
+
+type App implements Component[Msg!] {
+  got: String! = "nothing"
+  update(msg: Msg!): App! {
+    case (msg) {
+      g: Go! => {
+        emit Web.{{c: hostNotify("./x.mjs", "mark", {{text: "+"}}, rendered: false)}}.c
+        emit Web.{{hostCommand("./x.mjs", "ask", {{}}, decode: { r => Got(r :: Int!) })}}.hostCommand
+      }
+      g: Got! => { got = "answer " + toString(g.n) }
+    }
+    self
+  }
+  view: View[Msg!]! { div {[button("go", onClick: Go), p(got)]} }
+}
+
+let app = start(App)
+`,
+};
+
 let browser;
 const at = {};
 before(async () => {
@@ -81,13 +113,20 @@ before(async () => {
   await promisify(execFile)(DANG, ["build", "--target", "web", APP, "-o", join(root, "some/path/measure")]);
   await writeFile(join(root, "some/path/own.html"), own("app.js", "commands.js", "client.js"));
   await writeFile(join(root, "some/path/without.html"), own("app.js", "client.js"));
+  const app = join(root, "selected");
+  await mkdir(app);
+  for (const [name, text] of Object.entries(selected)) await writeFile(join(app, name), text);
+  await promisify(execFile)(DANG, ["build", "--target", "web", app, "-o", join(root, "some/path/selected")]);
   const site = `http://127.0.0.1:${await listen(files)}/some/path`;
   Object.assign(at, {
     static: `${site}/measure/`,
     own: `${site}/own.html`,
     without: `${site}/without.html`,
-    js: await serve(),
-    server: await serve("--server"),
+    js: await serve(APP),
+    server: await serve(APP, "--server"),
+    "selected static": `${site}/selected/`,
+    "selected js": await serve(app),
+    "selected server": await serve(app, "--server"),
   });
   browser = await chromium.launch();
 });
@@ -103,7 +142,8 @@ after(async () => {
 
 // open opens the app where the host named mode serves it, and closes it when
 // the test ends. page.errors are what it reported, and page.posts what it sent.
-async function open(t, mode) {
+// text is what the app shows first.
+async function open(t, mode, text = "type something") {
   const context = await browser.newContext();
   t.after(() => context.close());
   context.setDefaultTimeout(TIMEOUT);
@@ -117,7 +157,7 @@ async function open(t, mode) {
     if (r.method() === "POST") page.posts.push(new URL(r.url()).pathname);
   });
   await page.goto(at[mode]);
-  await page.getByText("type something").waitFor();
+  await page.getByText(text).waitFor();
   return page;
 }
 
@@ -190,6 +230,19 @@ for (const mode of ["static", "own", "js", "server"]) {
       await says(page, "10 letters, ");
       assert.deepEqual(page.errors, []);
     });
+  });
+}
+
+for (const mode of ["selected static", "selected js", "selected server"]) {
+  test(`${mode}: performs commands made in selections, once each`, async (t) => {
+    const page = await open(t, mode, "nothing");
+    const title = await page.title();
+    for (const n of [1, 2]) {
+      await page.getByRole("button", { name: "go" }).click();
+      await page.getByText(`answer ${n}`).waitFor();
+      assert.equal(await page.title(), title + "+".repeat(n));
+    }
+    assert.deepEqual(page.errors, []);
   });
 }
 

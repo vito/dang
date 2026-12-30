@@ -1,28 +1,28 @@
-11 inference errors:
+13 inference errors:
 
 Error 1:
 Error: hostNotify's module must be written here as a string literal: the build finds the JavaScript to ship by it
-  --> web/host_command_names.dang:42:34
+  --> web/host_command_names.dang:45:34
      |
-  40 | 
-  41 | type Holder {
-  42 |   field: Cmd[Int!]! = hostNotify(file, "echo", {{}})
-                                        ^^^^
   43 | 
-  44 |   method: Cmd[Int!]! {
+  44 | type Holder {
+  45 |   field: Cmd[Int!]! = hostNotify(file, "echo", {{}})
+                                        ^^^^
+  46 | 
+  47 |   method: Cmd[Int!]! {
      |
 
 
 Error 2:
 Error: hostNotify's module must be written here as a string literal: the build finds the JavaScript to ship by it
-  --> web/host_command_names.dang:45:41
+  --> web/host_command_names.dang:48:41
      |
-  43 | 
-  44 |   method: Cmd[Int!]! {
-  45 |     let nested: Cmd[Int!]! { hostNotify(file, "echo", {{}}) }
+  46 | 
+  47 |   method: Cmd[Int!]! {
+  48 |     let nested: Cmd[Int!]! { hostNotify(file, "echo", {{}}) }
                                                ^^^^
-  46 |     nested
-  47 |   }
+  49 |     nested
+  50 |   }
      |
 
 
@@ -106,38 +106,64 @@ Error: hostNotify's name must be written here as a string literal: the build fin
 
 Error 9:
 Error: hostNotify's module must be written here as a string literal: the build finds the JavaScript to ship by it
-  --> web/host_command_names.dang:31:55
+  --> web/host_command_names.dang:31:44
      |
   29 | 
-  30 | # In an argument, a block, a default, a list, a method and a nested function.
-  31 | inArgument: [Cmd[Int!]!]! { [1].map { n => hostNotify(file, "echo", {{n}}) } }
-                                                             ^^^^
+  30 | # Selected, which is a call too.
+  31 | selected: Cmd[Int!]! { Web.{{c: hostNotify(file, export, {{}})}}.c }
+                                                  ^^^^
   32 | 
-  33 | inAnother: Cmd[Int!]! {
+  33 | # In an argument, a block, a default, a list, a method and a nested function.
      |
 
 
 Error 10:
-Error: hostNotify's module must be written here as a string literal: the build finds the JavaScript to ship by it
-  --> web/host_command_names.dang:35:25
+Error: hostNotify's name must be written here as a string literal: the build finds the export to ship by it
+  --> web/host_command_names.dang:31:50
      |
-  33 | inAnother: Cmd[Int!]! {
-  34 |   hostNotify("./host/data.mjs", "echo", {{
-  35 |     answers: hostNotify(file, "echo", {{}}).answers
-                               ^^^^
-  36 |   }})
-  37 | }
+  29 | 
+  30 | # Selected, which is a call too.
+  31 | selected: Cmd[Int!]! { Web.{{c: hostNotify(file, export, {{}})}}.c }
+                                                        ^^^^^^
+  32 | 
+  33 | # In an argument, a block, a default, a list, a method and a nested function.
      |
 
 
 Error 11:
 Error: hostNotify's module must be written here as a string literal: the build finds the JavaScript to ship by it
-  --> web/host_command_names.dang:39:40
+  --> web/host_command_names.dang:34:55
      |
-  37 | }
-  38 | 
-  39 | inDefault(cmd: Cmd[Int!]! = hostNotify(file, "echo", {{}})): Cmd[Int!]! { cmd }
+  32 | 
+  33 | # In an argument, a block, a default, a list, a method and a nested function.
+  34 | inArgument: [Cmd[Int!]!]! { [1].map { n => hostNotify(file, "echo", {{n}}) } }
+                                                             ^^^^
+  35 | 
+  36 | inAnother: Cmd[Int!]! {
+     |
+
+
+Error 12:
+Error: hostNotify's module must be written here as a string literal: the build finds the JavaScript to ship by it
+  --> web/host_command_names.dang:38:25
+     |
+  36 | inAnother: Cmd[Int!]! {
+  37 |   hostNotify("./host/data.mjs", "echo", {{
+  38 |     answers: hostNotify(file, "echo", {{}}).answers
+                               ^^^^
+  39 |   }})
+  40 | }
+     |
+
+
+Error 13:
+Error: hostNotify's module must be written here as a string literal: the build finds the JavaScript to ship by it
+  --> web/host_command_names.dang:42:40
+     |
+  40 | }
+  41 | 
+  42 | inDefault(cmd: Cmd[Int!]! = hostNotify(file, "echo", {{}})): Cmd[Int!]! { cmd }
                                               ^^^^
-  40 | 
-  41 | type Holder {
+  43 | 
+  44 | type Holder {
      |

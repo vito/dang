@@ -15,6 +15,7 @@ type Page {
 }
 
 assert { Page.hostNotify(file) == "notified https://example.com/x.mjs" }
+assert { Page.{{said: hostNotify(file)}}.said == "notified https://example.com/x.mjs" }
 
 local(&hostNotify(module: String!): Int!): Int! { hostNotify(file) }
 

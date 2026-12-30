@@ -27,6 +27,9 @@ byName: Cmd[Int!]! {
   Web.hostNotify(name: export, args: {{}}, module: "./host/data.mjs")
 }
 
+# Selected, which is a call too.
+selected: Cmd[Int!]! { Web.{{c: hostNotify(file, export, {{}})}}.c }
+
 # In an argument, a block, a default, a list, a method and a nested function.
 inArgument: [Cmd[Int!]!]! { [1].map { n => hostNotify(file, "echo", {{n}}) } }
 

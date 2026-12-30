@@ -66,6 +66,27 @@ func TestBuildTarget(t *testing.T) {
 	assert.ErrorContains(t, err, "on the web target this is a query, not its data")
 }
 
+// A JavaScript file alone has no place for what a library ships to the page, so
+// a module needing any is refused, and nothing written.
+func TestBuildJSRefusesHostCommands(t *testing.T) {
+	for name, call := range map[string]string{
+		"called":              `hostNotify("./x.mjs", "go", {{}})`,
+		"selected":            `Web.{{c: hostNotify("./x.mjs", "go", {{}}, rendered: false)}}.c`,
+		"selected, answering": `Web.{{hostCommand("./x.mjs", "go", {{}}, decode: { r => 1 })}}.hostCommand`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			require.NoError(t, os.WriteFile(filepath.Join(dir, "x.mjs"), []byte("export const go = 1;\n"), 0o644))
+			require.NoError(t, os.WriteFile(filepath.Join(dir, "main.dang"), []byte("import Web\n\npub go: Cmd[Int!]! {\n  "+call+"\n}\n"), 0o644))
+			out := filepath.Join(t.TempDir(), "out.js")
+			err := build("--target", "js", dir, "-o", out)
+			assert.ErrorContains(t, err, "the page has to load ./x.mjs for this, and --target js writes the program alone")
+			assert.ErrorContains(t, err, "main.dang:4:")
+			assert.NoFileExists(t, out)
+		})
+	}
+}
+
 func TestBuildWebRefuses(t *testing.T) {
 	assert.ErrorContains(t, build("--target", "web", "../../demos/web/todo"), "name it with -o")
 	assert.ErrorContains(t, build("--target", "web", "../../demos/web/search", "-o", t.TempDir()), "dang serve")
