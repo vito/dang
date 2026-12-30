@@ -137,11 +137,12 @@ func writeRepr(b *strings.Builder, v Value) {
 // enum's values, a schema's Mutation — as `module X`.
 //
 // The fields shown, in either form, are the public data fields, in the
-// order encoding uses (see objectBindings): methods and builtins are not
-// data, and a private (`let`) field is the type's own business. The call
-// names the type and its fields; it rebuilds the value only when the
-// type's constructor takes those fields as they are (the default one does),
-// not through a custom `new` or for a builtin type without a constructor.
+// order encoding uses (see objectBindings): methods, builtins and the types
+// and imports of the type's body are not data, and a private (`let`) field is
+// the type's own business. The call names the type and its fields; it rebuilds
+// the value only when the type's constructor takes those fields as they are
+// (the default one does), not through a custom `new` or for a builtin type
+// without a constructor.
 func writeObjectRepr(b *strings.Builder, v *Object) {
 	if isOperationValue(v) {
 		b.WriteString(renderOperation(v))

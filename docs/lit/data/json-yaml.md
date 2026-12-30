@@ -210,6 +210,16 @@ let counts = JSON.decode("""{"zed": 1, "amy": 2}""", strict: true) :: Map[Int!]!
 counts["amy"]
 ```
 
+A type declared in another's body, or a name imported there, is not a field, so
+its name is an unknown key unless a field is encoded as it.
+
+> Dang 2.6.0 and earlier encoded an object with an extra key for each enum,
+> union, interface and most scalars declared in its type's body, and for what
+> was imported there: `{"Status": {"QUEUED": "QUEUED", ...}, "id": 1}`. Strict
+> decoding used to accept those keys and now rejects them. To read such data,
+> decode it without `strict`, which ignores them; encoding the result again
+> leaves them out.
+
 Strict decoding also rejects a key repeated within one JSON object or YAML
 mapping, where a plain decode keeps the last one. TOML rejects repeated keys
 either way:
@@ -326,6 +336,21 @@ JSON.encode({{ name: "nightly", count: 42, tags: ["ci"] }})
 
 ```dang
 YAML.encode(summary)
+```
+
+An object is encoded as its fields, `let` ones included. Its methods are left
+out, and so are the types declared and the modules imported in its type's body,
+which are names for the code there:
+
+```dang
+type Job {
+  enum Status { QUEUED DONE }
+
+  id: Int!
+  let status = Status.QUEUED
+}
+
+JSON.encode(Job(1))
 ```
 
 `TOML.encode` needs a table (record) at the top level, and drops null
