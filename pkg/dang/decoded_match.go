@@ -211,7 +211,7 @@ func (m shapeMatcher) objectMatches(obj map[string]any, mod *Type) bool {
 		// A strict decode reads no key the type doesn't: the same keys
 		// strict materialization accepts (see noteUnknownKeys).
 		for name, scheme := range mod.Bindings(PrivateVisibility) {
-			if isCodecDataField(scheme) {
+			if isCodecDataField(mod, name, scheme) {
 				if key, ignore := fieldKey(m.naming, mod, name); !ignore {
 					known[key] = true
 				}

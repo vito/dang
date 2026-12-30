@@ -1,0 +1,11 @@
+[1m[31mError:[0m JSON field name "Color" is used by both "first" and "second"
+  [2m[34m--> errors/codec_nested_type_key.dang:6:34[0m
+ [2m    |[0m
+ [2m  4 | [0m
+ [2m  5 |   first: Int! @JSON.field(name: "Color") = 1[0m
+ [2m[34m[1m  6 | [0m  second: Int! @JSON.field(name: "Color") = 2
+[2m                                        [31m^^^^^^^[0m
+ [2m  7 | }[0m
+ [2m  8 | [0m
+ [2m    |[0m
+

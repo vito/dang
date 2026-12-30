@@ -1,0 +1,24 @@
+[1m[31mError:[0m uncaught SyncError: sync failed
+  [2m[34m--> errors/uncaught_error_nested_types.dang:29:18[0m
+ [2m    |[0m
+ [2m 27 | sync: String! {[0m
+ [2m 28 |   fetch rescue {[0m
+ [2m[34m[1m 29 | [0m    e: Error! => raise SyncError("sync failed", Level)
+[2m                        [31m^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^[0m
+ [2m 30 |   }[0m
+ [2m 31 | }[0m
+ [2m    |[0m
+  [2mlevels:[0m module Level
+[1m[31mcaused by:[0m FetchError: fetch failed
+  [2m[34m--> errors/uncaught_error_nested_types.dang:25:18[0m
+ [2m    |[0m
+ [2m 23 | }[0m
+ [2m 24 | [0m
+ [2m[34m[1m 25 | [0mfetch: String! { raise FetchError("fetch failed", 503) }
+[2m                        [31m^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^[0m
+ [2m 26 | [0m
+ [2m 27 | sync: String! {[0m
+ [2m    |[0m
+  [2mstatus:[0m 503
+  [2mlevel:[0m Level.HIGH
+
