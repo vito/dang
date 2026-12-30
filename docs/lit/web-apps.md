@@ -334,11 +334,34 @@ emit fetching(places).map { res => read(attempt, res) }.rescuing { e => NotListe
   `--server`: the server asks for nothing itself, and can add no credentials.
   `path` starts with `/`, wherever the app is, and has to be written as it is
   sent. Another host, a query, `..` or an encoded slash in it is an error. Fix it
-  in a function, as above. Where a value has to be in it, write
-  `URL("/api/items").appendPath([id]).escapedPath`: an `id` with a slash or a
-  backslash, or that is `..`, is refused then, and goes nowhere else.
+  in a function, as above. For a value in the path, see below.
+- **At most four requests are on their way at once, three of them reads** (see
+  [#web-http-limit]). One more is refused, not kept for later.
 - **The browser's cache neither answers it nor keeps it,** and no redirect is
   followed.
+
+Where the path has a value in it, such as an id, have `appendPath` encode it, and
+refuse the empty one yourself:
+
+```dang
+let item(id: String!): Cmd[Response!] {
+  if (id == "") {
+    null
+  } else {
+    Http.get(URL("/api/items").appendPath([id]).escapedPath)
+  }
+}
+```
+
+An `id` with a slash or a backslash, or that is `..`, is a `RequestError`, and goes
+nowhere else. But an empty one makes `/api/items/`, which many services take for
+the whole list: here `item` is null for it, and `update` has to say what then.
+
+**Have the service send large ids as strings,** and declare them `String!`.
+Compiled to JS, decoding a number past 2^53 as an `Int!` fails with an error that
+nothing rescues (see [#js-contract]): the message is dropped, `rescuing` hears
+nothing of it, and the component goes on waiting. With `--server` the same number
+is decoded, so trying it there doesn't show it.
 
 `post` takes text, and refuses an object when the app is checked, so that what is
 sent is written where it is sent. Give the app a function that takes what the
@@ -360,14 +383,42 @@ What comes of a request is one of three things, which `why` can tell apart:
 | | In | Is |
 |---|---|---|
 | The service answered, whatever its status | `map` | a `Response`: `status`, `statusText` (empty over HTTP/2) and `body`, its text, `""` if it had none |
-| No whole response came | `rescuing` | a `HostError`, whose `name` is `NetworkError` (none, or it was cut off), `TimeoutError` (not all of it within `timeoutMs`, 30 seconds unless given) or `RedirectError`. `RequestError` is a path or a timeout it doesn't take, or a `bodyJSON` that isn't JSON: nothing was sent |
-| The body isn't what it should be | `rescuing`, if `map` decodes it | an error of `JSON.decode`'s, no `HostError` |
+| No whole response came | `rescuing` | a `HostError`, whose `name` is `NetworkError` (none, or it was cut off), `TimeoutError` (not all of it within `timeoutMs`, 30 seconds unless given) or `RedirectError`. `RequestError` is a path or a timeout it doesn't take, a `bodyJSON` that isn't JSON, or a page that is busy: nothing was sent, nor will be |
+| The body isn't what it should be | `rescuing`, if `map` decodes it | an error of `JSON.decode`'s, no `HostError` (but see above for large numbers) |
 
 So look at the status before decoding: a proxy's 502 is seldom JSON.
 
 With `--server`, the page posts what came of it on to the server, up to the 40 MiB
 of any answer (see [#web-order]). A larger response is lost there, and the app
 hears nothing of it: ask for less at a time.
+
+### How many at once {#web-http-limit}
+
+A browser opens six connections to a server over HTTP/1.1, and keeps any request
+past them waiting. Six slow reads would hold up a save, and with `--server` all
+that the visitor does. So a page has at most four of this library's requests on
+their way, and three of those at most are reads, which leaves one for a write when
+reads hang.
+
+**One more is refused at once,** with a `RequestError` that says the page is busy.
+The library doesn't queue it, to go out after the visitor has given up on it, and
+never tries it again. Show it as you do any failed request, with a way to
+try again: `demos/web/sightings` does.
+
+A request counts until its whole response is here, or it fails, or its time is up.
+One the app no longer wants counts too, since it can't be cancelled: a visitor who
+looks four times while the service hangs is told that the page is busy, until an
+earlier read is done. Give reads a shorter `timeoutMs` if 30 seconds of that is too
+long.
+
+The limit is of this library in this page. It doesn't count:
+
+- **GraphQL**, which with `--server` has its own limit of four, and lets later ones
+  wait (see [#web-order]). An app that sends both can fill all six connections.
+- **Other tabs**, which share the browser's six, and other JavaScript of the page.
+  A request may still wait in the browser for a connection then, on its way as far
+  as the app can tell. It is sent when it gets one, though the visitor has stopped
+  waiting, but not once its `timeoutMs` is up, which counts from the start.
 
 ### Reads and writes that hold up {#web-http-app}
 
@@ -416,7 +467,10 @@ $ node demos/web/sightings/service.mjs site
 
 `dang serve` serves only the app. To use it while you work, in either mode, put
 your server in front, passing on what isn't the service's, with the `Host` it
-expects: `node demos/web/sightings/service.mjs http://localhost:8080` does.
+expects: `node demos/web/sightings/service.mjs http://localhost:8080` does. Such a
+server must choose where a request goes by its own settings, never by the request:
+`service.mjs` passes on a path and query as they are, to that host alone, and
+answers a request for anything else, a whole URL or `//host/…`, with a 400.
 
 With `--server`, a page left while a request is on its way may come back, on Back,
 to an app that still waits for it, since nothing told its runtime otherwise. Give
