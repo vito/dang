@@ -1113,8 +1113,12 @@ func (g *jsGen) named(fn *jsFn, sc *jsScope, n Node, v string, fb *FunctionBase,
 			if tt := namedType(recvType); tt != nil && tt.Kind == InterfaceKind {
 				return v // (see $bind)
 			}
-			// A function read out of a field.
-			return "$readFn(" + v + ", " + jsQuote(valueLabel(fnTypeOf(n.GetInferredType()))) + ", " + fmt.Sprint(!isRecordModule(namedType(recvType))) + ")"
+			// A function read out of a field: a record's, or an object's or
+			// a namespace's. A type's name, read for its statics, may have
+			// its constructor's type.
+			tt := namedType(recvType)
+			bound := tt == nil || !isRecordModule(tt)
+			return "$readFn(" + v + ", " + jsQuote(valueLabel(fnTypeOf(n.GetInferredType()))) + ", " + fmt.Sprint(bound) + ")"
 		}
 	}
 	if label == "" {

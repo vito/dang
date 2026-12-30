@@ -1,0 +1,134 @@
+# A type's statics as a value, and the functions among them.
+
+# --- shown, they are a namespace ---
+scalar Slug {
+  self {
+    separator: String! = "/"
+    pub all = [self]
+    let hidden = 1
+
+    shown: String! { toString(self) }
+    quoted: String! { `<${self}>` }
+    listed: String! { toString([self]) }
+    held: String! { toString(all) }
+    written: String! {
+      self.separator = "-"
+      toString(self)
+    }
+    picked: String! { toString(self.{{separator, all}}) }
+  }
+}
+
+print(Slug)
+assert { toString(Slug) == "module Slug" }
+assert { `${Slug}` == "module Slug" }
+assert { [Slug].join(", ") == "module Slug" }
+assert { toString([Slug]) == "[module Slug]" }
+assert { toString(["slug": Slug]) == `["slug": module Slug]` }
+assert { toString({{slug: [Slug]}}) == "{{slug: [module Slug]}}" }
+assert { Slug.shown == "module Slug" }
+assert { Slug.quoted == "<module Slug>" }
+assert { Slug.listed == "[module Slug]" }
+assert { Slug.held == "[module Slug]" }
+assert { Slug.written == "module Slug" }
+assert { Slug.picked == `{{separator: "/", all: [module Slug]}}` }
+
+# --- an instance is a call to its type ---
+type Point {
+  self {
+    origin: Point! { Point(0) }
+    shown: String! { toString(self) }
+  }
+
+  x: Int!
+
+  shown: String! { toString(self) }
+}
+
+assert { Point.shown == "module Point" }
+assert { toString(Point.origin) == "Point(x: 0)" }
+assert { Point(1).shown == "Point(x: 1)" }
+
+let local = [1].map { n =>
+  type Inner {
+    self {
+      let made = n
+
+      shown: String! { toString(self) }
+    }
+
+    y: Int!
+  }
+
+  Inner.shown
+}
+
+assert { local == ["module Inner"] }
+
+# --- a function among them, saved and called ---
+type Tools {
+  self {
+    pub say = &print
+    pub show = &toString
+    pub shows = [&toString]
+  }
+
+  x: Int!
+}
+
+let say = Tools.say
+let sayRef = &Tools.say
+let show = Tools.show
+say("saved")
+sayRef("by reference")
+Tools.say("direct")
+assert { show(1) == "1" }
+assert { Tools.show(5) == "5" }
+assert { Tools.shows.map { f => f(2) } == ["2"] }
+assert { {{show: &Tools.show}}.show(3) == "3" }
+print(say)
+print([&Tools.show, show])
+
+scalar Path {
+  self {
+    pub show = &toString
+  }
+}
+
+let showPath = Path.show
+assert { showPath(4) == "4" }
+
+# --- encoded, a namespace is its members ---
+enum Color {
+  RED
+  BLUE
+}
+
+interface Named {
+  name: String!
+}
+
+type User implements Named {
+  name: String!
+}
+
+union Account = User
+
+assert { JSON.encode(Color) == `{"RED":"RED","BLUE":"BLUE","values":["RED","BLUE"]}` }
+assert { JSON.encode([Color]) == `[{"RED":"RED","BLUE":"BLUE","values":["RED","BLUE"]}]` }
+assert { JSON.encode(Named) == "{}" }
+assert { JSON.encode({{type: Named}}) == `{"type":{}}` }
+assert { JSON.encode(Account) == "{}" }
+assert { JSON.encode(UUID) == "{}" }
+assert { JSON.encode([JSON]) == "[{}]" }
+assert { JSON.encode({{random: Random}}) == `{"random":{}}` }
+
+# A member may have any name.
+assert { JSON.encode({{name: 1, nsName: 2}}) == `{"name":1,"nsName":2}` }
+
+assert { Color.values == [Color.RED, Color.BLUE] }
+assert { toString([Color]) == "[module Color]" }
+assert { toString([Color.RED]) == "[Color.RED]" }
+assert { toString([Named]) == "[module Named]" }
+assert { toString(Account) == "module Account" }
+assert { toString({{id: UUID}}) == "{{id: module UUID}}" }

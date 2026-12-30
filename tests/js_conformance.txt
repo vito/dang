@@ -431,6 +431,7 @@ pass test_simple_blocks.dang
 pass test_simple_literals.dang
 pass test_static_members.dang
 pass test_static_writes.dang
+pass test_statics_as_values.dang
 pass test_stored_functions.dang
 pass test_string_bytes.dang
 pass test_string_bytes_joined.dang

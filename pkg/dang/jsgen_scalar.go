@@ -340,6 +340,7 @@ func (g *jsGen) emitStatics(d *jsDecl) string {
 	g.emitMethods(&b, d, c)
 	b.WriteString("}\n")
 	fmt.Fprintf(&b, "$meta(%s, %s, [%s], [%s]);\n", cls, jsQuote(d.name), strings.Join(fields, ", "), strings.Join(pub, ", "))
+	fmt.Fprintf(&b, "$statics(%s, %s);\n", cls, jsQuote(d.name))
 	b.WriteString(codecMeta(cls, c.meta, c.stored))
 	if c.looping {
 		fmt.Fprintf(&b, "$looping(%s);\n", cls)

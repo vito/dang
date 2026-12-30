@@ -268,6 +268,9 @@ function $copyInst(o, from) {
 // it is whole.
 function $looping(C) { C.$looping = true; }
 
+// $statics marks a class of statics, whose namespace shows as `module NAME`.
+function $statics(C, name) { C.prototype.$nsName = name; }
+
 // $receiver is the self that a method of such statics runs with: the namespace
 // as another object, as the interpreter's is, by which it tells where a value
 // that holds itself comes round (see $holdsItself). It reads what the namespace
@@ -684,7 +687,7 @@ class $Enum {
 
 // An enum's namespace holds its values; it shows as "module NAME" (see $NS).
 function $enum(name, names) {
-  const ns = new $NS(name, { $name: name });
+  const ns = new $NS(name);
   const values = names.map((n, i) => (ns[n] = new $Enum(ns, n, i)));
   ns.values = values;
   return ns;
@@ -965,7 +968,8 @@ function $reprAs(s, v) {
     const e = unknown ? "?" : Array.isArray(s) && s[0] === "m" ? s[1] : 0;
     return "[" + [...v].map(([k, x]) => $quote(k) + ": " + $reprAs(e, x)).join(", ") + "]";
   }
-  if (v instanceof $Enum) return v.$enum.$name + "." + v.name;
+  if (v instanceof $Enum) return v.$enum.$nsName + "." + v.name;
+  if (v.$nsName !== undefined) return "module " + v.$nsName;
   if (v instanceof $Operation) return "<" + v.api + ": " + v.document + ">";
   const fs = s !== null && typeof s === "object" && !Array.isArray(s) ? s : null;
   if ($isRecord(v)) {
@@ -2233,10 +2237,10 @@ const $M = {
 // ---- other builtins ----
 
 // $NS is a namespace, which shows as "module NAME": a builtin one (JSON,
-// Random), an enum's values, or an interface's or union's name.
+// Random), an enum's values, or an interface's or union's name. The name isn't
+// one of its members, which are what encodes.
 class $NS {
-  constructor(name, members) { Object.assign(this, members); this.$nsName = name; }
-  toString() { return "module " + this.$nsName; }
+  constructor(name, members) { $hide(Object.assign(this, members), "$nsName", name); }
 }
 
 const $B = {
@@ -3204,7 +3208,7 @@ function $gqMat(raw, s, path) {
   }
   switch (s[0]) {
     case "e":
-      if (typeof raw !== "string") fail("expected string for enum " + s[1].$name + ", got " + $dataKind(raw));
+      if (typeof raw !== "string") fail("expected string for enum " + s[1].$nsName + ", got " + $dataKind(raw));
       return $enumValue(s[1], raw);
     case "l":
       if (!Array.isArray(raw)) fail("expected array, got " + $dataKind(raw));
