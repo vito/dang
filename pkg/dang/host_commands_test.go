@@ -253,6 +253,49 @@ func TestHostCommandsFoundAnywhere(t *testing.T) {
 	}
 }
 
+// A file is read and parsed once in a check, however many calls name it, and
+// again in the next: where it is and what it exports are checked for each call.
+func TestHostFilesReadOnce(t *testing.T) {
+	root := writeFiles(t, map[string]string{
+		"main.dang":     "",
+		"sub/more.dang": "",
+		"sub/x.mjs":     "export const go = 1;\n",
+		"sub/bad.mjs":   "export const go = ;\n",
+	})
+	require.NoError(t, os.Symlink("sub/x.mjs", filepath.Join(root, "link.mjs")))
+	require.NoError(t, os.Mkdir(filepath.Join(root, "other"), 0o755))
+	require.NoError(t, os.Symlink("../sub/x.mjs", filepath.Join(root, "other", "x.mjs")))
+	file := filepath.Join(root, "sub", "x.mjs")
+	files := hostFiles{}
+	first, err := files.load(filepath.Join(root, "main.dang"), "./sub/x.mjs")
+	require.NoError(t, err)
+	require.NoError(t, os.WriteFile(file, []byte("export const changed = 1;\n"), 0o600))
+	for from, named := range map[string]string{"main.dang": "./link.mjs", "sub/more.dang": "./x.mjs"} {
+		again, err := files.load(filepath.Join(root, from), named)
+		require.NoError(t, err)
+		require.Equal(t, first.path, again.path)
+		require.NoError(t, again.checkExport("go"))
+		require.ErrorContains(t, again.checkExport("changed"), "doesn't export changed: it exports go")
+		again.used["go"] = true
+	}
+	require.Empty(t, first.used)
+	require.Len(t, files, 1)
+
+	// Having been read doesn't let a file be named from outside its library.
+	_, err = files.load(filepath.Join(root, "other", "o.dang"), "./x.mjs")
+	require.ErrorContains(t, err, "./x.mjs is a link out of o.dang's directory")
+
+	// What is wrong with one is said to each call that names it.
+	for range 2 {
+		_, err = files.load(filepath.Join(root, "main.dang"), "./sub/bad.mjs")
+		require.ErrorContains(t, err, "./sub/bad.mjs: line 1: ")
+	}
+
+	next, err := hostFiles{}.load(filepath.Join(root, "main.dang"), "./sub/x.mjs")
+	require.NoError(t, err)
+	require.NoError(t, next.checkExport("changed"))
+}
+
 // A file is told by where it is: libraries imported under one name have their
 // own, and one library under two names has one.
 func TestHostModuleIdentity(t *testing.T) {

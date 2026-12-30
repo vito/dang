@@ -94,6 +94,7 @@ func hostFunctionValueError(node Node, fn string) error {
 // checkHostCalls checks the calls of host functions.
 func (s *effectSolver) checkHostCalls(errs *effErrors) {
 	seen := map[*FunCall]bool{}
+	files := hostFiles{}
 	for _, n := range s.hostCalls {
 		c := n.call
 		if seen[c] {
@@ -131,7 +132,7 @@ func (s *effectSolver) checkHostCalls(errs *effErrors) {
 		if !s.hostFiles || c.Loc == nil {
 			continue
 		}
-		mod, err := loadHostModule(c.Loc.Filename, file)
+		mod, err := files.load(c.Loc.Filename, file)
 		if err != nil {
 			errs.add(module, fmt.Sprintf("%s: %v", n.fn, err))
 			continue
@@ -172,7 +173,7 @@ func writtenString(n Node) (string, bool) {
 }
 
 // checkHostPath checks that file is the path of a file in the directory of the
-// .dang file naming it, or below, as written: loadHostModule sees to links.
+// .dang file naming it, or below, as written: hostFiles.load sees to links.
 func checkHostPath(file string) error {
 	rest, ok := strings.CutPrefix(file, "./")
 	if !ok || rest == "." || !fs.ValidPath(rest) || strings.ContainsAny(rest, "\\\x00") {
@@ -278,11 +279,24 @@ type hostModule struct {
 	used map[string]bool
 }
 
-// loadHostModule reads the JS file the .dang file source names file, and checks
-// it: that it is in source's directory, or below, wherever links lead, and that
-// it is JavaScript that can be a function's body, needing no other module. None
-// of it runs.
-func loadHostModule(source, file string) (*hostModule, error) {
+// hostFiles are the JS files read, by path, in one check of a program or one
+// binding of it: each is read and parsed once, however many calls name it. The
+// next check or binding reads them again.
+type hostFiles map[string]*hostFile
+
+// hostFile is a JS file as a function's body (see inlineESModule), or why it
+// can't be one. It isn't changed once read.
+type hostFile struct {
+	body    string
+	exports map[string]string
+	err     error
+}
+
+// load gives the JS file the .dang file source names file, checked: that it is
+// in source's directory, or below, wherever links lead, and that it is
+// JavaScript that can be a function's body, needing no other module. None of it
+// runs.
+func (files hostFiles) load(source, file string) (*hostModule, error) {
 	dir, err := filepath.Abs(filepath.Dir(source))
 	if err != nil {
 		return nil, err
@@ -308,18 +322,27 @@ func loadHostModule(source, file string) (*hostModule, error) {
 	if !info.Mode().IsRegular() {
 		return nil, fmt.Errorf("%s is not a file", file)
 	}
+	read, ok := files[path]
+	if !ok {
+		read = readHostFile(path)
+		files[path] = read
+	}
+	if read.err != nil {
+		return nil, fmt.Errorf("%s: %w", file, read.err)
+	}
+	return &hostModule{path: path, rel: filepath.ToSlash(rel), body: read.body, exports: read.exports, used: map[string]bool{}}, nil
+}
+
+func readHostFile(path string) *hostFile {
 	src, err := os.ReadFile(path)
 	if err != nil {
-		return nil, fmt.Errorf("%s: %w", file, err)
+		return &hostFile{err: err}
 	}
 	if err := checkJSModuleSyntax(string(src)); err != nil {
-		return nil, fmt.Errorf("%s: %w", file, err)
+		return &hostFile{err: err}
 	}
-	body, exports, err := inlineESModule(string(src))
-	if err != nil {
-		return nil, fmt.Errorf("%s: %w", file, err)
-	}
-	return &hostModule{path: path, rel: filepath.ToSlash(rel), body: body, exports: exports, used: map[string]bool{}}, nil
+	body, exports, err := inlineESModule(string(src), false)
+	return &hostFile{body: body, exports: exports, err: err}
 }
 
 func (m *hostModule) checkExport(name string) error {
@@ -472,6 +495,7 @@ func (m *CheckedModule) BindHostCommands() (string, error) {
 	var mods []*hostModule
 	byPath := map[string]*hostModule{}
 	ids := map[string]bool{}
+	files := hostFiles{}
 	for _, cmd := range cmds {
 		fail := func(err error) error {
 			return m.hostCommandError(cmd, err)
@@ -479,7 +503,7 @@ func (m *CheckedModule) BindHostCommands() (string, error) {
 		if cmd.Location == nil || m.sources != nil && cmd.Import == "" {
 			return "", fail(fmt.Errorf("%s can't be shipped: the program wasn't read from files", cmd.File))
 		}
-		mod, err := loadHostModule(cmd.Location.Filename, cmd.File)
+		mod, err := files.load(cmd.Location.Filename, cmd.File)
 		if err != nil {
 			return "", fail(err)
 		}

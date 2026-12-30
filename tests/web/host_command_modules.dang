@@ -40,3 +40,22 @@ awaits: Cmd[Int!]! { hostNotify("./host/broken/awaits.mjs", "echo", {{}}) }
 byDefault: Cmd[Int!]! { hostNotify("./host/broken/default.mjs", "default", {{}}) }
 
 commonJS: Cmd[Int!]! { hostNotify("./host/broken/common.js", "echo", {{}}) }
+
+importsPackage: Cmd[Int!]! {
+  hostNotify("./host/broken/imports_package.mjs", "echo", {{}})
+}
+
+importsURL: Cmd[Int!]! { hostNotify("./host/broken/imports_url.mjs", "echo", {{}}) }
+
+importsComputed: Cmd[Int!]! {
+  hostNotify("./host/broken/imports_computed.mjs", "echo", {{}})
+}
+
+# A call that is a field of a selection is checked as any.
+selectedMissing: Cmd[Int!]! {
+  Web.{{c: hostNotify("./host/gone.mjs", "echo", {{}})}}.c
+}
+
+selectedMissingExport: Cmd[Int!]! {
+  Web.{{c: hostCommand("./host/data.mjs", "ecko", {{}}, decode: { r => r :: Int! })}}.c
+}

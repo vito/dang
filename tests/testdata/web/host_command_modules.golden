@@ -1,4 +1,4 @@
-18 inference errors:
+23 inference errors:
 
 Error 1:
 Error: hostNotify: "https://example.com/x.mjs" isn't a module this library ships: name a file in this .dang file's directory or below it, like "./layout.mjs"
@@ -183,7 +183,7 @@ Error: hostNotify: ./host/broken/imports.mjs: line 1: the module can't import (t
 
 
 Error 15:
-Error: hostNotify: ./host/broken/imports_later.mjs: line 1: the module can't import "./other.mjs": it is inlined into the bundle, so a relative path would resolve from there
+Error: hostNotify: ./host/broken/imports_later.mjs: line 1: the module can't use import(), whatever it loads: it has to hold all it needs; put that in the module
   --> web/host_command_modules.dang:35:14
      |
   33 | 
@@ -230,4 +230,70 @@ Error: hostNotify: host/broken/common.js doesn't export echo: it exports nothing
   42 | commonJS: Cmd[Int!]! { hostNotify("./host/broken/common.js", "echo", {{}}) }
                                                                     ^^^^^^
   43 | 
+  44 | importsPackage: Cmd[Int!]! {
+     |
+
+
+Error 19:
+Error: hostNotify: ./host/broken/imports_package.mjs: line 1: the module can't use import(), whatever it loads: it has to hold all it needs; put that in the module
+  --> web/host_command_modules.dang:45:14
+     |
+  43 | 
+  44 | importsPackage: Cmd[Int!]! {
+  45 |   hostNotify("./host/broken/imports_package.mjs", "echo", {{}})
+                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  46 | }
+  47 | 
+     |
+
+
+Error 20:
+Error: hostNotify: ./host/broken/imports_url.mjs: line 2: the module can't use import(), whatever it loads: it has to hold all it needs; put that in the module
+  --> web/host_command_modules.dang:48:37
+     |
+  46 | }
+  47 | 
+  48 | importsURL: Cmd[Int!]! { hostNotify("./host/broken/imports_url.mjs", "echo", {{}}) }
+                                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  49 | 
+  50 | importsComputed: Cmd[Int!]! {
+     |
+
+
+Error 21:
+Error: hostNotify: ./host/broken/imports_computed.mjs: line 2: the module can't use import(), whatever it loads: it has to hold all it needs; put that in the module
+  --> web/host_command_modules.dang:51:14
+     |
+  49 | 
+  50 | importsComputed: Cmd[Int!]! {
+  51 |   hostNotify("./host/broken/imports_computed.mjs", "echo", {{}})
+                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  52 | }
+  53 | 
+     |
+
+
+Error 22:
+Error: hostNotify: ./host/gone.mjs doesn't exist: it is looked for beside host_command_modules.dang
+  --> web/host_command_modules.dang:56:23
+     |
+  54 | # A call that is a field of a selection is checked as any.
+  55 | selectedMissing: Cmd[Int!]! {
+  56 |   Web.{{c: hostNotify("./host/gone.mjs", "echo", {{}})}}.c
+                             ^^^^^^^^^^^^^^^^^
+  57 | }
+  58 | 
+     |
+
+
+Error 23:
+Error: hostCommand: host/data.mjs doesn't export ecko: it exports echo
+  --> web/host_command_modules.dang:60:43
+     |
+  58 | 
+  59 | selectedMissingExport: Cmd[Int!]! {
+  60 |   Web.{{c: hostCommand("./host/data.mjs", "ecko", {{}}, decode: { r => r :: Int! })}}.c
+                                                 ^^^^^^
+  61 | }
+  62 | 
      |

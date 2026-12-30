@@ -244,9 +244,9 @@ it:
 - a path that isn't to a file in the `.dang` file's own directory or below
   (`./layout.mjs`), symbolic links followed: no URL, package name or `..`
 - a file that is missing, isn't valid JavaScript, or doesn't export `name`
-- a module that isn't self-contained: `import`, `export … from`, `export
-  default` and a top-level `await` aren't supported. Bundle what it needs into
-  one file first
+- a module that isn't self-contained: `import`, `import(…)` whatever it loads,
+  `export … from`, `export default` and a top-level `await` aren't supported.
+  Bundle what it needs into one file first
 
 The JavaScript is shipped as it is written, all in one script, so a browser that
 lacks syntax one module uses runs none of them: write for the oldest you support.
@@ -276,7 +276,9 @@ be given the script.
 command can call, by library, and the page looks nothing else up. But that
 JavaScript runs in the page with all the page can do, also when the app runs with
 `--server`: it can read what the visitor sees and types, use their cookies, and
-send it anywhere. Import a library that ships JavaScript only if you would load
+send it anywhere. It can load more code too: `import(…)` is refused so that a
+library ships what it needs, not to stop one that means to, by adding a script to
+the page, say. Import a library that ships JavaScript only if you would load
 its script.
 
 **A command an app starts with runs again on Back.** `start(app, init: …)` emits
