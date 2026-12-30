@@ -260,14 +260,18 @@ func floatData(f float64) (any, error) {
 }
 
 // objectDataBindings returns an object's bindings that are data, in the order
-// its fields are encoded: all but its methods, and its fields holding a
-// function, or null where a function may be.
+// its fields are encoded: all but its methods, its fields holding a function,
+// or null where a function may be, and the types and imports of its type's body
+// (see isScopeName).
 func objectDataBindings(obj *Object) []Keyed[Value] {
 	return slices.DeleteFunc(objectBindings(obj), func(kv Keyed[Value]) bool {
 		if _, isFn := kv.Value.(Callable); isFn {
 			return true
 		}
 		if t, ok := obj.Mod.(*Type); ok {
+			if t.isScopeName(kv.Key) {
+				return true
+			}
 			if scheme, declared := t.LocalSchemeOf(kv.Key); declared {
 				ft, _ := scheme.Type()
 				return isMethodType(ft)

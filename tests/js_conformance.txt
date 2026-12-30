@@ -349,6 +349,9 @@ pass test_nested_functions.dang
 compile test_nested_inline_fragment.dang: cannot index non-collection type GraphQL.Query[[{node: Test.SearchResult!}!]!]!
 compile test_nested_list_selection.dang: field "posts" not found in GraphQL.Query[{name: String!, posts: {posts: [{title: String!}!]!}!}!]
 pass test_nested_simple.dang
+pass test_nested_type_data.dang
+compile test_nested_type_data_formats.dang: YAML is unavailable on the web target: compiled to JS, there is no YAML encoding or decoding yet
+pass test_nested_type_data_import.dang
 pass test_nested_type_signatures.dang
 pass test_non_null_type_params.dang
 pass test_nonlocal_recursion.dang
