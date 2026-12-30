@@ -252,9 +252,9 @@ type jsonOptions struct {
 
 var defaultJSONOptions = jsonOptions{escapeHTML: true}
 
-// marshalOrderedJSON encodes val with e and renders the tree as compact JSON.
-func marshalOrderedJSON(e valueEncoder, val Value, sortKeys bool) ([]byte, error) {
-	tree, err := e.encode(val)
+// marshalOrderedJSON encodes val and renders the tree as compact JSON.
+func marshalOrderedJSON(ctx context.Context, val Value, sortKeys bool) ([]byte, error) {
+	tree, err := encodeValue(ctx, val, jsonNaming)
 	if err != nil {
 		return nil, err
 	}
@@ -271,7 +271,7 @@ func encodeJSON(ctx context.Context, val Value, opts jsonOptions) (string, error
 	}
 	// The encoder applies @JSON.field / @JSON.ignore at object boundaries
 	// and keeps objects in order; the renderer writes compact output.
-	jsonBytes, err := marshalOrderedJSON(valueEncoder{ctx: ctx, naming: jsonNaming}, val, opts.sortKeys)
+	jsonBytes, err := marshalOrderedJSON(ctx, val, opts.sortKeys)
 	if err != nil {
 		return "", err
 	}

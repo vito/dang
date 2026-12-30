@@ -3370,11 +3370,17 @@ func (m *Object) EnterSelf(value Value) {
 // MarshalJSON implements json.Marshaler for Object
 // Includes private fields, so that state can be retained
 func (m *Object) MarshalJSON() ([]byte, error) {
-	result := make(map[string]Value)
-	for _, kv := range objectDataBindings(m) {
-		result[kv.Key] = kv.Value
+	// The tree is built here, objects it holds included, rather than leaving
+	// those to their own MarshalJSON, which couldn't tell it is inside of m.
+	tree, err := stateTree(m, enclosingObjects{})
+	if err != nil {
+		return nil, err
 	}
-	return json.Marshal(result)
+	var buf bytes.Buffer
+	if err := renderJSON(&buf, tree, false); err != nil {
+		return nil, err
+	}
+	return buf.Bytes(), nil
 }
 
 // BoundMethod represents a method bound to a specific receiver

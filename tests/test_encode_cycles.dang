@@ -1,0 +1,95 @@
+# A type's statics can hold themselves: `self` in a `self { }` block is the
+# namespace being built. No format can write such a value, so encoding it is an
+# error.
+type Listed {
+  self {
+    let all = [self]
+
+    json: String! { toString(JSON.encode(self)) }
+    yaml: String! { toString(YAML.encode(self)) }
+    toml: String! { toString(TOML.encode(self)) }
+    nested: String! { toString(JSON.encode({{groups: ["all": all]}})) }
+  }
+
+  x: Int!
+}
+
+type Recorded {
+  self {
+    let held = {{me: self}}
+
+    json: String! { toString(JSON.encode(self)) }
+    record: String! { toString(JSON.encode(held)) }
+  }
+
+  x: Int!
+}
+
+type Keyed {
+  self {
+    let byName = ["me": self]
+
+    json: String! { toString(JSON.encode(self)) }
+  }
+
+  x: Int!
+}
+
+# A scalar's name is its statics as a value.
+scalar Label {
+  self {
+    let all = [self]
+    sep: String! = "/"
+  }
+}
+
+let refuses(&encode: String!): Boolean! {
+  let message = encode rescue {
+    e: Error! => e.message
+  }
+  message.contains("contains itself")
+}
+
+assert { refuses { Listed.json } }
+assert { refuses { Listed.yaml } }
+assert { refuses { Listed.toml } }
+assert { refuses { Listed.nested } }
+assert { refuses { Recorded.json } }
+assert { refuses { Recorded.record } }
+assert { refuses { Keyed.json } }
+assert { refuses { toString(JSON.encode(Label)) } }
+assert { refuses { toString(JSON.encode([Label])) } }
+
+assert {
+  (
+    Listed.json rescue {
+      e: Error! => e.message
+    }
+  ) == "JSON.encode: cannot encode Listed: it contains itself"
+}
+
+# Holding one value in several places is no cycle.
+scalar Plain {
+  self {
+    sep: String! = "/"
+  }
+}
+
+let twice = {{a: Plain, b: [Plain, Plain], c: {{d: Plain}}}}
+let sep = `{"sep":"/"}`
+assert { JSON.encode(twice) == `{"a":${sep},"b":[${sep},${sep}],"c":{"d":${sep}}}` }
+
+# Nor is an object that stored `self` in its own field: the field holds the
+# object as it was before.
+type Node {
+  n: Int!
+  kids: [Node!]! = []
+
+  new(n: Int!) {
+    self.n = n
+    self.kids = [self]
+    self
+  }
+}
+
+assert { JSON.encode(Node(1)) == `{"n":1,"kids":[{"n":1,"kids":[]}]}` }
