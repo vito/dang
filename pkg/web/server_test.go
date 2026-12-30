@@ -109,7 +109,7 @@ func TestTodo(t *testing.T) {
 	)
 
 	view = send(`{"version": 2, "path": "2.0.0", "type": "change", "checked": true}`)
-	contains(t, view, `<li class="done">`, `<span>0 items left</span>`)
+	contains(t, view, `<li class="done" data-dang-key="1">`, `<span>0 items left</span>`)
 
 	view = send(`{"version": 3, "path": "3.1.1", "type": "click"}`)
 	contains(t, view, `<ul class="todo-list"></ul>`, `<button class="selected" data-on="click" data-path="3.1.1">active</button>`)

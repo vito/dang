@@ -116,7 +116,7 @@ type Todos implements Component[Msg!] {
 }
 
 let item(t: Todo!): Element[Msg!]! {
-  li(class: if (t.done) { "done" } else { null }) {[
+  li(key: toString(t.id), class: if (t.done) { "done" } else { null }) {[
     input(type: CHECKBOX, checked: t.done, onCheck: { c => Toggle(t.id) }),
     label(t.title, onDblclick: Toggle(t.id)),
     button("×", class: "destroy", onClick: Remove(t.id)),
