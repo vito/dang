@@ -335,6 +335,9 @@ func (g *jsGen) exprAuto(fn *jsFn, sc *jsScope, n Node, auto bool) string {
 		if js, ok := g.gqlSelection(fn, sc, n); ok {
 			return js
 		}
+		if ns, _ := g.namespaceOf(fn, sc, n.Receiver); ns != nil {
+			return g.namespaceSelection(fn, sc, n)
+		}
 		recv := g.expr(fn, sc, n.Receiver)
 		if len(n.InlineFragments) > 0 {
 			return g.fragments(fn, sc, n, recv)
@@ -2389,17 +2392,7 @@ func (g *jsGen) selection(fn *jsFn, sc *jsScope, o *ObjectSelection, recv string
 	if !ok {
 		return g.failAt(o, "selection arguments that need statements are not supported yet")
 	}
-	rec := "{" + strings.Join(parts, ", ") + "}"
-	if o.Inferred != nil {
-		var names []string
-		for _, f := range o.Fields {
-			names = append(names, f.OutputKey())
-		}
-		if shapes := g.fieldShapes(sc, names, func(name string) hm.Type { return memberType(o.Inferred, name) }); shapes != "" {
-			rec = "$floatFields(" + rec + ", " + shapes + ")"
-		}
-		rec = g.built(sc, o, g.recordType(rec, o.Inferred), o.Inferred)
-	}
+	rec := g.selectedRecord(sc, o, parts)
 	if strings.HasPrefix(rec, "{") {
 		rec = "(" + rec + ")"
 	}
@@ -2411,6 +2404,72 @@ func (g *jsGen) selection(fn *jsFn, sc *jsScope, o *ObjectSelection, recv string
 		out += ", " + v.js
 	}
 	return out + ")"
+}
+
+// selectedRecord is the record o makes of one value, of its fields as
+// `key: value` parts.
+func (g *jsGen) selectedRecord(sc *jsScope, o *ObjectSelection, parts []string) string {
+	rec := "{" + strings.Join(parts, ", ") + "}"
+	if o.Inferred != nil {
+		var names []string
+		for _, f := range o.Fields {
+			names = append(names, f.OutputKey())
+		}
+		if shapes := g.fieldShapes(sc, names, func(name string) hm.Type { return memberType(o.Inferred, name) }); shapes != "" {
+			rec = "$floatFields(" + rec + ", " + shapes + ")"
+		}
+		rec = g.built(sc, o, g.recordType(rec, o.Inferred), o.Inferred)
+	}
+	return rec
+}
+
+// namespaceSelection compiles o, a selection from an import of native Dang,
+// `Lib.{{a, b: f(x)}}`. An import is no value that its members are read from:
+// it is the record of what each says off its name, `{{a: Lib.a, b: Lib.f(x)}}`.
+func (g *jsGen) namespaceSelection(fn *jsFn, sc *jsScope, o *ObjectSelection) string {
+	nodes := make([]Node, len(o.Fields))
+	for i, f := range o.Fields {
+		if f.InferredCall != nil {
+			// As evaluation has it (see evalFieldSelection).
+			call := *f.InferredCall
+			sel := *call.Fun.(*Select)
+			sel.Receiver = o.Receiver
+			call.Fun = &sel
+			nodes[i] = &call
+		} else {
+			sel := &Select{
+				Receiver:     o.Receiver,
+				Field:        &Symbol{Name: f.Name, Loc: f.Loc},
+				AutoCall:     true,
+				Loc:          f.Loc,
+				keepCallable: f.keepCallable,
+				callSite:     f.callSite,
+			}
+			if f.checked != nil {
+				sel.SetInferredType(f.checked.ReturnType())
+			} else if scope, ok := baseType(o.Receiver.GetInferredType()).(TypeScope); ok {
+				if scheme, found := scope.SchemeOf(f.Name); found {
+					t, _ := scheme.Type()
+					sel.SetInferredType(t)
+				}
+			}
+			nodes[i] = sel
+		}
+		if f.Selection != nil {
+			inner := *f.Selection
+			inner.Receiver = nodes[i]
+			nodes[i] = &inner
+		}
+	}
+	parts := g.exprs(fn, sc, nodes)
+	for i, f := range o.Fields {
+		parts[i] = jsPropName(f.OutputKey()) + ": " + parts[i]
+	}
+	rec := g.selectedRecord(sc, o, parts)
+	if strings.HasPrefix(rec, "{") {
+		rec = "(" + rec + ")"
+	}
+	return rec
 }
 
 // selectFields compiles the fields a selection reads from x, a value of

@@ -1,0 +1,53 @@
+# A selection from an import of a native Dang module is a record of what each of
+# its fields says off the module's name: `Lib.{{a, b: f(1)}}` is
+# `{{a: Lib.a, b: Lib.f(1)}}`.
+import Lib
+import Util
+import View
+
+# Values, and what functions and types called with nothing give.
+let read = Lib.{{answer, text: answerText, Greeter, Square}}
+assert { read.answer == 42 }
+assert { read.text == "42" }
+assert { read.Greeter.greeting == "Hello, world!" }
+assert { read.Square.area == 4 }
+print(Util.{{count, readCount, Widget}})
+
+# Calls, with arguments by position or by name in any order, whose own values
+# may take statements to compute.
+let made = Lib.{{
+  named: Greeter("Dang"),
+  LibPoint(y: 2, x: 1),
+  blamed: LibError(code: if (read.answer > 1) { 7 } else { 0 }, message: "no")
+}}
+assert { made.named.greeting == "Hello, Dang!" }
+assert { made.LibPoint.x == 1 and made.LibPoint.y == 2 }
+assert { made.blamed.code == 7 }
+print(made)
+assert { Util.{{d: double(Util.{{d: double(Lib.{{answer}}.answer)}}.d)}}.d == 168 }
+assert { Util.{{a: double(1), b: double(2)}} == {{a: 2, b: 4}} }
+
+# A function that isn't called is one.
+let held = Util.{{double}}
+assert { held.double(4) == 8 }
+
+# Further selections.
+assert { Lib.{{g: Greeter("you").{{name, said: greeting}}}}.g.said == "Hello, you!" }
+assert { Util.{{Widget.{{area}}}} == {{Widget: {{area: 9}}}} }
+
+# Generic functions, and one's block, which goes by name here.
+let nodes = View.{{
+  hello: text("hello"),
+  list: el("ul", children: { [View.el("li"), View.el("li")] })
+}}
+print(nodes.hello.render + nodes.list.render)
+
+# What a field raises, the selection does.
+print(Lib.{{oops: fail(3)}}.oops rescue {
+  e: Lib.LibError! => "${e.message} ${e.code}"
+})
+
+# In a function, once for each call.
+let twice(n: Int!): Int! { Util.{{d: double(n)}}.d }
+
+assert { [1, 2, 3].map { n => twice(n) } == [2, 4, 6] }

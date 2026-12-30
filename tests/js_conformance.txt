@@ -235,6 +235,7 @@ compile test_import_function_shadowing.dang: cannot compare GraphQL.Query[String
 compile test_import_namespace.dang: cannot use GraphQL.Query[String!]! as String!
 pass test_import_per_file
 compile test_import_schema_diamond.dang: `Users` (imported at tests/test_import_schema_diamond.dang:7) is checked for the web target: user is a Test.User here, not the root field of that name, which it shadows: a query block selects from the import's root fields, Test.user
+pass test_import_selection.dang
 compile test_import_shadowing.dang: on the web target a GraphQL object can't be held: select its fields, Test.primaryUser.{{ ... }}
 compile test_import_shared_state.dang: assigning through an import, Util, is not supported
 pass test_import_transitive
