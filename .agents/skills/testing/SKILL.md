@@ -64,6 +64,10 @@ write it and run `go test ./tests/ -run TestWeb/my_case -update` (or the
 `update` Dagger function) for its golden. Comments near the error are in the
 golden's snippet.
 
+`TestWebDemos` runs `tests/web_demos/*`, modules that import the libraries and
+apps of `demos/` and play their page. `tests/browser/*.test.mjs` run them in
+Chromium (the Dagger checks `test.commands`, `test.http` and `test.playground`).
+
 ## Editor Highlight Tests
 
 Editor syntax highlighting tests live in `editors/` and run via the `TestEditors` suite:
