@@ -18,9 +18,10 @@ again as you type (make it count by tens, or add a reset button).
 import HTML
 import Web
 
-type Increment {}
-type Decrement {}
-union Msg = Increment | Decrement
+union Msg {
+  Increment
+  Decrement
+}
 
 type Counter implements Component[Msg!] {
   count: Int! = 0
@@ -105,6 +106,125 @@ Flags:
   response, for every page asking the same (e.g. `30s`: tabs polling one
   dashboard share their queries). A mutation's response is never kept, nor
   is a mutation ever answered from what is kept (see [#web-mutations])
+
+## Messages {#web-messages}
+
+A component's messages are the types of one union, declared together. These are
+the todo list's ([`demos/web/todo`][todo]):
+
+[todo]: https://github.com/vito/dang/tree/main/demos/web/todo
+
+```dang
+union Msg {
+  Draft { text: String! }
+  Add
+  Toggle { id: Int! }
+  Remove { id: Int! }
+  Show { filter: Filter! }
+  ClearDone
+  Load
+  Loaded { saved: String }
+}
+```
+
+Each is an ordinary type (see [#union-bodies]): `Add` is a message as it is, and
+`Toggle(3)` makes one. `update` takes them apart with a `case` that has an arm for
+each. Leave one out, with no `else`, and the app doesn't check.
+
+**An edit is a message with what was typed.** `onInput: Draft` sends it, and its arm
+sets the field:
+
+```dang
+d: Draft! => { draft = d.text }
+```
+
+**A child's message goes in one of its parent's.** In
+[`demos/web/counters`][counters], `At` says which counter a message is for:
+
+[counters]: https://github.com/vito/dang/tree/main/demos/web/counters
+
+```dang
+union Msg {
+  At { index: Int!; msg: CounterMsg! }
+  Name { text: String! }
+  AddCounter
+  Start
+}
+```
+
+The parent's view puts it around what the child's sends, and its `update` around
+what the child's commands answer:
+
+```dang
+# in view
+embedView(c) { msg => At(i, msg) }
+
+# in update
+a: At! => { counters[a.index] = child(a.index, counters[a.index]!, a.msg) }
+
+# what update calls
+let child(i: Int!, c: Counter!, msg: CounterMsg!): Counter! emits Cmd[Msg!]! {
+  c.update(msg) handle {
+    cmd: Cmd! => emit cmd.map { m => At(i, m) }
+  }
+}
+```
+
+**What several messages have in common goes after the `case`.** The todo list
+saves its todos there, if the message changed them:
+
+```dang
+update(msg: Msg!): Todos! {
+  let before = todos
+  case (msg) {
+    l: Load! => emit loadItem("todos") { saved => Loaded(saved) }
+    l: Loaded! => {
+      if (l.saved != null) { todos = JSON.decode(l.saved) }
+      return self
+    }
+    d: Draft! => { draft = d.text }
+    r: Remove! => { todos = todos.reject { x => x.id == r.id } }
+    # …
+  }
+  if (todos != before) {
+    emit saveItem("todos", JSON.encode(todos))
+  }
+  self
+}
+```
+
+A new message that changes the todos is saved with no more code, and typing saves
+nothing. `Loaded` changes them too, but returns first: what was just loaded is
+stored already.
+
+**A message is a value,** so a test can send one, compare it and print it, with no
+browser:
+
+```dang
+let typed = start(Todos).dispatch(Draft("milk"))
+assert { typed.sent.isEmpty }
+assert { typed.dispatch(Add).sent.map { s => s.cmd.name } == ["focus", "save"] }
+
+print(Draft("milk"))   # Draft(text: "milk")
+```
+
+The browser never sends one. It sends events, and the answers to commands, which
+the view's handlers and the commands' blocks make messages of.
+
+Some things need no message of their own:
+
+- **A long arm** can call a method of the component that returns `self`, as `Look`
+  and `Retry` both do in `demos/web/sightings`. The message still says what
+  happened, and the method what to do.
+- **Many fields edited alike** can share one message that says which,
+  `Edit { field: Field!; text: String! }`, with `Field` an enum. Where the fields do
+  different things, a message for each is easier to read.
+- **A part with state of its own** can be a component, whose messages the parent
+  only passes on.
+- **A component with one message** needs no union: it is a `Component[Increment!]`.
+
+To take messages declared elsewhere, or that several unions share, name them,
+`union Msg = Saved | Failed`.
 
 ## The order things happen in {#web-order}
 
@@ -890,10 +1010,11 @@ response; `.map`, `.rescuing` and `.andThen` work as they do for a query.
 import Test
 import Web
 
-type Renamed { name: String! }
-type Removed { id: ID! }
-type Failed { reason: String! }
-union Msg = Renamed | Removed | Failed
+union Msg {
+  Renamed { name: String! }
+  Removed { id: ID! }
+  Failed { reason: String! }
+}
 
 # A GraphQL.Mutation, of the renamed user's name: nothing is sent here.
 let rename(id: ID!, to: String): GraphQL.Mutation[{{name: String!}}]! {

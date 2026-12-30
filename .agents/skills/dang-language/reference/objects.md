@@ -315,7 +315,11 @@ type Book implements Named & Serializable { ... }   # implements A & B for multi
 
 ### Unions
 ```dang
-union Pet = Cat | Dog
+union Msg {                # declares its members: the default for a family of types
+  Draft { text: String! }
+  Add
+}
+union Pet = Cat | Dog      # names types that exist already, or are generic
 ```
 - **A body declares the members too**: `union Event { Started; Log { message: String! } }` is exactly `type Started {}`, `type Log { message: String! }` and `union Event = Started | Log`. They are sibling types, not nested: construct with `Started` and `Log("hi")` (never `Event.Log`), match with `l: Log! =>`, reuse in another union. Use it for types that belong to the union; use `=` for types that exist already or are generic. The two don't mix.
   - A member is a type without the word `type`: docstring, directives, `implements`, then braces holding whatever a type's may (fields, defaults, `let`, methods, block fields, `self`, `new`, nested types), or no braces (`Started` and `Started {}` are the same). Up to its braces it stays on one line.

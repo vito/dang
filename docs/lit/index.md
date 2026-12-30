@@ -272,17 +272,17 @@ html {
 \dang-feature{Type switching}{{{
 ## `case` uses exhaustiveness to determine nullability
 
-type Cat {
-  name: String!
-  sound: String! { "meow" }
-}
+union Pet {
+  Cat {
+    name: String!
+    sound: String! { "meow" }
+  }
 
-type Dog {
-  name: String!
-  sound: String! { "woof" }
+  Dog {
+    name: String!
+    sound: String! { "woof" }
+  }
 }
-
-union Pet = Cat | Dog
 
 speak(p: Pet!): String! {
   # if you add a Mouse without a Mouse branch here, you'll get a
