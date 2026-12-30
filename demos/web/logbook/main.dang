@@ -1,4 +1,5 @@
 import HTML
+import History
 import Http
 import Layout
 import Page
@@ -6,8 +7,12 @@ import Web
 
 # Birds seen, as the page's address asks for them: ?place=pond&sort=species. The
 # filter is a form and every link is a link, so searching, opening one in a tab,
-# reloading, Back and Forward are the browser's. The app reads the address as the
-# page loads, and listens for nothing after that.
+# reloading, Back and Forward are the browser's, and the app reads the address as
+# the page loads.
+#
+# The menu sorts the rows there are, without a load. It puts the order in the
+# address too, so that a reload, a copied address and Back have it. Since a link to
+# a row adds an entry with the order of then, the app follows Back among those.
 #
 # It reads what demos/web/sightings' service has, which can serve this app too:
 #
@@ -41,20 +46,28 @@ type Last {}
 type Choose {}
 type Dismiss {}
 type Pick { order: Int! }
+# The address has the order of one sorting, by its number, or can't.
+type Sorted { sorting: Int!; address: Address! }
+type NotSorted { sorting: Int!; why: String! }
+# The page is at another of its addresses, or was come back to.
+type Moved { address: Address! }
 # What the page says of one opening of it, by its number.
 type Left { opening: Int! }
 type Placed { opening: Int!; above: Boolean! }
 # A command on the page did what it should, or couldn't.
 type Done {}
 type Missed { why: String! }
-union Msg = Start | Arrived | Typed | LookAgain | Listed | NotListed | Pin | Toggle | Down | Up | First | Last | Choose | Dismiss | Pick | Left | Placed | Done | Missed
+union Msg = Start | Arrived | Typed | LookAgain | Listed | NotListed | Pin | Toggle | Down | Up | First | Last | Choose | Dismiss | Pick | Sorted | NotSorted | Moved | Left | Placed | Done | Missed
 
 type Logbook implements Component[Msg!] {
   # Null until the page says, which with --server is after it is first shown.
   here: Here = null
   # What is typed, which is only asked for once the form is sent.
   draft: String! = ""
+  # The address as the page last said it, and the order it has, or is about to.
+  address: Address = null
   order: Int! = 0
+  sorting: Int! = 0
 
   attempt: Int! = 0
   looking: Boolean! = true
@@ -74,15 +87,20 @@ type Logbook implements Component[Msg!] {
 
   update(msg: Msg!): Logbook! {
     case (msg) {
-      s: Start! => { emit Page.here.map { h => Arrived(h) } }
+      s: Start! => {
+        emit Page.here.map { h => Arrived(h) }
+        emit History.begin
+      }
       a: Arrived! => {
         here = a.here
         draft = place
-        order = orders.map { o => o.id }.indexOf(a.here.param("sort") ?? "") ?? 0
+        order = orderOf(a.here.param("sort"))
         return look
       }
       t: Typed! => { draft = t.place }
-      l: LookAgain! => return look
+      # Also while looking: with --server, a page that is gone back to may still
+      # wait for an answer that was lost as it was left.
+      l: LookAgain! => return if (here == null) { self } else { look }
       l: Listed! => {
         if (l.attempt == attempt) {
           looking = false
@@ -110,6 +128,22 @@ type Logbook implements Component[Msg!] {
       c: Choose! => return if (open) { pick(at) } else { openAt(order) }
       d: Dismiss! => return if (open) { close } else { self }
       p: Pick! => return pick(p.order)
+      s: Sorted! => {
+        address = s.address
+        if (s.sorting == sorting) { order = orderOf(s.address.param("sort")) }
+      }
+      n: NotSorted! => {
+        if (n.sorting == sorting) {
+          order = orderOf(address.param("sort") ?? here.param("sort"))
+          notice = "Not sorted: ${n.why}"
+        }
+      }
+      m: Moved! => {
+        address = m.address
+        order = orderOf(m.address.param("sort"))
+        # With --server it may have been left open, by a page that is gone.
+        open = false
+      }
       l: Left! => {
         if (l.opening == opening) { open = false }
       }
@@ -168,12 +202,22 @@ type Logbook implements Component[Msg!] {
   }
 
   """
-  Sorts the list, keeping the pinned row in sight wherever that puts it.
+  Sorts the list, keeping the pinned row in sight wherever that puts it, and has
+  the address say so. It is sorted at once, as the menu may be opened again before
+  the page answers.
   """
   let pick(i: Int!): Logbook! emits Cmd[Msg!]! {
+    if (here == null) { return close }
     order = i
     notice = ""
+    sorting += 1
     let closed = close
+    let n = sorting
+    let query = here.query.merge(["sort": [orders[i]!.id]])
+    let to = URL("").withQuery(query).withFragment(address.fragment ?? here.fragment)
+    emit History.replace(to.string).map { a => Sorted(n, a) }.rescuing { e =>
+      NotSorted(n, e.message)
+    }
     if (pinned != null) {
       emit Layout.bringIntoView("#sighting-${pinned}").map { b => Done }.rescuing { e =>
         Missed("The pinned sighting isn't in this list.")
@@ -184,6 +228,7 @@ type Logbook implements Component[Msg!] {
 
   view: View[Msg!]! {
     section(class: "logbook") {[
+      History.follow(address) { a => Moved(a) },
       h1("Logbook"),
       form(method: FormMethod.GET, role: "search") {[
         label {[
@@ -256,8 +301,9 @@ type Logbook implements Component[Msg!] {
   let list: View[Msg!]! {
     let shown = listing
     let state: View[Msg!]! = p(class: "state", role: "status") {[
-      text(if (problem != "") { "Not listed: ${problem}. " } else if (looking) { "Looking…" } else { "" }),
-      if (looking) { text("") } else { button("Look again", type: BUTTON, onClick: LookAgain) },
+      text(if (problem != "") { "Not listed: ${problem}. " } else if (looking) { "Looking… " } else { "" }),
+      # The same one, with its focus, whether there is text before it or not.
+      button("Look again", key: "again", type: BUTTON, onClick: LookAgain),
     ]}
     if (shown == null) {
       let tall = here.returning ?? true
@@ -299,6 +345,13 @@ let placing(opening: Int!): Cmd[Msg!]! {
       Placed(opening, b.y + b.height > v.height and b.y > v.height - b.y)
     }
   }.rescuing { e => Done }
+}
+
+"""
+The order an address asks for, by its place in orders: the first if it is none.
+"""
+let orderOf(id: String): Int! {
+  orders.map { o => o.id }.indexOf(id ?? "") ?? 0
 }
 
 let where(place: String!): String! {

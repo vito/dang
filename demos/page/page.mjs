@@ -18,7 +18,8 @@ export function here() {
 
 export function reveal() {
   removeEventListener("scroll", scrolled);
-  if (!due) return false;
+  // The app may have taken it out of the address since.
+  if (!due || location.hash.length < 2) return (due = false);
   due = false;
   // As a browser looks for it: as it is written, then decoded.
   const el = document.getElementById(location.hash.slice(1)) ?? document.getElementById(decoded());

@@ -1,5 +1,9 @@
 dang = "2.5"
 
+# The address as the menu changes it, without a load.
+[imports.History]
+path = "../../history"
+
 # Requests of the page's origin.
 [imports.Http]
 path = "../../http"

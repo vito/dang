@@ -1,3 +1,4 @@
+import History
 import Layout
 import Logbook
 import Page
@@ -39,27 +40,29 @@ let tall = "min-height"
 # There is space for a position to go back to until the page says there is none,
 # and as long as there are no rows on a return.
 let begun = start(Logbook.Logbook, init: Logbook.Start)
-assert { names(begun) == ["here"] and begun.html.contains(tall) }
+assert { names(begun) == ["here", "begin"] and begun.html.contains(tall) }
+assert { begun.dispatch(Logbook.LookAgain).sent.isEmpty }
+assert { names(begun.dispatch(Logbook.Pick(1))) == ["focusOn"] }
 let loaded = begun.answer(1, here("pond", "species"))
 assert { names(loaded) == ["get"] and !loaded.html.contains(tall) }
 assert { loaded.sent[0]!.cmd.args.contains('["place","pond"]') }
 assert { loaded.html.contains("Birds seen at pond, by species") and loaded.html.contains("Looking…") }
 let returned = begun.answer(1, here("pond", "nope", returning: true))
 assert { returned.html.contains("as recorded") and returned.html.contains(tall) }
-let failed = returned.answer(2, cut)
+let failed = returned.answer(3, cut)
 assert { failed.html.contains("Not listed: no response. ") and failed.html.contains(tall) }
 let again = failed.dispatch(Logbook.LookAgain)
 assert { again.html.contains("Looking…") and !again.html.contains("Not listed") }
 
 # Only the last look counts, whichever is answered last.
 let twice = again.dispatch(Logbook.LookAgain)
-assert { twice.answer(3, rows(["Old"])).html.contains("Looking…") }
-let listed = twice.answer(4, rows(["Wren", "Coot"]))
+assert { twice.answer(4, rows(["Old"])).html.contains("Looking…") }
+let listed = twice.answer(5, rows(["Wren", "Coot"]))
 assert { names(listed) == ["reveal"] and !listed.html.contains(tall) }
-assert { view(listed.answer(3, cut)) == view(listed) }
-assert { view(listed.answer(5, hostReply(false))) == view(listed) }
+assert { view(listed.answer(4, cut)) == view(listed) }
+assert { view(listed.answer(6, hostReply(false))) == view(listed) }
 assert {
-  listed.answer(5, hostFailure("nothing", name: "NotFoundError")).html.contains("names isn't here")
+  listed.answer(6, hostFailure("nothing", name: "NotFoundError")).html.contains("names isn't here")
 }
 
 # The menu: keys move where it is at, not where the focus happens to be.
@@ -81,31 +84,62 @@ let bounds(y: Float!): String! {
   hostReply({{x: 0.0, y, width: 100.0, height: 90.0}})
 }
 
-let measuring = opened.answer(7, window)
+let measuring = opened.answer(8, window)
 assert { names(measuring) == ["measure"] }
-let below = measuring.answer(8, bounds(150.0))
+let below = measuring.answer(9, bounds(150.0))
 assert { asked(below) == ['focusOn {"selector":"#sort-recorded"}'] }
 assert { !below.html.contains('class="above"') }
-assert { measuring.answer(8, bounds(250.0)).html.contains('class="above"') }
+assert { measuring.answer(9, bounds(250.0)).html.contains('class="above"') }
 assert { asked(below.dispatch(Logbook.Up)) == ['focusOn {"selector":"#sort-place"}'] }
 let chosen = below.dispatch(Logbook.Down).dispatch(Logbook.Down).dispatch(Logbook.Down).dispatch(
   Logbook.Down,
 ).dispatch(Logbook.Choose)
 assert { chosen.html.contains("by species") and chosen.html.contains('aria-expanded="false"') }
-assert { asked(chosen) == ['focusOn {"selector":"#sort-button"}'] }
+assert { asked(chosen)[0] == 'focusOn {"selector":"#sort-button"}' and names(chosen)[1] == "replace" }
 
 # What is said of a menu that is gone, or of the one before, changes nothing.
 let gone = opened.dispatch(Logbook.Dismiss)
-let missed = gone.answer(7, window).answer(9, hostFailure("nothing", name: "NotFoundError"))
+let missed = gone.answer(8, window).answer(10, hostFailure("nothing", name: "NotFoundError"))
 assert { view(missed) == view(gone) and missed.sent.isEmpty }
 let next = gone.dispatch(Logbook.Up)
-let late = next.answer(6, hostReply(true))
+let late = next.answer(7, hostReply(true))
 assert { view(late) == view(next) and late.html.contains('aria-expanded="true"') }
-assert { next.answer(9, hostReply(true)).html.contains('aria-expanded="false"') }
+assert { next.answer(10, hostReply(true)).html.contains('aria-expanded="false"') }
+
+# The order goes in the address, beside what else it has. It is shown at once, and
+# is the address's again if that can't be, or the page goes to another.
+type To { to: String! }
+
+let to(runtime: Runtime[Logbook.Msg!]!): String! {
+  (JSON.decode(runtime.sent[1]!.cmd.args) :: To!).to
+}
+
+let address(sort: String!): Address! {
+  Address("?sort=${sort}#x0", query: ["sort": [sort]], fragment: "x0")
+}
+
+let sorted = listed.dispatch(Logbook.Pick(1))
+let sorting = sorted.sent[1]!.id
+assert { to(sorted).trimSuffix("#") == "?place=pond&place=other&sort=species" and sorted.html.contains("by species") }
+let refused = sorted.answer(sorting, hostFailure("too many", name: "SecurityError"))
+assert { refused.html.contains("as recorded") and refused.html.contains("Not sorted: too many") }
+let accepted = sorted.answer(sorting, hostReply(address("species")))
+assert { accepted.html.contains("by species") }
+let another = accepted.dispatch(Logbook.Pick(2))
+assert { to(another).hasSuffix("&sort=place#x0") }
+assert { another.answer(another.sent[1]!.id, cut).html.contains("by species") }
+let elsewhere = another.dispatch(Logbook.Toggle).dispatch(
+  Logbook.Moved(address("recorded")),
+)
+assert { elsewhere.html.contains("as recorded") and elsewhere.html.contains('aria-expanded="false"') }
+
+# The answer to the sorting before says nothing of this one.
+let resorted = sorted.dispatch(Logbook.Pick(2)).answer(sorting, hostReply(address("species")))
+assert { resorted.html.contains("by place") }
 
 # Sorting has the pinned row in sight, or says that it isn't listed.
 let pinned = listed.dispatch(Logbook.Pin("x0")).dispatch(Logbook.Pick(1))
-assert { names(pinned) == ["focusOn", "bringIntoView"] }
-assert { pinned.sent[1]!.cmd.args == '{"selector":"#sighting-x0"}' }
-let unseen = pinned.answer(pinned.sent[1]!.id, hostFailure("nothing", name: "NotFoundError"))
+assert { names(pinned) == ["focusOn", "replace", "bringIntoView"] }
+assert { pinned.sent[2]!.cmd.args == '{"selector":"#sighting-x0"}' }
+let unseen = pinned.answer(pinned.sent[2]!.id, hostFailure("nothing", name: "NotFoundError"))
 assert { unseen.html.contains("pinned sighting isn't in this list") }
