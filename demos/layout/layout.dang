@@ -1,0 +1,26 @@
+# A library for web apps with JavaScript of its own, layout.mjs (see "JavaScript
+# of a library's own" in the web app reference). An app importing it, as
+# demos/web/measure does, needs nothing else: no script, no registration.
+#
+#   dang serve demos/web/measure
+#   dang build --target web demos/web/measure -o site
+import Web
+
+"""
+Where an element is in the window, and how big it is, in CSS pixels.
+"""
+type Bounds {
+  x: Float!
+  y: Float!
+  width: Float!
+  height: Float!
+}
+
+"""
+The command measuring the first element matching selector, once the page shows
+the view it was emitted with, or a later one. If nothing matches by then, that
+is an error, for rescuing.
+"""
+measure(selector: String!): Cmd[Bounds!]! {
+  hostCommand("./layout.mjs", "measure", {{selector}}) { r => r :: Bounds! }
+}
