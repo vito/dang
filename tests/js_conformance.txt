@@ -474,6 +474,9 @@ pass test_type_name_values.dang
 pass test_type_params.dang
 compile test_unary_minus.dang: Int literal 9223372036854775807 is outside the web target's 53-bit Int range: compiled to JS, an Int is a number, exact to ±2^53
 pass test_unary_negation.dang
+pass test_union_bodies.dang
+pass test_union_bodies_import.dang
+pass test_union_bodies_lib
 pass test_union_case.dang
 pass test_union_dang.dang
 compile test_union_graphql.dang: cannot index non-collection type GraphQL.Query[[Test.SearchResult!]!]!

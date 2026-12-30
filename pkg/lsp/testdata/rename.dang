@@ -16,6 +16,12 @@ let occurrences = 10
 
 occurrences + occurrences + occurrences # test: ^grn<C-u>bar<CR> => ┃bar + bar + bar
 
+# renaming a type declared in a union's body, there and where it is used
+union Turn { Leftward; Rightward { by: Int! } }
+
+[Rightward(1), Rightward(2)] # test: ^fRgrn<C-u>Around<CR> => [┃Around(1), Around(2)]
+union Turned { Backward; Sideward } # test: ^fBgrn<C-u>Away<CR> => { ┃Away; Sideward }
+
 # fragment rename (Person is declared in gd.dang)
 fragment Renamable on Person {{name}}
 
