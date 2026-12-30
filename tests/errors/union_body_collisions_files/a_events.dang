@@ -1,0 +1,4 @@
+union Event {
+  Started
+  Done { code: Int! }
+}

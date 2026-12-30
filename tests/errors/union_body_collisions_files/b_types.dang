@@ -1,0 +1,6 @@
+type Started {}
+
+union Outcome {
+  Done { code: Int! }
+  Lost
+}

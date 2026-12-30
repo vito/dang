@@ -468,6 +468,32 @@ func (f *Formatter) emitStandaloneComments(line int) {
 	}
 }
 
+// emitOpeningLineComments emits the comments between the name of a declaration
+// and its body, up to and on the line of the opening brace, if that is a later
+// one than the name's, which the brace now follows.
+func (f *Formatter) emitOpeningLineComments(name *Symbol, body *Block) {
+	if name.Loc == nil || body.Loc == nil || body.Loc.Line <= name.Loc.Line {
+		return
+	}
+	f.emitCommentLines(name.Loc.Line+1, body.Loc.Line)
+	f.lastLine = body.Loc.Line
+}
+
+// emitCommentLines emits the comments on the lines from first to last. Those that
+// followed code get a line of their own.
+func (f *Formatter) emitCommentLines(first, last int) {
+	for line := first; line <= last; line++ {
+		f.emitStandaloneComments(line)
+		if f.hasTrailingCommentOnLine(line) {
+			f.writeIndent()
+			f.write(f.commentMap[line])
+			f.emittedComments[line] = true
+			f.newline()
+			f.lastLine = line
+		}
+	}
+}
+
 // nodeEffectiveStartLine returns the first line where a node's content would appear,
 // accounting for docstrings that precede the actual code
 func nodeEffectiveStartLine(node Node) int {
@@ -491,6 +517,8 @@ func nodeHasDocString(node Node) bool {
 	case *FieldDecl:
 		return n.DocString != ""
 	case *ObjectDecl:
+		return n.DocString != ""
+	case *unionAlternativeForm:
 		return n.DocString != ""
 	case *ExtendDecl:
 		return n.DocString != ""
@@ -715,6 +743,8 @@ func (f *Formatter) formatNode(node Node) {
 		f.formatFileBlock(n)
 	case *ObjectDecl:
 		f.formatObjectDecl(n)
+	case *unionAlternativeForm:
+		f.formatUnionAlternative(n.ObjectDecl)
 	case *ExtendDecl:
 		f.formatExtendDecl(n)
 	case *InterfaceDecl:
@@ -904,7 +934,7 @@ func (f *Formatter) formatFileBlock(m *FileBlock) {
 	if !f.preserveImports {
 		f.sortImports(m)
 	}
-	f.formatDeclForms(m.Forms)
+	f.formatDeclForms(writtenForms(m.Forms))
 }
 
 // needsBlankLineBetween determines if a blank line should separate two forms
@@ -1037,7 +1067,7 @@ func (f *Formatter) isTypeDecl(node Node) bool {
 			return true
 		}
 		return f.spansLines(n)
-	case *UnionDecl:
+	case *UnionDecl, *unionAlternativeForm:
 		return f.spansLines(n)
 	case *ScalarDecl:
 		// Only body-bearing scalars format like type declarations; a bare
@@ -1065,24 +1095,32 @@ func (f *Formatter) spansLines(node Node) bool {
 	return strings.Contains(strings.TrimRight(t.buf.String(), "\n"), "\n")
 }
 
-// inlineDeclBody reports whether a type's or interface's body prints on one
-// line, as any block's does (see formatBlockContents): when it is empty, or
-// was written on one line and all its forms render on it, its `{` at column
-// col, within maxLineLength.
-func (f *Formatter) inlineDeclBody(b *Block, col int) bool {
+// inlineDeclBody reports whether the body of the type or interface name prints
+// on one line, as any block's does (see formatBlockContents): when it is empty,
+// or was written on one line and all its forms render on it, its `{` at column
+// col, within maxLineLength. A comment on a line after the name's, before the
+// brace or in an empty body, needs a line of its own there.
+func (f *Formatter) inlineDeclBody(name *Symbol, b *Block, col int) bool {
 	if b == nil {
 		return false
 	}
-	if len(b.Forms) == 0 {
+	if b.Loc != nil && b.Loc.End != nil {
+		first, end := b.Loc.Line+1, b.Loc.Line
+		if name.Loc != nil {
+			first = name.Loc.Line + 1
+		}
+		if len(b.Forms) == 0 {
+			end = b.Loc.End.Line
+		}
 		// Look for comments in the source, not those pending: this is asked
 		// again once they are printed (see isTypeDecl).
-		if b.Loc != nil && b.Loc.End != nil {
-			for line := b.Loc.Line + 1; line < b.Loc.End.Line; line++ {
-				if _, ok := f.commentMap[line]; ok {
-					return false
-				}
+		for line := first; line < end; line++ {
+			if _, ok := f.commentMap[line]; ok {
+				return false
 			}
 		}
+	}
+	if len(b.Forms) == 0 {
 		return true
 	}
 	if wasMultiline(b) {
@@ -1166,6 +1204,13 @@ func isSimpleAssignment(node Node) bool {
 }
 
 func (f *Formatter) formatObjectDecl(c *ObjectDecl) {
+	f.formatObjectHeader(c, "type "+f.ident(c.Name.Name))
+	f.formatTypeBody(c.Name, c.Value, c.Loc)
+}
+
+// formatObjectHeader writes what comes before the body of c, a type declared
+// with the given words, its name included.
+func (f *Formatter) formatObjectHeader(c *ObjectDecl, name string) {
 	// Doc string
 	if c.DocString != "" {
 		f.formatDocString(c.DocString)
@@ -1181,8 +1226,7 @@ func (f *Formatter) formatObjectDecl(c *ObjectDecl) {
 		}
 	}
 
-	f.write("type ")
-	f.write(f.ident(c.Name.Name))
+	f.write(name)
 	f.write(formatTypeParams(c.TypeParams))
 
 	// Implements clause
@@ -1203,8 +1247,6 @@ func (f *Formatter) formatObjectDecl(c *ObjectDecl) {
 			f.formatDirectiveApplication(d)
 		}
 	}
-
-	f.formatTypeBody(c.Name, c.Value, c.Loc)
 }
 
 // formatExtendDecl writes `extend type Bag[a: Ordered!] { ... }`.
@@ -1233,7 +1275,8 @@ func (f *Formatter) formatExtendDecl(d *ExtendDecl) {
 
 // formatTypeBody writes the body of the declaration at loc of the type name.
 func (f *Formatter) formatTypeBody(name *Symbol, body *Block, loc *SourceLocation) {
-	if f.inlineDeclBody(body, f.col+len(" ")) {
+	body = writtenBlock(body)
+	if f.inlineDeclBody(name, body, f.col+len(" ")) {
 		f.write(" ")
 		f.formatBlock(body)
 		if loc != nil && loc.End != nil {
@@ -1252,6 +1295,7 @@ func (f *Formatter) formatTypeBody(name *Symbol, body *Block, loc *SourceLocatio
 
 	// Format block contents with blank lines between function definitions
 	f.indented(func() {
+		f.emitOpeningLineComments(name, body)
 		f.formatDeclForms(body.Forms)
 
 		// Emit any remaining comments inside the body (before closing brace)
@@ -1276,7 +1320,6 @@ func (f *Formatter) formatSelfBlockDecl(n *SelfBlockDecl) {
 func (f *Formatter) formatNewConstructorDecl(n *NewConstructorDecl) {
 	if n.DocString != "" {
 		f.formatDocString(n.DocString)
-		f.writeIndent()
 	}
 
 	if len(n.Args) > 0 || n.BlockParam != nil {
@@ -1319,6 +1362,14 @@ func (f *Formatter) formatUnionDecl(u *UnionDecl) {
 	f.write("union ")
 	f.write(f.ident(u.Name.Name))
 	f.write(formatTypeParams(u.TypeParams))
+	if u.Declared != nil {
+		body := &Block{Loc: u.Declared.Loc}
+		for _, t := range u.Declared.Types {
+			body.Forms = append(body.Forms, &unionAlternativeForm{t})
+		}
+		f.formatTypeBody(u.Name, body, u.Loc)
+		return
+	}
 	f.write(" = ")
 	for i, member := range u.Members {
 		if i > 0 {
@@ -1326,6 +1377,24 @@ func (f *Formatter) formatUnionDecl(u *UnionDecl) {
 		}
 		f.formatTypeRef(member, typeRefArgs(u.MemberArgs, i))
 	}
+}
+
+// unionAlternativeForm is a type declared in the body of a union, which is
+// written there without `type`, and without braces if it was.
+type unionAlternativeForm struct{ *ObjectDecl }
+
+func (f *Formatter) formatUnionAlternative(t *ObjectDecl) {
+	name := f.ident(t.Name.Name)
+	if !hasBraces(t) {
+		f.formatObjectHeader(t, name)
+		return
+	}
+	if name == "new" {
+		// Bare, it would read as a constructor.
+		name = "$new"
+	}
+	f.formatObjectHeader(t, name)
+	f.formatTypeBody(t.Name, t.Value, t.Loc)
 }
 
 // formatTypeRef writes a type a declaration names, with its type arguments
@@ -1374,6 +1443,10 @@ func (f *Formatter) formatEnumDecl(e *EnumDecl) {
 		}
 
 		f.indented(func() {
+			// The opening brace may have been on a line after the name's.
+			if e.Name.Loc != nil && len(e.Values) > 0 && e.Values[0].Loc != nil {
+				f.emitCommentLines(e.Name.Loc.Line+1, e.Values[0].Loc.Line-1)
+			}
 			for _, val := range e.Values {
 				// Emit comments for this enum value
 				if val.Loc != nil {
@@ -1433,7 +1506,8 @@ func (f *Formatter) formatScalarDecl(s *ScalarDecl) {
 	}
 
 	f.indented(func() {
-		f.formatDeclForms(s.Value.Forms)
+		f.emitOpeningLineComments(s.Name, s.Value)
+		f.formatDeclForms(writtenForms(s.Value.Forms))
 		if s.Value.Loc != nil && s.Value.Loc.End != nil {
 			f.emitCommentsBeforeClose(s.Value.Loc.End.Line)
 		}
@@ -1491,7 +1565,6 @@ func (f *Formatter) formatFieldDecl(s *FieldDecl) {
 	// Doc string
 	if s.DocString != "" {
 		f.formatDocString(s.DocString)
-		f.writeIndent()
 	}
 
 	// Prefix directives
@@ -1909,7 +1982,6 @@ func (f *Formatter) formatArgDecl(arg *FieldDecl) {
 	// Doc string for arg (only in multiline mode)
 	if arg.DocString != "" {
 		f.formatDocString(arg.DocString)
-		f.writeIndent()
 	}
 
 	// Prefix directives (those that appeared before the name)
@@ -2025,6 +2097,7 @@ func (f *Formatter) formatBlock(b *Block) {
 }
 
 func (f *Formatter) formatBlockContents(b *Block) {
+	b = writtenBlock(b)
 	if len(b.Forms) == 0 {
 		// Even with no forms, there may be comments inside the block
 		if b.Loc != nil && b.Loc.End != nil && f.hasCommentsInBlock(b) {
@@ -4380,6 +4453,7 @@ func (f *Formatter) formatBlockArg(b *BlockArg) {
 	}
 
 	block, isBlock := b.BodyNode.(*Block)
+	block = writtenBlock(block)
 	// A body written on one line stays there, unless it no longer renders on
 	// one where it goes (e.g. a case, which always spans lines): then the
 	// block breaks, as it will when formatted again.
@@ -4777,6 +4851,8 @@ func isLeftAssociative(op string) bool {
 	return op != "??"
 }
 
+// formatDocString writes doc on lines of its own, up to where what it documents
+// goes.
 func (f *Formatter) formatDocString(doc string) {
 	f.write(`"""`)
 	f.newline()
@@ -4791,6 +4867,7 @@ func (f *Formatter) formatDocString(doc string) {
 	f.writeIndent()
 	f.write(`"""`)
 	f.newline()
+	f.writeIndent()
 }
 
 func (f *Formatter) formatTypeNode(t TypeNode) {
