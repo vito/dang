@@ -29,3 +29,8 @@ type Board {
   type Red {}
   union Color { Red; Blue }
 }
+
+# A directive is named apart, and is never what a name is already declared as.
+directive @Label2 on OBJECT
+
+directive @Square on OBJECT

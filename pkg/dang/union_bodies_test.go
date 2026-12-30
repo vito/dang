@@ -269,6 +269,31 @@ func TestUnionBodyMistakes(t *testing.T) {
 		})
 	}
 
+	// What is wrong before an alternative's braces is reported there, as it is
+	// for a type.
+	for _, tt := range []struct {
+		alternative, want string
+		line, col         int
+	}{
+		{"A @JSON.field(name: ) { x: Int! }", "unexpected ':'", 3, 21},
+		{"A @d(x: )", "unexpected ':'", 3, 9},
+		{"A implements B @d(x: ) {}", "unexpected ':'", 3, 22},
+		{"@d(x: )\n  A {}", "unexpected ':'", 3, 7},
+		{"@d(x: ) A", "unexpected ':'", 3, 7},
+		{"\"\"\"\n  Docs.\n  \"\"\"\n  A @d(x: ) {}", "unexpected ':'", 6, 9},
+		{"A @ { x: Int! }", "unexpected '@'", 3, 5},
+		{"A implements { x: Int! }", "expected a name", 3, 15},
+		{"A implements B & { x: Int! }", "unexpected '&'", 3, 18},
+		{"A implements B C {}", "unexpected 'C'", 3, 18},
+	} {
+		_, err := ParseWithRecovery("bad.dang", []byte("union E {\n  Z\n  "+tt.alternative+"\n  Y\n}"))
+		var located *SourceError
+		require.ErrorAs(t, err, &located, tt.alternative)
+		require.ErrorContains(t, err, tt.want)
+		require.Equal(t, tt.line, located.Location.Line, err)
+		require.Equal(t, tt.col, located.Location.Column, err)
+	}
+
 	// What is wrong within an alternative's braces, or a brace the file ends
 	// without, isn't put down to the union.
 	for _, source := range []string{
@@ -309,6 +334,31 @@ func TestUnionBodyMigrates(t *testing.T) {
 		migrated, err := MigrateSource("main.dang", []byte(source), from, CurrentVersion)
 		require.NoError(t, err)
 		require.Equal(t, source, migrated)
+	}
+}
+
+// A comment around an opening brace below the name of what it opens is kept,
+// though the brace moves up.
+func TestFormatLowerBraceComments(t *testing.T) {
+	for _, tt := range []struct{ input, expected string }{
+		{"union U {\n  A\n  { # b\n  }\n}", "union U {\n  A {\n    # b\n  }\n}\n"},
+		{"union U {\n  A\n  { # b\n    # c\n  } # d\n  B\n}", "union U {\n  A {\n    # b\n    # c\n  } # d\n\n  B\n}\n"},
+		{"union U {\n  A # a\n  # b\n  {}\n}", "union U {\n  A { # a\n    # b\n  }\n}\n"},
+		{"union U\n{ # a\n  A\n}", "union U {\n  # a\n  A\n}\n"},
+		{"scalar S\n{ # open\n}", "scalar S {\n  # open\n}\n"},
+		{"scalar S # a\n# b\n{ # c\n  # d\n}", "scalar S { # a\n  # b\n  # c\n  # d\n}\n"},
+		{"scalar S\n{ # a\n  x: Int! { 1 }\n}", "scalar S {\n  # a\n  x: Int! { 1 }\n}\n"},
+		{"type T {\n  type A\n  { # a\n  }\n  scalar S\n  { # b\n  }\n}", "type T {\n  type A {\n    # a\n  }\n\n  scalar S {\n    # b\n  }\n}\n"},
+		{"interface I\n{ # a\n}", "interface I {\n  # a\n}\n"},
+		{"type A\n  @d # a\n{ # b\n  x: Int!\n}", "type A @d {\n  # a\n  # b\n  x: Int!\n}\n"},
+		{"enum E\n{ # a\n  A\n  B\n}", "enum E {\n  # a\n  A\n  B\n}\n"},
+	} {
+		formatted, err := FormatFile([]byte(tt.input))
+		require.NoError(t, err)
+		require.Equal(t, tt.expected, formatted)
+		again, err := FormatFile([]byte(formatted))
+		require.NoError(t, err)
+		require.Equal(t, formatted, again)
 	}
 }
 

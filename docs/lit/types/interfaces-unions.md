@@ -368,12 +368,17 @@ percent(BuildProgress(7, "link"))
 ```
 
 A name in the body always declares a new type. It never refers to one that
-exists, so one that is taken is an error:
+exists, so it can't be the name of another type or value declared in the same
+scope, which a module's files share:
 
 ```dang-failure
 type Circle { radius: Float! }
 union Shape { Circle; Square { side: Float! } }
 ```
+
+As with any `type`, a name that is builtin, imported or declared in an outer
+scope can be used again, and means the new type in this one. Directives have
+names of their own: `@done` and a member `done` can go side by side.
 
 The body itself holds nothing but members. Whatever a type may have goes with
 the member it belongs to: docstrings, directives and `implements` before its

@@ -149,8 +149,12 @@ func checkUnionBodies(errs *InferenceErrors, files ...[]Node) {
 	eachForm := func(fn func(form Node, alternative bool)) {
 		for _, forms := range files {
 			for _, form := range forms {
-				if _, isImport := form.(*ImportDecl); isImport {
+				switch form.(type) {
+				case *ImportDecl:
 					// An import gives way to a declaration, or says why not.
+					continue
+				case *DirectiveDecl:
+					// Directives are named apart from types and values.
 					continue
 				}
 				t, ok := form.(*ObjectDecl)

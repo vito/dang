@@ -194,6 +194,8 @@ func describeMissing(node syntaxNode) string {
 		return "unterminated string literal"
 	case "'":
 		return "unterminated string literal"
+	case "word_token":
+		return "expected a name"
 	default:
 		return fmt.Sprintf("missing '%s'", kind)
 	}

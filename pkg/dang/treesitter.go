@@ -137,6 +137,7 @@ var tsInlinedRules = map[string]bool{
 	// Only referred to where tree-sitter leaves them out: by a lookahead, or
 	// beside UnionBodyMistakes.
 	"UnionBodyMistake":   true,
+	"UnionHeaderMistake": true,
 	"UnionMemberHead":    true,
 	"UnionAfterMember":   true,
 	"UnionNotAMember":    true,

@@ -432,9 +432,12 @@ UnionLineEnd <- [ \t\r]* CommentToken? '\n'
 UnionRestOfLine <- [ \t]* [^ \t\r\n;,}#]
 // Like BlockFieldMistakes, UnionBodyMistakes starts an alternative there only to
 // reject a mistake, which tree-sitter leaves out. What is wrong within a
-// member's braces is reported there, as in any type's.
+// member's directives, interfaces or braces is reported there, as in any
+// type's.
 UnionBodyMistakes <- &{ return true, nil }
-UnionBodyMistake <- DocString? (PrefixDirectiveApplication _)* (UnionMemberHead _ Block [ \t]* UnionAfterMember / !(UnionMemberHead _ '{') UnionNotAMember)
+UnionBodyMistake <- DocString? (PrefixDirectiveApplication ![(.] _)* (UnionMemberHead _ Block [ \t]* UnionAfterMember / !(UnionMemberHead _ '{' / UnionHeaderMistake) UnionNotAMember)
+// Directives or interfaces that don't parse, or with something else after them.
+UnionHeaderMistake <- '@' / !UnionMemberKeyword Symbol [ \t]* ('@' / ImplementsToken)
 UnionMemberHead <- !UnionMemberKeyword Symbol (!UnionLineEnd _ Implements)? (!UnionLineEnd DirectiveApplication)*
 UnionAfterMember <- [^\r\n]+ {
   c.rejectAfterUnionMember()
