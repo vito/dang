@@ -402,43 +402,48 @@ UnionDecl <- UnionToken _ name:Symbol params:TypeParamList? _ '=' _ first:TypeRe
 UnionToken <- "union" !WordChar
 
 // The body of a union that declares its alternatives, each a type of its own
-// (see union_bodies.go). It holds nothing else: anything more is reported for
-// what it is. `union` is a word only before a name on its line, as a name
-// itself may be followed by a call on the next, `Msg { ... }`.
+// (see union_bodies.go). It holds nothing else, though a member's own braces
+// hold what any type's do: anything more is reported for what it is. `union` is
+// a word only before a name on its line, as a name itself may be followed by a
+// call on the next, `Msg { ... }`.
 UnionBody <- '{' _ types:(t:UnionMember FormSep { return t, nil })* last:UnionMember? _ ('}' / UnionBodyMistakes UnionBodyMistake) {
   return &UnionBody{Types: sliceOfAppend[*ObjectDecl](types, last), Loc: c.Loc()}, nil
 }
-UnionMember <- !UnionMemberKeyword name:Symbol fields:(_ f:UnionFields { return f, nil })? !UnionRestOfLine {
-  c.rejectEmptyAlternative(name.(*Symbol), fields)
-  return unionAlternative(name.(*Symbol), fields, c.Loc()), nil
+UnionMember <- docstring:DocString? member:UnionMemberType {
+  if docstring != nil {
+    member.(*ObjectDecl).DocString = docstring.(string)
+  }
+  return member, nil
 }
-UnionFields <- '{' _ fields:(f:UnionField FormSep { return f, nil })* last:UnionField? _ ('}' / UnionBodyMistakes UnionFieldMistake) {
-  return &Block{Forms: sliceOfAppend[Node](fields, last), Loc: c.Loc()}, nil
+// An ObjectDecl without the word `type` or type parameters, whose braces may be
+// left out. As a newline may end it, what comes before them is on one line: a
+// directive on the next is the next member's.
+UnionMemberType <- prefixDirectives:(d:PrefixDirectiveApplication _ { return d, nil })* !UnionMemberKeyword name:Symbol implements:(!UnionLineEnd _ i:Implements { return i, nil })? suffixDirectives:(!UnionLineEnd d:DirectiveApplication { return d, nil })* block:(_ b:Block { return b, nil })? !UnionRestOfLine {
+  impls, implArgs := splitTypeRefs(implements)
+  member := unionAlternative(name.(*Symbol), block, c.Loc())
+  member.Implements = impls
+  member.ImplementsArgs = implArgs
+  member.Directives = append(sliceOf[*DirectiveApplication](prefixDirectives), sliceOf[*DirectiveApplication](suffixDirectives)...)
+  return member, nil
 }
-UnionField <- name:Symbol _ ColonToken _ type_:Type !UnionRestOfLine {
-  return &FieldDecl{
-    Name: name.(*Symbol),
-    Type_: type_.(TypeNode),
-    Visibility: PublicVisibility,
-    Loc: c.Loc(),
-  }, nil
-}
+UnionMemberKeyword <- ("new" / "self") !WordChar _ '{'
+UnionLineEnd <- [ \t\r]* CommentToken? '\n'
+// More on the line than a separator or a comment.
+UnionRestOfLine <- [ \t]* [^ \t\r\n;,}#]
 // Like BlockFieldMistakes, UnionBodyMistakes starts an alternative there only to
-// reject a mistake, which tree-sitter leaves out.
+// reject a mistake, which tree-sitter leaves out. What is wrong within a
+// member's braces is reported there, as in any type's.
 UnionBodyMistakes <- &{ return true, nil }
-UnionBodyMistake <- !UnionUnclosedFields [^\r\n]+ {
+UnionBodyMistake <- DocString? (PrefixDirectiveApplication _)* (UnionMemberHead _ Block [ \t]* UnionAfterMember / !(UnionMemberHead _ '{') UnionNotAMember)
+UnionMemberHead <- !UnionMemberKeyword Symbol (!UnionLineEnd _ Implements)? (!UnionLineEnd DirectiveApplication)*
+UnionAfterMember <- [^\r\n]+ {
+  c.rejectAfterUnionMember()
+  return nil, nil
+}
+UnionNotAMember <- [^\r\n]+ {
   c.rejectInUnionBody()
   return nil, nil
 }
-UnionFieldMistake <- [^\r\n]+ {
-  c.rejectInUnionFields()
-  return nil, nil
-}
-// Fields the file ends in, which only lack their brace.
-UnionUnclosedFields <- Symbol _ '{' _ (UnionField FormSep)* UnionField? _ !.
-UnionMemberKeyword <- ("new" / "self") !WordChar _ '{'
-// More on the line than a separator or a comment.
-UnionRestOfLine <- [ \t]* [^ \t\r\n;,}#]
 
 ObjectDecl <- prefixDirectives:(d:PrefixDirectiveApplication _ { return d, nil })* TypeToken _ name:Symbol params:TypeParamList? implements:(_ i:Implements { return i, nil })? suffixDirectives:DirectiveApplication* _ block:Block {
   impls, implArgs := splitTypeRefs(implements)

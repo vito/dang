@@ -506,6 +506,8 @@ func nodeHasDocString(node Node) bool {
 		return n.DocString != ""
 	case *ObjectDecl:
 		return n.DocString != ""
+	case *unionAlternativeForm:
+		return n.DocString != ""
 	case *ExtendDecl:
 		return n.DocString != ""
 	case *InterfaceDecl:
@@ -1182,6 +1184,13 @@ func isSimpleAssignment(node Node) bool {
 }
 
 func (f *Formatter) formatObjectDecl(c *ObjectDecl) {
+	f.formatObjectHeader(c, "type "+f.ident(c.Name.Name))
+	f.formatTypeBody(c.Name, c.Value, c.Loc)
+}
+
+// formatObjectHeader writes what comes before the body of c, a type declared
+// with the given words, its name included.
+func (f *Formatter) formatObjectHeader(c *ObjectDecl, name string) {
 	// Doc string
 	if c.DocString != "" {
 		f.formatDocString(c.DocString)
@@ -1197,8 +1206,7 @@ func (f *Formatter) formatObjectDecl(c *ObjectDecl) {
 		}
 	}
 
-	f.write("type ")
-	f.write(f.ident(c.Name.Name))
+	f.write(name)
 	f.write(formatTypeParams(c.TypeParams))
 
 	// Implements clause
@@ -1219,8 +1227,6 @@ func (f *Formatter) formatObjectDecl(c *ObjectDecl) {
 			f.formatDirectiveApplication(d)
 		}
 	}
-
-	f.formatTypeBody(c.Name, c.Value, c.Loc)
 }
 
 // formatExtendDecl writes `extend type Bag[a: Ordered!] { ... }`.
@@ -1296,7 +1302,6 @@ func (f *Formatter) formatSelfBlockDecl(n *SelfBlockDecl) {
 func (f *Formatter) formatNewConstructorDecl(n *NewConstructorDecl) {
 	if n.DocString != "" {
 		f.formatDocString(n.DocString)
-		f.writeIndent()
 	}
 
 	if len(n.Args) > 0 || n.BlockParam != nil {
@@ -1357,20 +1362,20 @@ func (f *Formatter) formatUnionDecl(u *UnionDecl) {
 }
 
 // unionAlternativeForm is a type declared in the body of a union, which is
-// written there without `type`, and without braces if it has no fields.
+// written there without `type`, and without braces if it was.
 type unionAlternativeForm struct{ *ObjectDecl }
 
 func (f *Formatter) formatUnionAlternative(t *ObjectDecl) {
 	name := f.ident(t.Name.Name)
-	if len(t.Value.Forms) == 0 {
-		f.write(name)
+	if !hasBraces(t) {
+		f.formatObjectHeader(t, name)
 		return
 	}
 	if name == "new" {
 		// Bare, it would read as a constructor.
 		name = "$new"
 	}
-	f.write(name)
+	f.formatObjectHeader(t, name)
 	f.formatTypeBody(t.Name, t.Value, t.Loc)
 }
 
@@ -1537,7 +1542,6 @@ func (f *Formatter) formatFieldDecl(s *FieldDecl) {
 	// Doc string
 	if s.DocString != "" {
 		f.formatDocString(s.DocString)
-		f.writeIndent()
 	}
 
 	// Prefix directives
@@ -1955,7 +1959,6 @@ func (f *Formatter) formatArgDecl(arg *FieldDecl) {
 	// Doc string for arg (only in multiline mode)
 	if arg.DocString != "" {
 		f.formatDocString(arg.DocString)
-		f.writeIndent()
 	}
 
 	// Prefix directives (those that appeared before the name)
@@ -4825,6 +4828,8 @@ func isLeftAssociative(op string) bool {
 	return op != "??"
 }
 
+// formatDocString writes doc on lines of its own, up to where what it documents
+// goes.
 func (f *Formatter) formatDocString(doc string) {
 	f.write(`"""`)
 	f.newline()
@@ -4839,6 +4844,7 @@ func (f *Formatter) formatDocString(doc string) {
 	f.writeIndent()
 	f.write(`"""`)
 	f.newline()
+	f.writeIndent()
 }
 
 func (f *Formatter) formatTypeNode(t TypeNode) {

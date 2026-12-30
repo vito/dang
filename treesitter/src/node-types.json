@@ -1369,7 +1369,7 @@
     "fields": {
       "decl": {
         "multiple": false,
-        "required": true,
+        "required": false,
         "types": [
           {
             "type": "directive_decl",
@@ -1423,6 +1423,16 @@
         "types": [
           {
             "type": "doc_string",
+            "named": true
+          }
+        ]
+      },
+      "member": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "object_decl",
             "named": true
           }
         ]
@@ -3719,6 +3729,16 @@
     "type": "object_decl",
     "named": true,
     "fields": {
+      "b": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "block",
+            "named": true
+          }
+        ]
+      },
       "block": {
         "multiple": false,
         "required": false,
@@ -3734,17 +3754,11 @@
         "required": false,
         "types": [
           {
-            "type": "prefix_directive_application",
+            "type": "directive_application",
             "named": true
-          }
-        ]
-      },
-      "f": {
-        "multiple": false,
-        "required": false,
-        "types": [
+          },
           {
-            "type": "union_fields",
+            "type": "prefix_directive_application",
             "named": true
           }
         ]
@@ -5959,7 +5973,7 @@
         "required": false,
         "types": [
           {
-            "type": "object_decl",
+            "type": "decl",
             "named": true
           }
         ]
@@ -5969,7 +5983,7 @@
         "required": false,
         "types": [
           {
-            "type": "object_decl",
+            "type": "decl",
             "named": true
           }
         ]
@@ -5979,11 +5993,11 @@
         "required": false,
         "types": [
           {
-            "type": "form_sep",
+            "type": "decl",
             "named": true
           },
           {
-            "type": "object_decl",
+            "type": "form_sep",
             "named": true
           }
         ]
@@ -6062,46 +6076,6 @@
           "named": true
         }
       ]
-    }
-  },
-  {
-    "type": "union_fields",
-    "named": true,
-    "fields": {
-      "f": {
-        "multiple": true,
-        "required": false,
-        "types": [
-          {
-            "type": "type_only_field",
-            "named": true
-          }
-        ]
-      },
-      "fields": {
-        "multiple": true,
-        "required": false,
-        "types": [
-          {
-            "type": "form_sep",
-            "named": true
-          },
-          {
-            "type": "type_only_field",
-            "named": true
-          }
-        ]
-      },
-      "last": {
-        "multiple": false,
-        "required": false,
-        "types": [
-          {
-            "type": "type_only_field",
-            "named": true
-          }
-        ]
-      }
     }
   },
   {

@@ -161,6 +161,98 @@ let progress: [Int!]! = []
 }
 assert { progress == [1, 0] }
 
+# What a type may hold, an alternative may: docs, directives, defaults, private and
+# computed fields, methods, callbacks, statics, a constructor, and types of its
+# own. Its braces may be empty too.
+interface Leveled {
+  level: Int!
+}
+
+directive @audited(by: String! = "nobody") on OBJECT | FIELD_DEFINITION
+
+union Entry {
+  """
+  Nothing has been written yet.
+  """
+  Blank {}
+
+  """
+  A line someone wrote.
+  """
+  @audited(by: "ops")
+  Note implements Leveled {
+    """
+    What it says.
+    """
+    message: String!
+    level: Int! @JSON.field(name: "severity") = 0
+    let prefix: String! = "> "
+
+    label: String! { "${level}: ${message}" }
+
+    quote(times: Int! = 1): String! { self.prefix + repeated(times) }
+
+    louder(by: Int!): Note! {
+      level += by
+      self
+    }
+
+    let repeated(times: Int!): String! {
+      [1, 2, 3].map { n => if (n <= times) { message } else { "" } }.join("")
+    }
+  }
+
+  Hook @audited {
+    &run(x: Int!): Int! = { x => x + 1 }
+  }
+
+  Span {
+    from: Int!
+    to: Int!
+
+    self {
+      let made = "spans"
+
+      unit(at: Int!): Span! { Span(at) }
+    }
+
+    new(from: Int!) {
+      self.from = from
+      self.to = from + 1
+      self
+    }
+
+    union Side { Before; After { distance: Int! } }
+
+    side(x: Int!): Side! {
+      if (x < from) { Before :: Side! } else { After(x - from) :: Side! }
+    }
+  }
+}
+
+let entries: [Entry!]! = [Blank, Note("hi", 2), Hook { x => x * 10 }, Span.unit(4)]
+let read = entries.map { entry =>
+  case (entry) {
+    b: Blank! => "blank"
+    n: Note! => n.label
+    h: Hook! => toString(h.run(4))
+    s: Span! => "${s.from}-${s.to}"
+  }
+}
+assert { read == ["blank", "2: hi", "40", "4-5"] }
+assert { Note("hi").level == 0 }
+assert { Note("ab").quote(times: 2) == "> abab" }
+assert { Note("hi", 1).louder(by: 3).label == "4: hi" }
+assert { JSON.encode(Note("hi", 2)).contains("\"severity\":2") }
+assert { Hook.run(1) == 2 }
+let distance = case (Span(3).side(5)) {
+  b: Span.Before! => 0
+  a: Span.After! => a.distance
+}
+assert { distance == 2 }
+let leveled: Leveled! = Note("hi", 7)
+assert { leveled.level == 7 }
+
 # All on one line, with a name that is a word of the language elsewhere, and a
 # record and a generic type among the fields.
 type Box[a] { item: a }

@@ -7,9 +7,23 @@ union Event {
   Done { code: Int! }
 }
 
+interface Named {
+  name: String!
+}
+
 union Broken {
   Misspelled { url: Strin! }
   Twice { code: Int!; code: String! }
+  Default { level: Int! = "high" }
+
+  Method {
+    level: Int!
+
+    above(other: Int!): Boolean! { level + other }
+  }
+
+  Unnamed implements Named { title: String! }
+  Marked @nowhere { id: Int! }
 }
 
 let missing = Progress(1)

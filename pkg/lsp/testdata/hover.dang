@@ -182,13 +182,26 @@ Pet # test: K => hover: //   Cat
 
 # a union whose body declares its members
 union Signal {
+  """
+  Stops everything.
+  """
   Halt
+
   Proceed { speed: Int! } # test: ^K => hover: type Proceed {
+
+  Turn {
+    """
+    How far it turns.
+    """
+    degrees(quarters: Int!): Int! { quarters * 90 } # test: ^K => hover: How far it turns.
+  }
 }
 
 Signal # test: K => hover: //   Proceed
 Proceed # test: K => hover: type Proceed {
 Halt # test: K => hover: type Halt
+Halt # test: K => hover: Stops everything.
+Turn.degrees(2) # test: fdK => hover: How far it turns.
 
 # fragment hover
 """

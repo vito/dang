@@ -27,6 +27,9 @@ types declared in a union body
 union Shape {
   Point
   Circle { radius: Int! }
+  Square implements Sided {
+    side: Int! { 1 }
+  }
 }
 
 ---
@@ -50,6 +53,28 @@ union Shape {
   (@type "Int")
   (@operator "!")
   " "
+  (@punctuation.bracket "}")
+  "\n  "
+  (@variable @type "Square")
+  " "
+  (@keyword "implements")
+  " "
+  (@variable @type "Sided")
+  " "
+  (@punctuation.bracket "{")
+  "\n    "
+  (@variable @function.method "side")
+  (@punctuation.delimiter ":")
+  " "
+  (@type "Int")
+  (@operator "!")
+  " "
+  (@punctuation.bracket "{")
+  " "
+  (@number "1")
+  " "
+  (@punctuation.bracket "}")
+  "\n  "
   (@punctuation.bracket "}")
   "\n"
   (@punctuation.bracket "}")

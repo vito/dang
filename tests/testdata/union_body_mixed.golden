@@ -1,10 +1,10 @@
 [1m[31mError:[0m syntax error: `|` doesn't separate the alternatives a union's body declares: put each on its own line, or for a union of existing types write `union Name = A | B`
-  [2m[34m--> errors/union_body_mixed.dang:4:3[0m
+  [2m[34m--> errors/union_body_mixed.dang:4:23[0m
  [2m    |[0m
  [2m  2 | [0m
  [2m  3 | union Event {[0m
  [2m[34m[1m  4 | [0m  Done { code: Int! } | Started
-[2m         [31m^^^^[0m
+[2m                             [31m^[0m
  [2m  5 | }[0m
  [2m  6 | [0m
  [2m    |[0m

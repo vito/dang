@@ -22,69 +22,78 @@ union Event {
         (id
           (word_token)))
       (union_body
-        (object_decl
-          (symbol
-            (id
-              (word_token))))
+        (decl
+          (object_decl
+            (symbol
+              (id
+                (word_token)))))
         (form_sep)
         (comment_token)
-        (object_decl
-          (symbol
-            (id
-              (word_token)))
-          (union_fields
-            (type_only_field
-              (symbol
-                (id
-                  (word_token)))
-              (colon_token)
-              (type
-                (non_null
-                  (type
-                    (named_type
-                      (upper_id
-                        (upper_token))))
-                  (bang_token))))
-            (form_sep
-              (semi_token))
-            (type_only_field
-              (symbol
-                (id
-                  (word_token)))
-              (colon_token)
-              (type
-                (named_type
-                  (upper_id
-                    (upper_token)))))))
+        (decl
+          (object_decl
+            (symbol
+              (id
+                (word_token)))
+            (block
+              (decl
+                (field_decl
+                  (type_only_field
+                    (symbol
+                      (id
+                        (word_token)))
+                    (colon_token)
+                    (type
+                      (non_null
+                        (type
+                          (named_type
+                            (upper_id
+                              (upper_token))))
+                        (bang_token))))))
+              (form_sep
+                (semi_token))
+              (decl
+                (field_decl
+                  (type_only_field
+                    (symbol
+                      (id
+                        (word_token)))
+                    (colon_token)
+                    (type
+                      (named_type
+                        (upper_id
+                          (upper_token))))))))))
         (form_sep)
-        (object_decl
-          (symbol
-            (id
-              (word_token)))
-          (union_fields
-            (type_only_field
-              (symbol
-                (id
-                  (word_token)))
-              (colon_token)
-              (type
-                (non_null
-                  (type
-                    (list_type
-                      (type
-                        (non_null
-                          (type
-                            (named_type
-                              (upper_id
-                                (upper_token))))
-                          (bang_token)))))
-                  (bang_token))))))))))
+        (decl
+          (object_decl
+            (symbol
+              (id
+                (word_token)))
+            (block
+              (decl
+                (field_decl
+                  (type_only_field
+                    (symbol
+                      (id
+                        (word_token)))
+                    (colon_token)
+                    (type
+                      (non_null
+                        (type
+                          (list_type
+                            (type
+                              (non_null
+                                (type
+                                  (named_type
+                                    (upper_id
+                                      (upper_token))))
+                                (bang_token)))))
+                        (bang_token)))))))))))))
 
 ================================================================================
 A union's body on one line
 ================================================================================
 
-union Shape { Point; Circle { radius: Int! } }
+union Shape { Point; Empty {}; Circle { radius: Int! } }
 
 --------------------------------------------------------------------------------
 
@@ -96,29 +105,167 @@ union Shape { Point; Circle { radius: Int! } }
         (id
           (word_token)))
       (union_body
-        (object_decl
-          (symbol
-            (id
-              (word_token))))
+        (decl
+          (object_decl
+            (symbol
+              (id
+                (word_token)))))
         (form_sep
           (semi_token))
-        (object_decl
-          (symbol
-            (id
-              (word_token)))
-          (union_fields
-            (type_only_field
+        (decl
+          (object_decl
+            (symbol
+              (id
+                (word_token)))
+            (block)))
+        (form_sep
+          (semi_token))
+        (decl
+          (object_decl
+            (symbol
+              (id
+                (word_token)))
+            (block
+              (decl
+                (field_decl
+                  (type_only_field
+                    (symbol
+                      (id
+                        (word_token)))
+                    (colon_token)
+                    (type
+                      (non_null
+                        (type
+                          (named_type
+                            (upper_id
+                              (upper_token))))
+                        (bang_token)))))))))))))
+
+================================================================================
+Members written like types
+================================================================================
+
+union Event {
+  """
+  Nothing yet.
+  """
+  Started
+  @internal
+  Paused @since(version: 2)
+  Log implements Leveled & Named {
+    level: Int! = 0
+    label(prefix: String!): String! { prefix }
+  }
+}
+
+--------------------------------------------------------------------------------
+
+(dang
+  (decl
+    (union_decl
+      (union_token)
+      (symbol
+        (id
+          (word_token)))
+      (union_body
+        (decl
+          (doc_string
+            (triple_quote)
+            (string_content)
+            (triple_quote))
+          (object_decl
+            (symbol
+              (id
+                (word_token)))))
+        (form_sep)
+        (decl
+          (object_decl
+            (prefix_directive_application
+              (id
+                (word_token)))
+            (symbol
+              (id
+                (word_token)))
+            (directive_application
+              (id
+                (word_token))
+              (arg_values
+                (immediate_paren)
+                (argument
+                  (key_value
+                    (word_token)
+                    (colon_token)
+                    (literal
+                      (int
+                        (non_zero_decimal_digit)))))))))
+        (form_sep)
+        (decl
+          (object_decl
+            (symbol
+              (id
+                (word_token)))
+            (implements
+              (implements_token)
               (symbol
                 (id
                   (word_token)))
-              (colon_token)
-              (type
-                (non_null
-                  (type
-                    (named_type
-                      (upper_id
-                        (upper_token))))
-                  (bang_token))))))))))
+              (ampersand_token)
+              (symbol
+                (id
+                  (word_token))))
+            (block
+              (decl
+                (field_decl
+                  (type_and_value_field
+                    (symbol
+                      (id
+                        (word_token)))
+                    (colon_token)
+                    (type
+                      (non_null
+                        (type
+                          (named_type
+                            (upper_id
+                              (upper_token))))
+                        (bang_token)))
+                    (equal_token)
+                    (literal
+                      (int)))))
+              (form_sep)
+              (decl
+                (field_decl
+                  (type_and_args_and_block_field
+                    (symbol
+                      (id
+                        (word_token)))
+                    (arg_types
+                      (immediate_paren)
+                      (arg_type
+                        (arg_with_type
+                          (symbol
+                            (id
+                              (word_token)))
+                          (colon_token)
+                          (type
+                            (non_null
+                              (type
+                                (named_type
+                                  (upper_id
+                                    (upper_token))))
+                              (bang_token))))))
+                    (colon_token)
+                    (type
+                      (non_null
+                        (type
+                          (named_type
+                            (upper_id
+                              (upper_token))))
+                        (bang_token)))
+                    (block
+                      (symbol_or_call
+                        (auto_call_symbol
+                          (id
+                            (word_token)))))))))))))))
 
 ================================================================================
 A union of existing types

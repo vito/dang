@@ -136,11 +136,13 @@ var tsInlinedRules = map[string]bool{
 	"TypeBound":               true,
 	// Only referred to where tree-sitter leaves them out: by a lookahead, or
 	// beside UnionBodyMistakes.
-	"UnionBodyMistake":    true,
-	"UnionFieldMistake":   true,
-	"UnionUnclosedFields": true,
-	"UnionMemberKeyword":  true,
-	"UnionRestOfLine":     true,
+	"UnionBodyMistake":   true,
+	"UnionMemberHead":    true,
+	"UnionAfterMember":   true,
+	"UnionNotAMember":    true,
+	"UnionMemberKeyword": true,
+	"UnionLineEnd":       true,
+	"UnionRestOfLine":    true,
 }
 
 func tsGrammarRule(name string) *rule {
@@ -221,7 +223,7 @@ var tsRulePatches = map[treesitter.RuleName]func(treesitter.Rule) treesitter.Rul
 	treesitter.Name("ExtendDecl"):               patchInlineSpace,
 	treesitter.Name("UnionDecl"):                patchInlineSpace,
 	treesitter.Name("UnionBody"):                patchUnionBodyNodes,
-	treesitter.Name("UnionFields"):              patchUnionBodyNodes,
+	treesitter.Name("UnionMember"):              patchUnionBodyNodes,
 	treesitter.Name("BoundedTypeParam"):         patchTypeVariableName,
 	treesitter.Name("Id"):                       patchExtendAsName,
 	treesitter.Name("KeyValue"):                 patchExtendAsName,
@@ -247,12 +249,12 @@ func patchInlineSpace(rule treesitter.Rule) treesitter.Rule {
 }
 
 // patchUnionBodyNodes names what a union's body declares as the same thing is
-// named outside it, an object_decl and its fields, so that queries for types
-// find these too.
+// named outside it, a decl of an object_decl, so that queries for types find
+// these too.
 func patchUnionBodyNodes(rule treesitter.Rule) treesitter.Rule {
 	as := map[treesitter.RuleName]treesitter.RuleName{
-		"union_member": "object_decl",
-		"union_field":  "type_only_field",
+		"union_member":      "decl",
+		"union_member_type": "object_decl",
 	}
 	if rule.Type == treesitter.RuleTypeSymbol && as[rule.Name] != "" {
 		return treesitter.Rule{

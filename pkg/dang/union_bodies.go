@@ -17,8 +17,10 @@ import (
 //
 // and the parser reads it as that: the types are forms of their own, right
 // before the union (see declaredForms), so everything after the parser sees
-// ordinary declarations. UnionDecl.Declared keeps which types were written in
-// the body, for the formatter to write them back there.
+// ordinary declarations. An alternative is written like any type, without the
+// word `type`: with docs, directives, interfaces, and whatever a type's braces
+// may hold, or without braces. UnionDecl.Declared keeps which types were written
+// in the body, for the formatter to write them back there.
 
 // UnionBody is the body of a union that declares its alternatives.
 type UnionBody struct {
@@ -44,13 +46,19 @@ func unionWithBody(name *Symbol, body *UnionBody, loc *SourceLocation) *UnionDec
 }
 
 // unionAlternative builds the type an alternative in a union's body declares.
-// One without fields has an empty body, located at its name.
-func unionAlternative(name *Symbol, fields any, loc *SourceLocation) *ObjectDecl {
-	body, ok := fields.(*Block)
+// One written without braces has an empty body, located where it is.
+func unionAlternative(name *Symbol, block any, loc *SourceLocation) *ObjectDecl {
+	body, ok := block.(*Block)
 	if !ok {
 		body = &Block{Loc: loc}
 	}
 	return &ObjectDecl{Name: name, Value: body, Visibility: PublicVisibility, Loc: loc}
+}
+
+// hasBraces reports whether t, declared in a union's body, was written with
+// braces, which start after its name.
+func hasBraces(t *ObjectDecl) bool {
+	return t.Value.Loc.Line != t.Loc.Line || t.Value.Loc.Column != t.Loc.Column
 }
 
 // declaredForms puts the types declared in the bodies of the unions among
@@ -220,13 +228,6 @@ func (c *current) rejectEmptyUnionBody(name *Symbol, body *UnionBody) {
 	}
 }
 
-// rejectEmptyAlternative rejects the braces of an alternative without fields.
-func (c *current) rejectEmptyAlternative(name *Symbol, fields any) {
-	if body, ok := fields.(*Block); ok && len(body.Forms) == 0 {
-		c.reject(body.Loc, fmt.Sprintf("%s has no fields: write just its name, without braces", name.Name))
-	}
-}
-
 // rejectUnionBodyParams rejects type parameters on a union with a body.
 func (c *current) rejectUnionBodyParams(name *Symbol, params []*TypeParam) {
 	list := formatTypeParams(params)
@@ -236,106 +237,64 @@ func (c *current) rejectUnionBodyParams(name *Symbol, params []*TypeParam) {
 }
 
 var (
-	unionBodyWord  = regexp.MustCompile(`^\$?[a-zA-Z_][a-zA-Z0-9_]*`)
-	unionFieldType = regexp.MustCompile(`^\$?[a-zA-Z_][a-zA-Z0-9_]*[ \t]*:`)
+	unionBodyWord = regexp.MustCompile(`^\$?[a-zA-Z_][a-zA-Z0-9_]*`)
+	// A field, or a method with arguments.
+	unionBodyField = regexp.MustCompile(`^&?\$?[a-zA-Z_][a-zA-Z0-9_]*(\[[^\]]*\])?[ \t]*(\(.*\)[ \t]*)?:`)
 )
 
 // unionBodyKeywords start declarations a union's body doesn't take.
 var unionBodyKeywords = map[string]bool{
 	"interface": true, "enum": true, "scalar": true, "union": true,
 	"fragment": true, "extend": true, "directive": true, "import": true,
-	"pub": true, "let": true, "new": true, "self": true,
+	"new": true, "self": true,
 }
 
+const (
+	unionBodyOnly   = "a union's body only declares its alternatives, each written like a type, without the word `type`"
+	unionBodyFields = "a union has no fields or methods of its own: put them in the braces of an alternative"
+	unionBodyBar    = "`|` doesn't separate the alternatives a union's body declares: put each on its own line, or for a union of existing types write `union Name = A | B`"
+	unionBodyApart  = "put each alternative on its own line, or separate them with `;`"
+)
+
 // rejectInUnionBody rejects what isn't an alternative in a union's body. The
-// text matched is the rest of its line.
+// text matched is the rest of its line, after any docs and directives.
 func (c *current) rejectInUnionBody() {
-	const only = "a union's body only declares its alternatives, each a name, with its fields in braces if it has any"
 	text := string(c.text)
 	word := unionBodyWord.FindString(text)
 	rest := strings.TrimLeft(text[len(word):], " \t")
-	// The fields are fine if they are followed by something that isn't.
-	rest = strings.TrimLeft(rest[bracedLen(rest):], " \t")
 	var msg string
 	switch {
+	case strings.HasPrefix(text, "}"):
+		msg = "no alternative follows these docs or directives"
 	case strings.HasPrefix(text, ","):
 		msg = "a comma doesn't separate a union's alternatives: put each on its own line, or separate them with `;`"
 	case strings.HasPrefix(text, "|"), word != "" && strings.HasPrefix(rest, "|"):
-		msg = "`|` doesn't separate the alternatives a union's body declares: put each on its own line, or for a union of existing types write `union Name = A | B`"
-	case strings.HasPrefix(text, `"`):
-		msg = "an alternative in a union's body can't have a docstring: declare it as a `type` of its own, and name it in `union Name = A | B`"
-	case strings.HasPrefix(text, "@"), word != "" && strings.HasPrefix(rest, "@"):
-		msg = "an alternative in a union's body can't have directives: declare it as a `type` of its own, and name it in `union Name = A | B`"
+		msg = unionBodyBar
 	case word == "type" && unionBodyWord.MatchString(rest):
 		msg = "leave out `type`: each alternative in a union's body declares one"
+	case word == "pub", word == "let", unionBodyField.MatchString(text):
+		msg = unionBodyFields
 	case unionBodyKeywords[word]:
-		msg = only + ": declare anything else outside it"
+		msg = unionBodyOnly + ": declare anything else outside it"
 	case word != "" && strings.HasPrefix(rest, "["):
 		msg = "an alternative in a union's body can't have type parameters or arguments: declare it as a `type` of its own, and name it in `union Name = A | B`"
 	case word != "" && strings.HasPrefix(rest, "("):
-		msg = only + ": write `Name { field: Type }`"
+		msg = unionBodyOnly + ": write `Name { field: Type }`"
 	case word != "" && unionBodyWord.MatchString(rest):
-		msg = only + ": put each on its own line, or separate them with `;`"
+		msg = unionBodyApart
 	default:
-		msg = only
+		msg = unionBodyOnly
 	}
 	c.rejectAtToken(text, msg)
 }
 
-// bracedLen is the length of the braces text starts with and what they hold, or
-// 0 if it starts with none or they aren't closed.
-func bracedLen(text string) int {
-	depth := 0
-	for i := range len(text) {
-		switch text[i] {
-		case '{':
-			depth++
-		case '}':
-			depth--
-		}
-		if depth <= 0 {
-			if i == 0 {
-				return 0
-			}
-			return i + 1
-		}
-	}
-	return 0
-}
-
-// rejectInUnionFields rejects what isn't a field in the braces of an
-// alternative. The text matched is the rest of its line.
-func (c *current) rejectInUnionFields() {
-	const only = "an alternative in a union's body only has fields, each written `name: Type`"
-	const apart = "; for that, declare it as a `type` of its own, and name it in `union Name = A | B`"
-	const more = "; for anything else, declare it as a `type` of its own, and name it in `union Name = A | B`"
+// rejectAfterUnionMember rejects what follows the braces of an alternative. The
+// text matched is the rest of the line.
+func (c *current) rejectAfterUnionMember() {
 	text := string(c.text)
-	word := unionBodyWord.FindString(text)
-	var msg string
-	switch {
-	case strings.HasPrefix(text, ","):
-		msg = "a comma doesn't separate fields: put each on its own line, or separate them with `;`"
-	case strings.HasPrefix(text, `"`):
-		msg = "a field in a union's body can't have a docstring" + apart
-	case strings.HasPrefix(text, "@"):
-		msg = "a field in a union's body can't have directives" + apart
-	case word == "pub", word == "let":
-		msg = fmt.Sprintf("leave out `%s`: an alternative's fields in a union's body are all public", word)
-	case unionFieldType.MatchString(text):
-		// What follows the type isn't part of it.
-		after := text[len(unionFieldType.FindString(text)):]
-		switch i := strings.IndexAny(strings.ReplaceAll(after, "{{", "  "), "=@{"); {
-		case i >= 0 && after[i] == '=':
-			msg = "a field in a union's body can't have a default" + apart
-		case i >= 0 && after[i] == '@':
-			msg = "a field in a union's body can't have directives" + apart
-		default:
-			msg = only + more
-		}
-	case word != "" && strings.TrimLeft(text[len(word):], " \t;}") == "":
-		msg = fmt.Sprintf("field %s needs a type: write `%s: Type`", word, word)
-	default:
-		msg = only + more
+	msg := unionBodyApart
+	if strings.HasPrefix(text, "|") {
+		msg = unionBodyBar
 	}
 	c.rejectAtToken(text, msg)
 }
