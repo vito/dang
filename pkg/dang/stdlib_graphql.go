@@ -102,8 +102,8 @@ func isGraphQLOperation(t hm.Type) bool {
 // A Query or a Mutation is a value as any other: showing one, comparing it or
 // encoding it reads the request it describes and sends nothing. Only run, send
 // or a host does. == compares the stored members, as it does those of any object
-// (see objectsEqual): the API, the document and the variables, and not what sends
-// it or decodes its response.
+// (see comparison.objects): the API, the document and the variables, and not
+// what sends it or decodes its response.
 
 // operationMember is the text of member name of op, a Query or a Mutation.
 func operationMember(op *Object, name string) string {
