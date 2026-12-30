@@ -2,10 +2,10 @@
 
 # Web app reference {#web-apps}
 
-> Meta: how to run a web app, not how to write one, which is
-> [#write-a-web-app]'s; the HTML and Web modules have their own docs in
-> their source. Keep to the two commands, the two modes, and what each needs
-> to be deployed.
+> Meta: a reference for running web apps (the two commands, the two modes, and
+> what each needs to be deployed) and for the patterns apps are written in, such
+> as messages. Writing one step by step is [#write-a-web-app]'s; the HTML and Web
+> modules have their own docs in their source.
 
 A *web app* is a directory module whose components update and view
 themselves Elm-style, with the standard modules `HTML` and `Web` (see
@@ -152,8 +152,8 @@ union Msg {
 }
 ```
 
-The parent's view puts it around what the child's sends, and its `update` around
-what the child's commands answer:
+The parent wraps a counter's messages in `At` in two places: in its view, those the
+counter's view sends, and in its `update`, those the counter's commands answer with:
 
 ```dang
 # in view
@@ -169,6 +169,26 @@ let child(i: Int!, c: Counter!, msg: CounterMsg!): Counter! emits Cmd[Msg!]! {
   }
 }
 ```
+
+An index will do here because counters are only ever added at the end, so each keeps
+its place. In a list whose items can be removed or reordered, an answer may come
+once they have moved, and its index would give it to whichever item is there by
+then. Send an id instead, one that stays with its item and is never reused, and look
+the item up when the message comes:
+
+```dang
+# in the union, with an id in each Counter
+At { id: Int!; msg: CounterMsg! }
+
+# in update; the view and child both wrap with c.id now, not i
+a: At! => {
+  counters = counters.map { c => if (c.id == a.id) { child(c, a.msg) } else { c } }
+}
+```
+
+If the item is gone, none matches, and the message changes nothing. Give the rows a
+`key` as well (see [#web-keys]), but that only keeps the page's elements with their
+items: it doesn't say where a message goes.
 
 **What several messages have in common goes after the `case`.** The todo list
 saves its todos there, if the message changed them:
@@ -193,9 +213,10 @@ update(msg: Msg!): Todos! {
 }
 ```
 
-A new message that changes the todos is saved with no more code, and typing saves
-nothing. `Loaded` changes them too, but returns first: what was just loaded is
-stored already.
+A new message whose arm assigns `todos`, as `Remove`'s does, and doesn't return is
+saved with no more code, and typing saves nothing. A `return` in an arm skips what
+follows the `case`. `Loaded` returns for that reason: it changes the todos too, but
+what was just loaded is stored already.
 
 **A message is a value,** so a test can send one, compare it and print it, with no
 browser:
@@ -213,9 +234,13 @@ the view's handlers and the commands' blocks make messages of.
 
 Some things need no message of their own:
 
-- **A long arm** can call a method of the component that returns `self`, as `Look`
-  and `Retry` both do in `demos/web/sightings`. The message still says what
-  happened, and the method what to do.
+- **A long arm** can leave its work to a method that returns the changed component,
+  and return that: `r: Retry! => return look`, in `demos/web/sightings`. Don't call
+  it without the `return`: `look` would still send its request, but what it changed
+  would be lost. Since `return` also skips what follows the `case`, don't use it
+  where a shared save should run. There, assign what changed and let the arm end, as
+  the todo list's `Remove` does. A method can still do the work, by returning the new
+  value: `r: Remove! => { todos = without(r.id) }`.
 - **Many fields edited alike** can share one message that says which,
   `Edit { field: Field!; text: String! }`, with `Field` an enum. Where the fields do
   different things, a message for each is easier to read.
