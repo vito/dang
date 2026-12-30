@@ -27,12 +27,17 @@ path in it, and only query to fill in.
 Any response is the answer, a 404 or a 500 too. Without a whole one within
 timeoutMs, it is a HostError, for rescuing, whose name says why:
 
-- RequestError: path or timeoutMs isn't one this takes, or what post is to send
-  isn't JSON. Nothing was sent.
+- RequestError: path or timeoutMs isn't one this takes, what post is to send
+  isn't JSON, or the page is busy (see below). Nothing was sent, nor will be.
 - NetworkError: no response came, or it was cut off.
 - TimeoutError: the response wasn't all here in time. The page stops waiting,
   and closes the request.
 - RedirectError: the service sent the page elsewhere, which it doesn't follow.
+
+A page waits for at most four requests of this library's at once, three of them
+gets, so that slow reads leave room for a post, and for the page's own events.
+One more is a RequestError at once: it isn't kept to send later. One that an app
+no longer wants counts until it is answered, or its time is up.
 """
 get(
   path: String!,

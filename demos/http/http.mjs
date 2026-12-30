@@ -13,6 +13,15 @@ export const post = ({ path, bodyJSON, timeoutMs }) => {
   return send("POST", path, [], timeoutMs, bodyJSON);
 };
 
+// The requests on their way from this page, and how many there may be. A browser
+// has six connections to a server over HTTP/1.1, and keeps what is past them
+// waiting: a save behind six slow reads, and with dang serve --server what the
+// visitor types. So one too many isn't sent, nor kept to send later, and one of
+// the four is only for a write.
+const active = { GET: 0, POST: 0 };
+const MOST = 4;
+const MOST_READS = 3;
+
 async function send(method, path, query, timeoutMs, body) {
   const url = target(path);
   url.search = new URLSearchParams(query);
@@ -22,6 +31,11 @@ async function send(method, path, query, timeoutMs, body) {
   if (body !== undefined) headers["Content-Type"] = "application/json";
 
   const what = `${method} ${path}`;
+  if (active.GET + active.POST >= MOST || (method === "GET" && active.GET >= MOST_READS)) {
+    throw failure("RequestError", `${what}: not sent, as the page is busy waiting for other requests`);
+  }
+  // Nothing from here to the try may throw: its finally gives the place back.
+  active[method]++;
   const abort = new AbortController();
   // Until the body is read, not only until the response starts.
   let late = false;
@@ -48,6 +62,7 @@ async function send(method, path, query, timeoutMs, body) {
     throw failure("NetworkError", res ? `${what}: the response, a ${res.status}, was cut off` : `${what}: no response`);
   } finally {
     clearTimeout(timer);
+    active[method]--;
   }
   throw failure("RedirectError", `${what}: redirected, which isn't followed`);
 }
