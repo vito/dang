@@ -1,0 +1,11 @@
+[1m[31mError:[0m syntax error: a union has no fields or methods of its own: put them in the braces of an alternative
+  [2m[34m--> errors/union_body_method.dang:8:3[0m
+ [2m    |[0m
+ [2m  6 |     ok: Boolean! { code == 0 }[0m
+ [2m  7 |   }[0m
+ [2m[34m[1m  8 | [0m  describe(prefix: String!): String! { prefix }
+[2m         [31m^^^^^^^^[0m
+ [2m  9 | }[0m
+ [2m 10 | [0m
+ [2m    |[0m
+

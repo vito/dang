@@ -1,0 +1,26 @@
+2 inference errors:
+
+Error 1:
+[1m[31mError:[0m Started is already declared (b_types.dang:1), and union Event declares a new type Started here: give it another name, or make a union of existing types with `union Event = Started | ...`
+  [2m[34m--> errors/union_body_collisions_files/a_events.dang:2:3[0m
+ [2m    |[0m
+ [2m  1 | union Event {[0m
+ [2m[34m[1m  2 | [0m  Started
+[2m         [31m^^^^^^^[0m
+ [2m  3 |   Done { code: Int! }[0m
+ [2m  4 | }[0m
+ [2m    |[0m
+
+
+Error 2:
+[1m[31mError:[0m Done is already declared (a_events.dang:3), and union Outcome declares a new type Done here: give it another name, or make a union of existing types with `union Outcome = Done | ...`
+  [2m[34m--> errors/union_body_collisions_files/b_types.dang:4:3[0m
+ [2m    |[0m
+ [2m  2 | [0m
+ [2m  3 | union Outcome {[0m
+ [2m[34m[1m  4 | [0m  Done { code: Int! }
+[2m         [31m^^^^[0m
+ [2m  5 |   Lost[0m
+ [2m  6 | }[0m
+ [2m    |[0m
+

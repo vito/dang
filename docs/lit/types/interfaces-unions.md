@@ -290,6 +290,116 @@ union Feeling = Cat | Mood
 union Aquarium = Cat | Fish
 ```
 
+### Declaring the members too {#union-bodies}
+
+When a set of types only makes sense together, a union can declare them in
+its body. Each member is written like a type, without the word `type`, and
+one that holds nothing needs no braces:
+
+```dang
+union Event {
+  Started
+  DownloadProgress { percent: Int!; url: String! }
+  BuildProgress { percent: Int!; step: String! }
+
+  """
+  Something worth telling.
+  """
+  Log {
+    message: String!
+    level: Int! = 0
+
+    label: String! { `${level}: ${message}` }
+  }
+}
+
+let events: [Event!]! = [
+  Started,
+  DownloadProgress(40, "dang.dev"),
+  Log("compiled"),
+]
+
+events.map { event =>
+  case (event) {
+    s: Started! => "started"
+    d: DownloadProgress! => `${d.url}: ${d.percent}%`
+    b: BuildProgress! => `${b.step}: ${b.percent}%`
+    l: Log! => l.label
+  }
+}
+```
+
+That is short for declaring each type beside the union and then naming them
+all, and means exactly the same:
+
+```dang-static
+type Started {}
+type DownloadProgress { percent: Int!; url: String! }
+type BuildProgress { percent: Int!; step: String! }
+
+"""
+Something worth telling.
+"""
+type Log {
+  message: String!
+  level: Int! = 0
+
+  label: String! { `${level}: ${message}` }
+}
+
+union Event = Started | DownloadProgress | BuildProgress | Log
+```
+
+So the members are ordinary types, not nested in `Event`: write
+`DownloadProgress(40, "dang.dev")`, not `Event.DownloadProgress(…)`. Another
+union can take some of them:
+
+```dang
+union Percents = DownloadProgress | BuildProgress
+
+percent(p: Percents!): Int! {
+  case (p) {
+    d: DownloadProgress! => d.percent
+    b: BuildProgress! => b.percent
+  }
+}
+
+percent(BuildProgress(7, "link"))
+```
+
+A name in the body always declares a new type. It never refers to one that
+exists, so it can't be the name of another type or value declared in the same
+scope, which a module's files share:
+
+```dang-failure
+type Circle { radius: Float! }
+union Shape { Circle; Square { side: Float! } }
+```
+
+As with any `type`, a name that is builtin, imported or declared in an outer
+scope can be used again, and means the new type in this one. Directives have
+names of their own: `@done` and a member `done` can go side by side.
+
+The body itself holds nothing but members. Whatever a type may have goes with
+the member it belongs to: docstrings, directives and `implements` before its
+braces, and fields, defaults and methods inside them. The union has no fields
+or methods of its own:
+
+```dang-failure
+union Shape {
+  Square { side: Float! }
+
+  area: Float! { side * side }
+}
+```
+
+Which form to use:
+
+- `union Name { … }` for types that belong to this union, such as the events or messages of one program
+- `union Name = A | B` for types that already exist or stand on their own: ones from an import or another file, ones several unions share, and generic ones. A union with type parameters has no body, and the members in a body take none either
+
+The two don't mix in one union.
+
 ### Discriminating {#discriminating}
 
 ```dang
@@ -353,5 +463,5 @@ JSON.encode(picked)
 | | what it is | members | discriminate with | open to extension |
 |---|---|---|---|---|
 | interface | a shared field contract | object/interface types that *implement* it | `case` type patterns, inline fragments | yes — any type can implement |
-| union | a closed set of object types | object types only, listed explicitly | `case` type patterns, inline fragments | no — fixed member list |
+| union | a closed set of object types | object types only, listed or declared in its body | `case` type patterns, inline fragments | no — fixed member list |
 | enum | a closed set of named constants | bare identifiers (`RED`) | `case` value patterns | no — fixed value list |

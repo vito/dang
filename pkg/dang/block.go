@@ -179,6 +179,7 @@ func (c ClassifiedForms) linkExtensions(ctx context.Context, env hm.Env, fresh h
 // the full program can be checked, such as Dagger self-call bootstrapping.
 func DeclareFormsWithPhases(ctx context.Context, forms []Node, env hm.Env, fresh hm.Fresher) (hm.Type, error) {
 	errs := &InferenceErrors{}
+	checkUnionBodies(errs, forms)
 	classified := classifyForms(forms)
 	// Unqualified imports don't claim the names these forms declare.
 	ctx = withLocalDecls(ctx, forms)
@@ -286,6 +287,7 @@ func EvaluateDeclaredFormsWithPhases(ctx context.Context, forms []Node, scope Va
 // to succeed and providing better error messages showing all problems at once.
 func InferFormsWithPhases(ctx context.Context, forms []Node, env hm.Env, fresh hm.Fresher) (hm.Type, error) {
 	errs := &InferenceErrors{}
+	checkUnionBodies(errs, forms)
 	classified := classifyForms(forms)
 	// Unqualified imports don't claim the names these forms declare.
 	ctx = withLocalDecls(ctx, forms)

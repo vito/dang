@@ -1,0 +1,313 @@
+# A union's body declares a type for each of its alternatives. Everything here
+# is run twice: for the union written with a body, and for one written as what
+# that stands for, types of their own and a union naming them.
+type Short {
+  use(e: Event!): String! {
+    case (e) {
+      i: Idle! => "idle"
+      d: DownloadProgress! => "download ${d.url} ${d.percent}"
+      b: BuildProgress! => "build ${b.step ?? "unknown"} ${b.percent}"
+      l: Log! => "log ${l.lines.join("+")}"
+    }
+  }
+}
+
+# The payload types are declared below, in any order.
+let first: Event! = DownloadProgress(10, "dang.dev")
+
+union Event {
+  # Nothing to say.
+  Idle
+
+  DownloadProgress { percent: Int!; url: String! }
+
+  BuildProgress {
+    percent: Int!
+    step: String # not known yet, maybe
+  }
+
+  Log { lines: [String!]!; from: Source }
+}
+
+type Source {
+  name: String!
+}
+
+type LongIdle {}
+
+type LongDownloadProgress { percent: Int!; url: String! }
+
+type LongBuildProgress { percent: Int!; step: String }
+
+type LongLog { lines: [String!]!; from: Source }
+
+union LongEvent = LongIdle | LongDownloadProgress | LongBuildProgress | LongLog
+
+let useLong(e: LongEvent!): String! {
+  case (e) {
+    i: LongIdle! => "idle"
+    d: LongDownloadProgress! => "download ${d.url} ${d.percent}"
+    b: LongBuildProgress! => "build ${b.step ?? "unknown"} ${b.percent}"
+    l: LongLog! => "log ${l.lines.join("+")}"
+  }
+}
+
+# Constructors take the fields, by position or name; nullable ones may be left
+# out, and one with nothing to give is just named.
+let events: [Event!]! = [
+  first,
+  Idle,
+  BuildProgress(20, "link"),
+  BuildProgress(percent: 30),
+  Log(["a", "b"], Source("tty")),
+]
+let longEvents: [LongEvent!]! = [
+  LongDownloadProgress(10, "dang.dev"),
+  LongIdle,
+  LongBuildProgress(20, "link"),
+  LongBuildProgress(percent: 30),
+  LongLog(["a", "b"], Source("tty")),
+]
+let shown = events.map { e => Short.use(e) }
+assert {
+  shown == [
+    "download dang.dev 10",
+    "idle",
+    "build link 20",
+    "build unknown 30",
+    "log a+b",
+  ]
+}
+assert { shown == longEvents.map { e => useLong(e) } }
+
+# Each is a type like any other: it can be named, held and compared, and has
+# only the fields it declares.
+let idle: Idle! = Idle
+let log: Log! = Log(["x"])
+assert { log.from == null }
+assert { log.lines == ["x"] }
+assert { idle == Idle }
+assert { events[1]! == Idle }
+assert { BuildProgress(1, "a") == BuildProgress(1, "a") }
+assert { BuildProgress(1, "a") != BuildProgress(2, "a") }
+assert { toString(log).replace("Log", "LongLog") == toString(LongLog(["x"])) }
+assert { JSON.encode(log) == JSON.encode(LongLog(["x"])) }
+
+# Same-shaped types stay apart.
+union Pair {
+  Left { value: Int! }
+  Right { value: Int! }
+}
+
+let side(p: Pair!): String! {
+  case (p) {
+    l: Left! => "left"
+    r: Right! => "right"
+  }
+}
+
+assert { [side(Left(1)), side(Right(1))] == ["left", "right"] }
+
+# Some of them may be the alternatives of another union, and implement an
+# interface by their fields.
+union Percents = DownloadProgress | BuildProgress
+
+interface Progress {
+  percent: Int!
+}
+
+let percent(p: Percents!): Int! {
+  case (p) {
+    d: DownloadProgress! => d.percent
+    b: BuildProgress! => b.percent
+  }
+}
+
+assert { percent(BuildProgress(7)) == 7 }
+let widened: Event! = case (DownloadProgress(8, "x") :: Percents!) {
+  d: DownloadProgress! => d :: Event!
+  b: BuildProgress! => b :: Event!
+}
+assert { Short.use(widened) == "download x 8" }
+
+# And they may be extended, as a type declared beside the union can be.
+extend type Log {
+  size: Int! { lines.length }
+}
+
+assert { Log(["a", "b", "c"]).size == 3 }
+
+# Emitted, they are matched by what they are.
+let work: Int! emits Event! {
+  events.each { e => emit e }
+  1
+}
+
+let handled: [String!]! = []
+work handle {
+  p: Percents! => handled += ["${percent(p)}%"]
+  l: Log! => handled += l.lines
+  e: Event! => handled += [Short.use(e)]
+}
+assert { handled == ["10%", "idle", "20%", "30%", "a", "b"] }
+let progress: [Int!]! = []
+{
+  emit BuildProgress(1)
+  emit Log([])
+} handle {
+  p: Progress! => progress += [p.percent]
+} handle {
+  l: Log! => progress += [0]
+}
+assert { progress == [1, 0] }
+
+# What a type may hold, an alternative may: docs, directives, defaults, private and
+# computed fields, methods, callbacks, statics, a constructor, and types of its
+# own. Its braces may be empty too.
+interface Leveled {
+  level: Int!
+}
+
+directive @audited(by: String! = "nobody") on OBJECT | FIELD_DEFINITION
+
+union Entry {
+  """
+  Nothing has been written yet.
+  """
+  Blank {}
+
+  """
+  A line someone wrote.
+  """
+  @audited(by: "ops")
+  Note implements Leveled {
+    """
+    What it says.
+    """
+    message: String!
+    level: Int! @JSON.field(name: "severity") = 0
+    let prefix: String! = "> "
+
+    label: String! { "${level}: ${message}" }
+
+    quote(times: Int! = 1): String! { self.prefix + repeated(times) }
+
+    louder(by: Int!): Note! {
+      level += by
+      self
+    }
+
+    let repeated(times: Int!): String! {
+      [1, 2, 3].map { n => if (n <= times) { message } else { "" } }.join("")
+    }
+  }
+
+  Hook @audited {
+    &run(x: Int!): Int! = { x => x + 1 }
+  }
+
+  Span {
+    from: Int!
+    to: Int!
+
+    self {
+      let made = "spans"
+
+      unit(at: Int!): Span! { Span(at) }
+    }
+
+    new(from: Int!) {
+      self.from = from
+      self.to = from + 1
+      self
+    }
+
+    union Side { Before; After { distance: Int! } }
+
+    side(x: Int!): Side! {
+      if (x < from) { Before :: Side! } else { After(x - from) :: Side! }
+    }
+  }
+}
+
+let entries: [Entry!]! = [Blank, Note("hi", 2), Hook { x => x * 10 }, Span.unit(4)]
+let read = entries.map { entry =>
+  case (entry) {
+    b: Blank! => "blank"
+    n: Note! => n.label
+    h: Hook! => toString(h.run(4))
+    s: Span! => "${s.from}-${s.to}"
+  }
+}
+assert { read == ["blank", "2: hi", "40", "4-5"] }
+assert { Note("hi").level == 0 }
+assert { Note("ab").quote(times: 2) == "> abab" }
+assert { Note("hi", 1).louder(by: 3).label == "4: hi" }
+assert { JSON.encode(Note("hi", 2)).contains("\"severity\":2") }
+assert { Hook.run(1) == 2 }
+let distance = case (Span(3).side(5)) {
+  b: Span.Before! => 0
+  a: Span.After! => a.distance
+}
+assert { distance == 2 }
+let leveled: Leveled! = Note("hi", 7)
+assert { leveled.level == 7 }
+
+# Directives are named apart from types, so one may share a name. A builtin's, or a
+# name from around the scope, may be taken as by any type.
+directive @done(at: Int! = 0) on OBJECT
+
+union Outcome {
+  done
+  Kept @done(at: 3) { count: Int! }
+  Regexp { matched: String! }
+}
+
+let outcomes: [Outcome!]! = [done, Kept(2), Regexp("x")]
+let told = outcomes.map { outcome =>
+  case (outcome) {
+    d: done! => "done"
+    k: Kept! => "kept ${k.count}"
+    r: Regexp! => "matched ${r.matched}"
+  }
+}
+assert { told == ["done", "kept 2", "matched x"] }
+
+type Desk {
+  union Drawer { Empty; Source { drawers: Int! } }
+
+  source: Source! { Source(drawers: 3) }
+}
+
+assert { Desk.source.drawers == 3 }
+assert { Source(name: "outer").name == "outer" }
+
+# All on one line, with a name that is a word of the language elsewhere, and a
+# record and a generic type among the fields.
+type Box[a] { item: a }
+union Tiny { type; Full { box: Box[Int!]!; at: {{x: Int!, y: Int}}! } }
+let tiny: Tiny! = Full(Box(1), {{x: 2, y: null}})
+let sum = case (tiny) {
+  t: type! => 0
+  f: Full! => f.box.item + f.at.x
+}
+assert { sum == 3 }
+
+# In a type's body, for that body.
+type Machine {
+  union State { Off; On { level: Int! } }
+
+  level: Int! {
+    let state: State! = On(3)
+    case (state) {
+      o: Off! => 0
+      o: On! => o.level
+    }
+  }
+}
+
+assert { Machine.level == 3 }
+assert { Machine.On(4).level == 4 }
+
+print(shown)
+print(handled)
