@@ -133,6 +133,10 @@ func (e valueEncoder) encode(val Value) (any, error) {
 			return decodeOrderedJSON([]byte(v.Val))
 		}
 		return v.Val, nil
+	case Callable:
+		// Not left to json.Marshal, which would write an embedder's callable
+		// as its Go fields, whatever they lead to.
+		return nil, fmt.Errorf("cannot marshal function value")
 	default:
 		// A value with no data form of its own encodes as what it marshals
 		// to.

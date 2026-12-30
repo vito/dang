@@ -317,6 +317,10 @@ func (r relabeledCallable) Type() hm.Type {
 	return ft.WithArg(relabelRecord(rec, r.rename))
 }
 
+func (r relabeledCallable) MarshalJSON() ([]byte, error) {
+	return nil, fmt.Errorf("cannot marshal function value")
+}
+
 func (r relabeledCallable) ParameterNames() []string {
 	own := r.Callable.ParameterNames()
 	names := make([]string, len(own))

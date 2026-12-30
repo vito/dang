@@ -112,6 +112,9 @@ type InputObjectConstructor struct {
 
 func (c InputObjectConstructor) Type() hm.Type  { return c.FnType }
 func (c InputObjectConstructor) String() string { return fmt.Sprintf("input:%s", c.TypeName) }
+func (c InputObjectConstructor) MarshalJSON() ([]byte, error) {
+	return nil, fmt.Errorf("cannot marshal constructor value")
+}
 func (c InputObjectConstructor) IsAutoCallable() bool {
 	return canRunWithoutArguments(c.FnType)
 }
@@ -147,6 +150,10 @@ type ScalarConstructor struct {
 func (c ScalarConstructor) Type() hm.Type        { return c.FnType }
 func (c ScalarConstructor) String() string       { return fmt.Sprintf("scalar:%s", c.ScalarType.Named) }
 func (c ScalarConstructor) IsAutoCallable() bool { return false }
+
+func (c ScalarConstructor) MarshalJSON() ([]byte, error) {
+	return nil, fmt.Errorf("cannot marshal constructor value")
+}
 
 func (c ScalarConstructor) ParameterNames() []string {
 	return []string{c.ArgName}
@@ -255,6 +262,10 @@ func (g GraphQLFunction) Type() hm.Type {
 
 func (g GraphQLFunction) String() string {
 	return fmt.Sprintf("gql:%s.%s", g.TypeName, g.Name)
+}
+
+func (g GraphQLFunction) MarshalJSON() ([]byte, error) {
+	return nil, fmt.Errorf("cannot marshal function value")
 }
 
 func (g GraphQLFunction) Call(ctx context.Context, scope ValueScope, args map[string]Value) (Value, error) {
@@ -3574,6 +3585,10 @@ func (b BuiltinFunction) String() string {
 	return fmt.Sprintf("builtin:%s", b.Name)
 }
 
+func (b BuiltinFunction) MarshalJSON() ([]byte, error) {
+	return nil, fmt.Errorf("cannot marshal builtin function value")
+}
+
 func (b BuiltinFunction) Call(ctx context.Context, scope ValueScope, args map[string]Value) (Value, error) {
 	return b.CallFn(ctx, scope, args)
 }
@@ -3645,6 +3660,10 @@ func (c *ConstructorFunction) Type() hm.Type {
 
 func (c *ConstructorFunction) String() string {
 	return fmt.Sprintf("constructor:%s", c.ObjectName)
+}
+
+func (c *ConstructorFunction) MarshalJSON() ([]byte, error) {
+	return nil, fmt.Errorf("cannot marshal constructor value")
 }
 
 func (c *ConstructorFunction) Call(ctx context.Context, scope ValueScope, args map[string]Value) (Value, error) {
