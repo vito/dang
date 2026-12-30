@@ -292,6 +292,24 @@ func createValueNode(val Value) *ValueNode {
 // of a binding). To compare GraphQL objects as the *same server entity*,
 // compare an identifying field explicitly, e.g. a.id == b.id.
 func valuesEqual(left, right Value) bool {
+	var c comparison
+	return c.values(left, right)
+}
+
+// comparison is one run of valuesEqual, over everything the two values hold.
+//
+// Values can hold themselves, as a type's statics do when one of them is
+// `[self]`. Every way back to a value goes through an object, all else being
+// immutable, so it's enough to notice a pair of objects met before. Such a pair
+// counts as equal: the first difference anywhere ends the comparison, so if the
+// pair has one, the visit that recorded it finds it.
+type comparison struct {
+	// met are the pairs of objects compared so far, or being compared.
+	met map[[2]*Object]struct{}
+}
+
+// values is valuesEqual within c.
+func (c *comparison) values(left, right Value) bool {
 	// Handle null values
 	_, leftIsNull := left.(NullValue)
 	_, rightIsNull := right.(NullValue)
@@ -355,7 +373,7 @@ func valuesEqual(left, right Value) bool {
 				return false
 			}
 			for i := range l.Elements {
-				if !valuesEqual(l.Elements[i], r.Elements[i]) {
+				if !c.values(l.Elements[i], r.Elements[i]) {
 					return false
 				}
 			}
@@ -368,7 +386,7 @@ func valuesEqual(left, right Value) bool {
 			}
 			for k, lv := range l.Entries {
 				rv, ok := r.Entries[k]
-				if !ok || !valuesEqual(lv, rv) {
+				if !ok || !c.values(lv, rv) {
 					return false
 				}
 			}
@@ -376,9 +394,9 @@ func valuesEqual(left, right Value) bool {
 		}
 	case *Object:
 		// Value semantics for anonymous records, nominal identity for named
-		// types. See objectsEqual and issue #150.
+		// types. See comparison.objects and issue #150.
 		if r, ok := right.(*Object); ok {
-			return objectsEqual(l, r)
+			return c.objects(l, r)
 		}
 	case GraphQLValue:
 		// Reference equality: a GraphQL object's identity is its query chain,
@@ -399,7 +417,7 @@ func valuesEqual(left, right Value) bool {
 	return false
 }
 
-// objectsEqual compares two *Object values: structural value semantics for
+// objects compares two *Object values: structural value semantics for
 // anonymous records ({{…}} literals and .{{…}} selections), nominal identity
 // for named types. See issue #150.
 //
@@ -419,8 +437,9 @@ func valuesEqual(left, right Value) bool {
 // written back). Fields are resolved across the copy-on-write Parent chain
 // without forcing pending initializers, so the comparison stays pure — no ctx,
 // no I/O, no error path (the #145 constraint that keeps case/contains/uniq
-// usable).
-func objectsEqual(l, r *Object) bool {
+// usable). Two objects that hold themselves are equal unless some field differs
+// (see comparison).
+func (c *comparison) objects(l, r *Object) bool {
 	if l == r {
 		// Same instance: fast path.
 		return true
@@ -442,6 +461,14 @@ func objectsEqual(l, r *Object) bool {
 		// sameFieldNames).
 		return false
 	}
+	pair := [2]*Object{l, r}
+	if _, met := c.met[pair]; met {
+		return true
+	}
+	if c.met == nil {
+		c.met = map[[2]*Object]struct{}{}
+	}
+	c.met[pair] = struct{}{}
 	// Shapes match (so both modules declare the same fields). Compare each
 	// declared data field's stored value.
 	for name, scheme := range lt.Bindings(PrivateVisibility) {
@@ -460,7 +487,7 @@ func objectsEqual(l, r *Object) bool {
 		if lfound != rfound {
 			return false
 		}
-		if lfound && !valuesEqual(lv, rv) {
+		if lfound && !c.values(lv, rv) {
 			return false
 		}
 	}

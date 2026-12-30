@@ -1,0 +1,114 @@
+# A type's statics can hold themselves: `self` in a `self { }` block is the
+# namespace being built. A type declared in a block gets a new namespace each
+# time the block runs, all of one type, so `==` compares those by their fields.
+# Two that hold themselves are equal unless some field differs.
+
+# --- no difference: equal ---
+let listed = [1, 2].map { n =>
+  type Inner {
+    self {
+      pub xs = [self]
+    }
+
+    y: Int! = 2
+  }
+
+  Inner.xs
+}
+
+assert { listed[0] == listed[0] }
+assert { listed[0] == listed[1] }
+assert { listed[1] == listed[0] }
+assert { !(listed[0] != listed[1]) }
+
+# --- a difference only after the cycle ---
+# `last` has no declared type, so it is compared after `xs`.
+let tagged = [1, 2, 1].map { n =>
+  type Inner {
+    self {
+      pub xs = [self]
+      pub last = n
+    }
+
+    y: Int! = 2
+  }
+
+  Inner.xs
+}
+
+assert { tagged[0] != tagged[1] }
+assert { tagged[1] != tagged[0] }
+assert { tagged[0] == tagged[2] }
+
+# A namespace found equal to one is still compared with the next.
+assert { [tagged[0], tagged[0]] == [tagged[2], tagged[2]] }
+assert { [tagged[0], tagged[0]] != [tagged[2], tagged[1]] }
+assert { [tagged[0], tagged[0]] != [tagged[1], tagged[2]] }
+assert { [tagged[0], tagged[1]] != [tagged[2], tagged[2]] }
+
+# --- everything else that compares ---
+assert { [tagged[1], tagged[2]].contains(tagged[0]) }
+assert { ![tagged[1]].contains(tagged[0]) }
+assert { tagged.indexOf(tagged[2]!) == 0 }
+assert { tagged.indexOf(tagged[1]!) == 1 }
+assert { tagged.uniq.length == 2 }
+assert { listed.uniq.length == 1 }
+
+let matched = case (tagged[0]) {
+  tagged[1] => "second"
+  tagged[2] => "third"
+  else => "none"
+}
+assert { matched == "third" }
+
+# --- held through a map, and through a record ---
+let mapped = [1, 2, 1].map { n =>
+  type Inner {
+    self {
+      pub byName = ["me": self]
+      pub last = n
+    }
+
+    y: Int! = 2
+  }
+
+  Inner.byName
+}
+
+assert { mapped[0] == mapped[2] }
+assert { mapped[0] != mapped[1] }
+
+let recorded = [1, 2, 1].map { n =>
+  type Inner {
+    self {
+      pub held = {{me: self}}
+      pub last = n
+    }
+
+    y: Int! = 2
+  }
+
+  Inner.held
+}
+
+assert { recorded[0] == recorded[2] }
+assert { recorded[0] != recorded[1] }
+
+# --- several ways back, holding a different number of them ---
+let counted = [1, 2, 1].map { n =>
+  type Inner {
+    self {
+      pub xs = [self]
+      pub more = if (n == 1) { [self, self] } else { [self] }
+    }
+
+    y: Int! = 2
+  }
+
+  Inner.xs
+}
+
+assert { counted[0] == counted[2] }
+assert { counted[0] != counted[1] }
+
+print("Equality cycle tests passed!")

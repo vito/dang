@@ -934,7 +934,7 @@ scope is private to one goroutine; at eval use `namespaceModuleOf`, which
 never creates one.
 
 Runtime value equality must **not** route through `Type.Eq`.
-`objectsEqual` (`ast.go`, behind `valuesEqual`'s `*Object` case, used by
+`comparison.objects` (`ast.go`, behind `valuesEqual`'s `*Object` case, used by
 `==`/`case`/`contains`/`uniq`) instead gates on the module directly: both
 anonymous → structural `AsRecord().Eq`; either named → **pointer** comparison
 of the `*Type`s. That keeps `==` commutative (a named-vs-anonymous compare can't
@@ -942,7 +942,9 @@ flip on operand order) and nominal (distinct `*Type`s, even same-named ones
 from different namespaces, never match). It then compares stored data fields via
 `lookupValue` **without forcing** — pending initializers and computed `{ }`
 members (function-typed in the module) are skipped, so the comparison stays pure
-(no `ctx`, no I/O, no error path). See issue #150.
+(no `ctx`, no I/O, no error path). See issue #150. A pair of objects already met
+in the same comparison counts as equal, so namespaces that hold themselves
+(`self { let xs = [self] }`) compare without recursing forever.
 
 ## Scalar bodies and the Dang-source prelude
 

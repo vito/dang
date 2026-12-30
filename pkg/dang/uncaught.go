@@ -131,7 +131,7 @@ func errorSummary(raised *RaisedError) string {
 
 // writeErrorFields prints the error's public stored data fields (everything
 // except message, methods, and computed members), using lookupValue so
-// pending initializers are never forced. This mirrors objectsEqual's
+// pending initializers are never forced. This mirrors comparison.objects'
 // non-forcing walk.
 func writeErrorFields(out *strings.Builder, val Value) {
 	obj, ok := val.(*Object)
