@@ -101,28 +101,46 @@
     "template-interpolation": {
       "begin": "(?<!\\\\)\\$\\{",
       "beginCaptures": {
-        "0": { "name": "punctuation.section.interpolation.begin.dang" }
+        "0": { "name": "punctuation.section.interpolation.begin.dang punctuation.definition.template-expression.begin.dang" }
       },
       "end": "\\}",
       "endCaptures": {
-        "0": { "name": "punctuation.section.interpolation.end.dang" }
+        "0": { "name": "punctuation.section.interpolation.end.dang punctuation.definition.template-expression.end.dang" }
       },
-      "name": "meta.interpolation.dang",
+      "name": "meta.interpolation.dang meta.template.expression.dang",
       "patterns": [
+        { "include": "#interpolation-block" },
         { "include": "$self" }
       ]
     },
     "string-interpolation": {
+      "comment": "A `\"` with neither a closing `\"` nor a `${` after it on its line can't open a string, so it ends an unclosed `${...}`.",
       "begin": "\\$\\{",
       "beginCaptures": {
-        "0": { "name": "punctuation.section.interpolation.begin.dang" }
+        "0": { "name": "punctuation.section.interpolation.begin.dang punctuation.definition.template-expression.begin.dang" }
       },
-      "end": "\\}",
+      "end": "\\}|(?=\"(?:[^\"$]|\\$(?!\\{))*$)",
       "endCaptures": {
-        "0": { "name": "punctuation.section.interpolation.end.dang" }
+        "0": { "name": "punctuation.section.interpolation.end.dang punctuation.definition.template-expression.end.dang" }
       },
-      "name": "meta.interpolation.dang",
+      "name": "meta.interpolation.dang meta.template.expression.dang",
       "patterns": [
+        { "include": "#interpolation-block" },
+        { "include": "$self" }
+      ]
+    },
+    "interpolation-block": {
+      "comment": "Pairs the braces of blocks and objects inside `${...}`, so that only its own `}` ends it. Ends at a stray `\"` too, as `string-interpolation` does.",
+      "begin": "\\{",
+      "beginCaptures": {
+        "0": { "name": "punctuation.bracket.dang" }
+      },
+      "end": "\\}|(?=\"(?:[^\"$]|\\$(?!\\{))*$)",
+      "endCaptures": {
+        "0": { "name": "punctuation.bracket.dang" }
+      },
+      "patterns": [
+        { "include": "#interpolation-block" },
         { "include": "$self" }
       ]
     },
