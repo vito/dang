@@ -197,7 +197,13 @@
     "keyword-control": {
       "patterns": [
         {
-          "match": "\\b(type|interface|union|implements|enum|scalar|fragment|if|else|break|continue|case|assert|directive|on|import|new|and|or|rescue|raise|return|emit|emits|handle)\\b",
+          "comment": "After a single `.` or before a `:`, these are names: `url.fragment`, `type: String`. A `...` doesn't count as a `.`.",
+          "match": "(?<=^|[^.]|\\.\\.)\\b(type|interface|union|implements|enum|scalar|fragment|if|else|break|continue|case|assert|directive|import|new|and|or|rescue|raise|return|emit|emits|handle)\\b(?!:)",
+          "name": "keyword.control.dang"
+        },
+        {
+          "comment": "`on` is a keyword only before a type or directive location: `... on User`, `directive @d on FIELD`. Before a word like `or` it is a name.",
+          "match": "\\bon(?=[ \\t]+(?!(?:and|or|rescue|handle|else|emits|implements)\\b)[A-Za-z_$])",
           "name": "keyword.control.dang"
         },
         {
