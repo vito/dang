@@ -942,17 +942,17 @@ func (g *jsGen) emitNewFactory(c *jsClass, fn *jsFn, sc *jsScope, name string) s
 // takes the default, a constructor's included.
 func (g *jsGen) params(fn *jsFn, sc *jsScope, fb *FunctionBase) string {
 	var names []string
-	for _, a := range fb.Args {
+	bind := func(a *FieldDecl) {
 		js := fn.local(a.Name.Name)
 		v := sc.bind(a.Name.Name, js)
 		v.ref = true
-		names = append(names, js)
+		names = append(names, nullParam(js, a.GetInferredType(), a.Value))
+	}
+	for _, a := range fb.Args {
+		bind(a)
 	}
 	if fb.BlockParam != nil {
-		js := fn.local(fb.BlockParam.Name.Name)
-		v := sc.bind(fb.BlockParam.Name.Name, js)
-		v.ref = true
-		names = append(names, js)
+		bind(fb.BlockParam)
 	}
 	names = append(names, g.bindTypeParams(fn, sc, fb)...)
 	// A default sees the parameters before its own, not its own or later
@@ -969,8 +969,7 @@ func (g *jsGen) params(fn *jsFn, sc *jsScope, fb *FunctionBase) string {
 			continue
 		}
 		if isNullLiteral(a.Value) {
-			// A null default is what a missing argument reads as anyway:
-			// undefined is null to every null check the compiler emits.
+			// What a missing argument is already (see nullParam).
 			dsc.vars[a.Name.Name] = sc.vars[a.Name.Name]
 			continue
 		}
@@ -1000,6 +999,17 @@ func (g *jsGen) params(fn *jsFn, sc *jsScope, fb *FunctionBase) string {
 		g.defaultBlock(fn, dsc, fb.BlockParam.Value, sc.vars[fb.BlockParam.Name.Name].js)
 	}
 	return strings.Join(names, ", ")
+}
+
+// nullParam declares js, a parameter of type t with the default def, if any, in a
+// JS parameter list. One that a call may leave out, with no default but null, is
+// null then and not undefined: passed on, undefined would be an argument left out
+// again, and take the default of the field or parameter it is passed for.
+func nullParam(js string, t hm.Type, def Node) string {
+	if def == nil && isNonNull(hm.ResolveWeak(t)) || def != nil && !isNullLiteral(def) {
+		return js
+	}
+	return js + " = null"
 }
 
 // defaultBlock emits the default block def of the block parameter js, made

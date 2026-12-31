@@ -362,6 +362,7 @@ pass test_nested_type_values_statics.dang
 pass test_non_null_type_params.dang
 pass test_nonlocal_recursion.dang
 pass test_nonnull_assert.dang
+pass test_null_argument_forwarded.dang
 pass test_null_types.dang
 pass test_nullable_args.dang
 pass test_nullable_function_return.dang

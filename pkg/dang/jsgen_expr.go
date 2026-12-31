@@ -1959,10 +1959,13 @@ func (g *jsGen) blockArgFn(fn *jsFn, sc *jsScope, b *BlockArg) string {
 	if b.ImplicitUnderscore && len(names) == 0 {
 		names = []string{"_"}
 	}
-	for _, name := range names {
+	for i, name := range names {
 		js := bfn.local(name)
 		v := bsc.bind(name, js)
 		v.ref = true
+		if i < len(b.ExpectedParamTypes) && b.ExpectedParamTypes[i] != nil {
+			js = nullParam(js, b.ExpectedParamTypes[i], nil)
+		}
 		params = append(params, js)
 	}
 	g.functionBody(bfn, bsc, b.BodyNode)
