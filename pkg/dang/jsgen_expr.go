@@ -2546,6 +2546,11 @@ func (g *jsGen) namespaceSelection(fn *jsFn, sc *jsScope, o *ObjectSelection) st
 			nodes[i] = sel
 		}
 		if f.Selection != nil {
+			if len(f.Selection.InlineFragments) > 0 {
+				// As off a value (see selectFields): the interpreter has no
+				// answer for it.
+				return g.failAt(f.Selection, "nested inline fragments (... on T) on values are not supported")
+			}
 			inner := *f.Selection
 			inner.Receiver = nodes[i]
 			nodes[i] = &inner
