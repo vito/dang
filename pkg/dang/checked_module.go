@@ -161,7 +161,7 @@ func (p *queryPlan) operationOf(module string) GraphQLOperation {
 // and what it reaches of the modules it imports.
 func (m *CheckedModule) GraphQLRuns() []*SourceLocation {
 	g := newJSGen(JSOptions{})
-	_, _ = g.program(m.files, false)
+	_, _ = g.program(m.files)
 	var locs []*SourceLocation
 	for _, n := range g.gqlRuns {
 		loc := n.GetSourceLocation()

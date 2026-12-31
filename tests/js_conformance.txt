@@ -477,6 +477,8 @@ pass test_toplevel_source_order.dang
 pass test_toplevel_source_order_block_import.dang
 pass test_toplevel_source_order_dir
 pass test_toplevel_source_order_lets.dang
+pass test_toplevel_writes_in_blocks.dang
+pass test_toplevel_writes_in_blocks_dir
 pass test_tostring.dang
 pass test_triple_quote_strings.dang
 pass test_type_hints.dang

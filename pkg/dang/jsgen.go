@@ -158,7 +158,7 @@ func CompileJS(ctx context.Context, path string, opts JSOptions) (string, error)
 	g := newJSGen(opts)
 	for {
 		g.host = checked.host
-		out, err := g.program(blocks, !info.IsDir())
+		out, err := g.program(blocks)
 		if g.recordTypes == g.needsTypes && g.passSites == g.needsSites && g.nameFns == g.needsNames && g.fuseBytes == g.needsFuse && g.blockExprs == g.needsExprs {
 			return out, err
 		}
@@ -192,11 +192,11 @@ type jsModule struct {
 	// deps are the native modules its files import, in the order they
 	// import them (files in name order), and load the function loading it
 	// (see emitLoad), once used.
-	deps   []*jsModule
-	load   *jsDecl
-	script bool
-	// assigned are the names that statements in the module assign: a
-	// function declared under one may be replaced by another.
+	deps []*jsModule
+	load *jsDecl
+	// assigned are the names that statements in the module assign, in a
+	// block too: a function declared under one may be replaced by another,
+	// and a constant isn't one.
 	assigned map[string]bool
 }
 
@@ -474,13 +474,12 @@ func isNilNode(n SourceLocatable) bool {
 
 // addModule registers a module and, recursively, the native modules it
 // imports.
-func (g *jsGen) addModule(name string, files []*FileBlock, script bool) *jsModule {
+func (g *jsGen) addModule(name string, files []*FileBlock) *jsModule {
 	m := &jsModule{
-		id:     len(g.modules),
-		name:   name,
-		files:  files,
-		decls:  map[string]*jsDecl{},
-		script: script,
+		id:    len(g.modules),
+		name:  name,
+		files: files,
+		decls: map[string]*jsDecl{},
 
 		assigned: moduleAssigns(files),
 	}
@@ -547,7 +546,7 @@ func (g *jsGen) refuseProto(n Node) {
 func (g *jsGen) importedModule(n *ImportDecl) *jsModule {
 	sub, ok := g.byDang[n.dangMod]
 	if !ok {
-		sub = g.addModule(n.Name.Name, n.dangMod.blocks, false)
+		sub = g.addModule(n.Name.Name, n.dangMod.blocks)
 		g.byDang[n.dangMod] = sub
 	}
 	return sub
@@ -707,11 +706,11 @@ func isJSConstant(n Node) bool {
 }
 
 // program compiles the main module (and what it imports).
-func (g *jsGen) program(blocks []*FileBlock, script bool) (string, error) {
-	main := g.addModule("main", blocks, script)
+func (g *jsGen) program(blocks []*FileBlock) (string, error) {
+	main := g.addModule("main", blocks)
 	// The Dang-source prelude (Path, URL, ...) is a module every other one
 	// sees; like an import, it contributes what is used.
-	g.prelude = g.addModule("prelude", []*FileBlock{PreludeFile()}, false)
+	g.prelude = g.addModule("prelude", []*FileBlock{PreludeFile()})
 
 	// Everything the main module declares is reachable (it's the API the
 	// host calls); imported modules contribute what is used.
@@ -833,8 +832,8 @@ func (g *jsGen) emitDecl(d *jsDecl) string {
 		fn := g.newFn(nil, d.file, false)
 		v := g.expr(fn, newJSScope(nil), f.Value)
 		decl := "const"
-		if d.mod.script {
-			// A script's statements may reassign it.
+		if d.mod.assigned[d.name] {
+			// A top-level statement, or a block in one, may reassign it.
 			decl = "let"
 		}
 		return fmt.Sprintf("%s %s = %s;\n", decl, d.js, v)

@@ -1,0 +1,83 @@
+# A block in a top-level statement may write the program's top-level bindings,
+# as the statement itself may. See test_toplevel_writes_in_blocks_dir for a
+# module of several files.
+import HTML
+
+let n = 0
+
+let label = "none"
+
+let items = ["a", "b"]
+
+print(items.map { i =>
+  n += 1
+  i
+})
+print(n)
+assert { n == 2 }
+
+# In the children of a tag, however deep.
+print(ul {
+  items.map { i =>
+    n += 1
+    li(i)
+  }
+})
+assert { n == 4 }
+
+print(div {
+  items.map { i =>
+    ul {
+      items.map { j =>
+        n += 1
+        label = i + j
+        li(i + j + toString(n))
+      }
+    }
+  }
+})
+assert { n == 8 }
+assert { label == "bb" }
+
+# A block's own binding of the name, or its parameter, is another.
+items.each { i =>
+  n += 1
+  let n = 100
+  n += 1
+}
+assert { n == 10 }
+
+[50].each { n => label = toString(n) }
+assert { n == 10 }
+assert { label == "50" }
+
+# Written by a statement directly, in a branch, a loop and a rescue.
+n = 1
+assert { n == 1 }
+
+if (n == 1) {
+  items.each { i => n += 10 }
+}
+assert { n == 21 }
+
+loop {
+  n -= 5
+  if (n < 5) {
+    break
+  }
+}
+assert { n == 1 }
+
+print(items.map { i =>
+  n += 1
+  if (n > 2) {
+    raise "stopped at " + i
+  }
+  i
+}.join(",") rescue {
+  e: Error! => {
+    n = 0
+    e.message
+  }
+})
+assert { n == 0 }
