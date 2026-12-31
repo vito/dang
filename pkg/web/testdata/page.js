@@ -16,6 +16,38 @@
 //   reported; warnings: what was warned of; storage: what is stored.
 const vm = require("vm");
 
+// What observes the page hears of all that changes in it, as in a browser: soon
+// after, or at once where it asks (takeRecords).
+class MutationObserver {
+  static all = [];
+  records = [];
+  constructor(heard) {
+    this.heard = heard;
+  }
+  observe(root, { subtree, childList, attributes, characterData }) {
+    if (!(subtree && childList && attributes && characterData)) throw new Error("the stand-in observes all of an element or nothing");
+    this.root = root;
+    MutationObserver.all.push(this);
+  }
+  takeRecords() {
+    return this.records.splice(0);
+  }
+  static changed(target, record) {
+    for (const o of MutationObserver.all) {
+      let n = target;
+      while (n && n !== o.root) n = n.parentNode;
+      if (!n) continue;
+      if (!o.records.length) {
+        queueMicrotask(() => {
+          const records = o.takeRecords();
+          if (records.length) o.heard(records, o);
+        });
+      }
+      o.records.push({ target, attributeName: null, addedNodes: [], removedNodes: [], ...record });
+    }
+  }
+}
+
 const VOID = new Set("area base br col embed hr img input link meta source track wbr".split(" "));
 const ENTITIES = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'" };
 const decode = (s) =>
@@ -32,31 +64,82 @@ class Node {
   get parentElement() {
     return this.parentNode instanceof Element ? this.parentNode : null;
   }
+  get ownerDocument() {
+    return document;
+  }
+  get firstChild() {
+    return this.childNodes[0] ?? null;
+  }
+  get lastChild() {
+    return this.childNodes.at(-1) ?? null;
+  }
+  get nextSibling() {
+    const among = this.parentNode?.childNodes ?? [];
+    return among[among.indexOf(this) + 1] ?? null;
+  }
   appendChild(n) {
-    n.remove();
-    n.parentNode = this;
-    this.childNodes.push(n);
-    return n;
+    return this.insertBefore(n, null);
   }
   insertBefore(n, next) {
-    if (!next) return this.appendChild(n);
     n.remove();
     n.parentNode = this;
-    this.childNodes.splice(this.childNodes.indexOf(next), 0, n);
+    this.childNodes.splice(next ? this.childNodes.indexOf(next) : this.childNodes.length, 0, n);
+    MutationObserver.changed(this, { type: "childList", addedNodes: [n] });
     return n;
   }
   remove() {
     if (!this.parentNode) return;
     this.leave();
-    this.parentNode.childNodes.splice(this.parentNode.childNodes.indexOf(this), 1);
+    const from = this.parentNode;
+    from.childNodes.splice(from.childNodes.indexOf(this), 1);
     this.parentNode = null;
+    MutationObserver.changed(from, { type: "childList", removedNodes: [this] });
   }
   replaceWith(n) {
+    if (typeof n === "string") n = new Text(n);
     n.remove();
     this.leave();
-    this.parentNode.childNodes.splice(this.parentNode.childNodes.indexOf(this), 1, n);
-    n.parentNode = this.parentNode;
+    const from = this.parentNode;
+    from.childNodes.splice(from.childNodes.indexOf(this), 1, n);
+    n.parentNode = from;
     this.parentNode = null;
+    MutationObserver.changed(from, { type: "childList", addedNodes: [n], removedNodes: [this] });
+  }
+  cloneNode(deep) {
+    const n = this.copy();
+    if (deep) for (const c of this.childNodes) n.appendChild(c.cloneNode(true));
+    return n;
+  }
+  isEqualNode(n) {
+    return this.outerHTML === n.outerHTML;
+  }
+  *descendants() {
+    for (const n of this.childNodes) {
+      if (n instanceof Element) {
+        yield n;
+        yield* n.descendants();
+      }
+    }
+  }
+  // Selectors of a tag, ids, classes and attributes, "input.new-todo[type]"; of
+  // one in another, "svg script"; and of any of some, "input, select".
+  querySelector(selector) {
+    const has = (el, p) => {
+      if (p[0] === "#") return el.id === p.slice(1);
+      if (p[0] === ".") return (el.getAttribute("class") ?? "").split(" ").includes(p.slice(1));
+      return el.hasAttribute(p.slice(1, -1));
+    };
+    const matches = (el, steps) => {
+      const [, tag, rest] = /^([\w-]*)((?:[.#][\w-]+|\[[\w-]+\])*)$/.exec(steps.at(-1));
+      const parts = rest.match(/[.#][\w-]+|\[[\w-]+\]/g) ?? [];
+      if ((tag && el.localName !== tag) || !parts.every((p) => has(el, p))) return false;
+      if (steps.length === 1) return true;
+      for (let n = el.parentElement; n; n = n.parentElement) if (matches(n, steps.slice(0, -1))) return true;
+      return false;
+    };
+    const any = selector.split(",").map((s) => s.trim().split(/\s+/));
+    for (const el of this.descendants()) if (any.some((steps) => matches(el, steps))) return el;
+    return null;
   }
   // As in Chromium, a field that was edited and has the focus fires change as
   // it is taken from the page, where it still is then.
@@ -86,7 +169,17 @@ class Text extends Node {
   nodeName = "#text";
   constructor(s) {
     super();
-    this.nodeValue = s;
+    this.data = String(s);
+  }
+  copy() {
+    return new Text(this.data);
+  }
+  get nodeValue() {
+    return this.data;
+  }
+  set nodeValue(s) {
+    this.data = String(s);
+    MutationObserver.changed(this, { type: "characterData" });
   }
   get textContent() {
     return this.nodeValue;
@@ -110,6 +203,14 @@ class Element extends Node {
     });
     if (tag === "template") this.content = new Node();
   }
+  copy() {
+    const el = new Element(this.localName);
+    for (const [name, value] of this.attrs) el.setAttribute(name, value);
+    return el;
+  }
+  get localName() {
+    return this.tagName.toLowerCase();
+  }
   get attributes() {
     return [...this.attrs].map(([name, value]) => ({ name, value }));
   }
@@ -121,9 +222,10 @@ class Element extends Node {
   }
   setAttribute(k, v) {
     this.attrs.set(k, String(v));
+    MutationObserver.changed(this, { type: "attributes", attributeName: k });
   }
   removeAttribute(k) {
-    this.attrs.delete(k);
+    if (this.attrs.delete(k)) MutationObserver.changed(this, { type: "attributes", attributeName: k });
   }
   get id() {
     return this.getAttribute("id") ?? "";
@@ -176,14 +278,6 @@ class Element extends Node {
   focus() {
     document.activeElement = this;
   }
-  *descendants() {
-    for (const n of this.childNodes) {
-      if (n instanceof Element) {
-        yield n;
-        yield* n.descendants();
-      }
-    }
-  }
 }
 
 const dataName = (k) => "data-" + String(k).replace(/[A-Z]/g, (c) => "-" + c.toLowerCase());
@@ -209,14 +303,9 @@ const root = new Element("html");
 const document = {
   activeElement: null,
   createElement: (tag) => new Element(tag),
+  createTextNode: (s) => new Text(s),
   getElementById: (id) => [...root.descendants()].find((el) => el.id === id) ?? null,
-  // Selectors of a tag, ids and classes: "input.new-todo".
-  querySelector: (selector) => {
-    const [, tag, rest] = /^([\w-]*)((?:[.#][\w-]+)*)$/.exec(selector);
-    const parts = rest.match(/[.#][\w-]+/g) ?? [];
-    const has = (el, p) => (p[0] === "#" ? el.id === p.slice(1) : (el.getAttribute("class") ?? "").split(" ").includes(p.slice(1)));
-    return [...root.descendants()].find((el) => (!tag || el.tagName === tag.toUpperCase()) && parts.every((p) => has(el, p))) ?? null;
-  },
+  querySelector: (selector) => root.querySelector(selector),
   get body() {
     return document.querySelector("body");
   },
@@ -240,6 +329,7 @@ const storage = {};
   const page = {
     document,
     Node,
+    MutationObserver,
     effects,
     errors,
     warnings,

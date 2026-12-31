@@ -222,6 +222,13 @@ type Runtime[m] {
     }
   }
 
+  # n as HTML, a part of the view: the page's own client, which shows the view
+  # as the runtime has it (pkg/web/client.js), asks what a View of an app's own
+  # is with this.
+  let markup(n: View[m]!): String! {
+    n.render
+  }
+
   let viewAt(v: Int!): View[m] {
     if (v == version) {
       tree

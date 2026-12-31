@@ -747,6 +747,7 @@ func (g *jsGen) program(blocks []*FileBlock, script bool) (string, error) {
 	out.WriteString(strings.Join(g.typeTests, ""))
 	out.WriteString(g.jsSetup())
 	out.WriteString(strings.Join(g.frags, ""))
+	out.WriteString(g.htmlJS())
 	out.WriteString(stmts)
 	// Exports: the main module's public declarations.
 	out.WriteString("return {\n")
