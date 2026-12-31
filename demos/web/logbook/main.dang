@@ -1,6 +1,6 @@
 import HTML
+import HTTP
 import History
-import Http
 import Layout
 import Page
 import Web
@@ -168,7 +168,7 @@ type Logbook implements Component[Msg!] {
     notice = ""
     let n = attempt
     let query: Map[[String!]!]! = if (place == "") { [:] } else { ["place": [place]] }
-    emit Http.get("/api/sightings", query: query).map { res => read(n, res) }.rescuing { e =>
+    emit HTTP.get("/api/sightings", query: query).map { res => read(n, res) }.rescuing { e =>
       NotListed(n, e.message)
     }
     self

@@ -5,7 +5,7 @@ dang = "2.5"
 path = "../../history"
 
 # Requests of the page's origin.
-[imports.Http]
+[imports.HTTP]
 path = "../../http"
 
 # Focus, scrolling and measurements, once a view is shown.

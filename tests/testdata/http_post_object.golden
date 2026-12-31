@@ -6,9 +6,9 @@ Error 1:
  [2m    |[0m
  [2m  7 | [0m
  [2m  8 | let note = Note("a", Label { n => "no ${n}" })[0m
- [2m[34m[1m  9 | [0mlet named = Http.post("/api/notes", bodyJSON: note)
+ [2m[34m[1m  9 | [0mlet named = HTTP.post("/api/notes", bodyJson: note)
 [2m                                                     [31m^^^^[0m
- [2m 10 | let placed = Http.post("/api/notes", {{note}})[0m
+ [2m 10 | let placed = HTTP.post("/api/notes", {{note}})[0m
  [2m 11 | [0m
  [2m    |[0m
 
@@ -18,8 +18,8 @@ Error 2:
   [2m[34m--> errors/http_post_object/main.dang:10:38[0m
  [2m    |[0m
  [2m  8 | let note = Note("a", Label { n => "no ${n}" })[0m
- [2m  9 | let named = Http.post("/api/notes", bodyJSON: note)[0m
- [2m[34m[1m 10 | [0mlet placed = Http.post("/api/notes", {{note}})
+ [2m  9 | let named = HTTP.post("/api/notes", bodyJson: note)[0m
+ [2m[34m[1m 10 | [0mlet placed = HTTP.post("/api/notes", {{note}})
 [2m                                            [31m^^^^^^^^[0m
  [2m 11 | [0m
  [2m    |[0m

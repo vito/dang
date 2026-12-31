@@ -2,15 +2,15 @@
 // answers with what came back, as data.
 
 export const get = ({ path, query, timeoutMs }) => send("GET", path, query, timeoutMs);
-export const post = ({ path, bodyJSON, timeoutMs }) => {
+export const post = ({ path, bodyJson, timeoutMs }) => {
   // Only checked: it is sent as it was written. What is wrong with it isn't said,
   // since that would quote it.
   try {
-    JSON.parse(bodyJSON);
+    JSON.parse(bodyJson);
   } catch {
-    throw failure("RequestError", "bodyJSON must be JSON text");
+    throw failure("RequestError", "bodyJson must be JSON text");
   }
-  return send("POST", path, [], timeoutMs, bodyJSON);
+  return send("POST", path, [], timeoutMs, bodyJson);
 };
 
 // The requests on their way from this page, and how many there may be. A browser

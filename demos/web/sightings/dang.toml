@@ -1,5 +1,5 @@
 dang = "2.5"
 
 # Requests of the page's origin.
-[imports.Http]
+[imports.HTTP]
 path = "../../http"

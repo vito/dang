@@ -1,5 +1,5 @@
 import HTML
-import Http
+import HTTP
 import Web
 
 # Birds seen, by place, which a service on the page's origin keeps. It answers
@@ -18,12 +18,12 @@ type Refusal { reason: String! }
 # The requests, each to a path of its own: what is typed only fills them in.
 let fetching(places: String!): Cmd[Response!]! {
   let named = places.split(",").map { p => p.trimSpace }.reject { p => p == "" }
-  Http.get("/api/sightings", query: ["place": named])
+  HTTP.get("/api/sightings", query: ["place": named])
 }
 
 # The service gets these three, whatever else a draft may come to hold.
 let posting(key: String!, species: String!, place: String!): Cmd[Response!]! {
-  Http.post("/api/sightings", bodyJSON: JSON.encode({{key, species, place}}))
+  HTTP.post("/api/sightings", bodyJson: JSON.encode({{key, species, place}}))
 }
 
 union Msg {

@@ -17,7 +17,7 @@ type Response {
 
 """
 The command getting path, with query's values, each name's in order:
-`Http.get("/api/sightings", query: ["place": ["pond", "wood"]])` asks for
+`HTTP.get("/api/sightings", query: ["place": ["pond", "wood"]])` asks for
 /api/sightings?place=pond&place=wood.
 
 path is one of the page's origin, whole and as it is sent, "/api/sightings":
@@ -53,14 +53,14 @@ get(
 }
 
 """
-The command posting bodyJSON, JSON text, to path, once and as it is written. path,
+The command posting bodyJson, JSON text, to path, once and as it is written. path,
 timeoutMs, the answer and the errors are as get's.
 
 It takes text, not a value to encode, for the caller to say what is sent. Give
 apps a function that takes what the service needs, and encodes a record of it:
 
     let posting(key: String!, species: String!): Cmd[Response!]! {
-      Http.post("/api/sightings", bodyJSON: JSON.encode({{key, species}}))
+      HTTP.post("/api/sightings", bodyJson: JSON.encode({{key, species}}))
     }
 
 JSON.encode of an object instead has its let fields too, and leaves out any
@@ -73,8 +73,8 @@ A browser may still send it twice by itself, where a connection it used before
 is cut without a response. If that matters, send a key made for this command
 (UUID.v4), and have the service keep what comes with one key once.
 """
-post(path: String!, bodyJSON: String!, timeoutMs: Int! = 30000): Cmd[Response!]! {
-  hostCommand("./http.mjs", "post", {{path, bodyJSON, timeoutMs}}, rendered: false) { r =>
+post(path: String!, bodyJson: String!, timeoutMs: Int! = 30000): Cmd[Response!]! {
+  hostCommand("./http.mjs", "post", {{path, bodyJson, timeoutMs}}, rendered: false) { r =>
     r :: Response!
   }
 }
