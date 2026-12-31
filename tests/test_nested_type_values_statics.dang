@@ -1,7 +1,8 @@
 # The statics of a type that another type's body imports, read through that type.
 # Naming Report runs nothing, so they are unavailable until something has
-# imported Lib: constructing a Report, say. The program itself must not import
-# Lib, which would make them available from the start.
+# imported Lib: constructing a Report, say. No file of the program may import Lib
+# at its top level, which would make them available from the start (see
+# test_nested_type_values_statics_files).
 type Report {
   import Lib
 

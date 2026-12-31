@@ -1,0 +1,6 @@
+import Lib
+
+# As in the file that imports it itself.
+assert { answer == 42 }
+assert { toString(Report.Lib.LibPoint.origin) == "LibPoint(x: 0, y: 0)" }
+assert { Report.Lib.LibLamp.label == "40W" }

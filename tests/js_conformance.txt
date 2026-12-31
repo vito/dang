@@ -361,6 +361,7 @@ compile test_nested_type_values_body_import.dang: Report.answer is not supported
 pass test_nested_type_values_import.dang
 compile test_nested_type_values_scalar.dang: W.Id is not supported by the JS backend: it is no field or method, but a scalar or an import's name in the type's body
 pass test_nested_type_values_statics.dang
+pass test_nested_type_values_statics_files
 pass test_non_null_type_params.dang
 pass test_nonlocal_recursion.dang
 pass test_nonnull_assert.dang
