@@ -418,6 +418,53 @@ func TestJSRefusesNestedGraphQLImports(t *testing.T) {
 	}
 }
 
+// TestJSRefusesBodyNames: a name in a type's body that has no value in JS, read
+// off a value of the type, doesn't compile, each on its own: read, it would be
+// undefined, and called, raise an error that a rescue catches. Each program runs
+// in the interpreter.
+func TestJSRefusesBodyNames(t *testing.T) {
+	lib, err := filepath.Abs("importlib")
+	if err != nil {
+		t.Fatal(err)
+	}
+	const imports = "type T {\n  import Lib\n\n  x: Int! = 1\n}\n\n"
+	const statics = "type T {\n  self {\n    import Lib\n\n    x: Int! = 1\n  }\n}\n\n"
+	for name, tc := range map[string]struct{ src, refused string }{
+		"scalar":                    {"type T {\n  scalar Id\n\n  x: Int! = 1\n}\n\nprint(T.Id)\n", "T.Id"},
+		"scalar selected":           {"type T {\n  scalar Id\n\n  x: Int! = 1\n}\n\nprint(T.{{Id, x}})\n", "T.Id"},
+		"import":                    {imports + "print(T.Lib)\n", "T.Lib"},
+		"import's member":           {imports + "print(T.Lib.answer)\n", "T.Lib"},
+		"imported value":            {imports + "print(T.answer)\n", "T.answer"},
+		"imported enum value":       {imports + "print(T.RED)\n", "T.RED"},
+		"imported type":             {imports + "print(T.Dog)\n", "T.Dog"},
+		"imported type called":      {imports + "print(toString(T.LibPoint(1, 2)) rescue \"rescued\")\n", "T.LibPoint"},
+		"imported by statics":       {statics + "print(T.answer)\n", "T.answer"},
+		"type called by statics":    {statics + "print(toString(T.LibPoint(1, 2)) rescue \"rescued\")\n", "T.LibPoint"},
+		"imported value, selected":  {imports + "print(T.{{answer, x}})\n", "T.answer"},
+		"imported type, in a list":  {imports + "print([T].{{Dog}})\n", "T.Dog"},
+		"imported type in a method": {"type T {\n  import Lib\n\n  x: Int! = 1\n\n  dog: String! { toString(self.Dog) }\n}\n\nprint(T.dog)\n", "T.Dog"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			ctx := context.Background()
+			dir := t.TempDir()
+			if err := os.WriteFile(filepath.Join(dir, "dang.toml"), []byte(fmt.Sprintf("[imports.Lib]\npath = %q\n", lib)), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			file := filepath.Join(dir, "main.dang")
+			if err := os.WriteFile(file, []byte(tc.src), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			if err := dang.RunFile(ioctx.StdoutToContext(ctx, &bytes.Buffer{}), file, false); err != nil {
+				t.Fatalf("interpreter: %v", err)
+			}
+			_, err := dang.CompileJS(ctx, file, dang.JSOptions{})
+			if want := tc.refused + " is not supported by the JS backend"; err == nil || !strings.Contains(err.Error(), want) {
+				t.Fatalf("want it refused with %q, got %v", want, err)
+			}
+		})
+	}
+}
+
 // TestJSRefusesProto: a member named __proto__, which in JS is what an object
 // inherits from, doesn't compile, wherever it is named.
 func TestJSRefusesProto(t *testing.T) {

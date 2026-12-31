@@ -312,6 +312,12 @@ func (c *jsClass) isNested(name string) bool {
 	return false
 }
 
+// isMethod reports whether the class has a method under name: one the type
+// declares, or the constructor of a type declared in its body.
+func (c *jsClass) isMethod(name string) bool {
+	return c.methods[name] != nil || c.isNested(name)
+}
+
 // isGetterFn reports whether a member is a zero-parameter computed member,
 // emitted as a getter.
 func isGetterFn(f *FunDecl) bool {

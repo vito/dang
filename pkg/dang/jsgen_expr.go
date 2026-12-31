@@ -805,6 +805,9 @@ func (g *jsGen) member(sc *jsScope, n SourceLocatable, recv string, c *jsClass, 
 		}
 		return read
 	}
+	if !c.isMethod(name) {
+		return g.bodyName(sc, n, recv, c, name)
+	}
 	if c.getter(name) {
 		if called {
 			return recv + jsMember(name)
@@ -820,6 +823,31 @@ func (g *jsGen) member(sc *jsScope, n SourceLocatable, recv string, c *jsClass, 
 		return "((...a) => self" + jsMember(name) + "(...a))"
 	}
 	return "$bind(" + recv + ", " + jsQuote(name) + ")"
+}
+
+// bodyName reads name off recv, a value of c's type, where it is no field or
+// method of it but a name that the type's body declares or imports: an enum,
+// interface or union is its namespace, the one the body's code sees. recv runs
+// all the same, for what it does. Anything else is refused: JS's object has no
+// such member, and reading it would give undefined.
+func (g *jsGen) bodyName(sc *jsScope, n SourceLocatable, recv string, c *jsClass, name string) string {
+	var ref jsRef
+	if v, ok := c.inner[name]; ok {
+		ref = v.target()
+	} else {
+		ref, _ = importedName(c.imports, name)
+	}
+	if ref.kind == refTop {
+		switch ref.decl.kind {
+		case jsDeclEnum, jsDeclNS:
+			ns := g.topRef(sc, n, ref.decl, false, nil)
+			if pure(recv) {
+				return ns
+			}
+			return "(" + recv + ", " + ns + ")"
+		}
+	}
+	return g.failAt(n, "%s.%s is not supported by the JS backend: it is no field or method, but a scalar or an import's name in the type's body", c.decl.name, name)
 }
 
 func (g *jsGen) topRef(sc *jsScope, n SourceLocatable, d *jsDecl, called bool, site *callSite) string {
@@ -1255,6 +1283,10 @@ func (g *jsGen) methodCall(fn *jsFn, sc *jsScope, c *FunCall, f *Select, recv st
 	var callee *FunctionBase
 	if cls != nil {
 		callee = funcBase(cls.methods[f.Field.Name])
+		if namedType(recvType).Canonical == nil && !cls.isStored(f.Field.Name) && !cls.isMethod(f.Field.Name) {
+			// The constructor of a type the body imports.
+			return g.bodyName(sc, f, recv, cls, f.Field.Name)
+		}
 	}
 	types := g.typesFor(sc, c, callee, ft)
 	if tt := namedType(recvType); cls == nil && tt != nil && tt.Kind == InterfaceKind {
@@ -1780,6 +1812,9 @@ func (g *jsGen) staticCall(fn *jsFn, sc *jsScope, s *Select, c *FunCall) string 
 		params := paramNames(jsFnType(s.GetInferredType()))
 		if inner := g.nestedClass(st.class, s.Field.Name); inner != nil {
 			return g.wrapBreak(fn, recv+jsMember(s.Field.Name)+"("+g.ctorArgs(fn, sc, c, params, inner)+")")
+		}
+		if !st.class.isStored(s.Field.Name) && !st.class.isMethod(s.Field.Name) {
+			return g.bodyName(sc, s, recv, st.class, s.Field.Name)
 		}
 		args := g.calleeArgs(fn, sc, c, params, g.typesFor(sc, c, funcBase(st.class.methods[s.Field.Name]), jsFnType(s.GetInferredType())))
 		return g.wrapBreak(fn, recv+jsMember(s.Field.Name)+"("+args+")")

@@ -1240,6 +1240,9 @@ What it refuses to build, among what it can't compile yet:
   as in the interpreter
 - a GraphQL import in a block or a type's body, and an assignment through an
   import (`Util.count = 5`)
+- reading a scalar declared in a type's body, or what an import there brings in,
+  off a value of the type (`Report.answer`), except an imported enum, interface
+  or union
 - a `@js` binding that emits: JavaScript has no way to
 - YAML's and TOML's encoding and decoding, an Int literal past 2^53, and a
   member named `__proto__`

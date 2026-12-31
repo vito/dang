@@ -1,0 +1,11 @@
+# An exported type with types declared in its body, which an importer reads off
+# its values: `Lib.LibLamp.Glow.WARM`.
+type LibLamp {
+  enum Glow { WARM COLD }
+
+  union State { Off; On { level: Int! } }
+
+  x: Int! = 1
+
+  warm: Glow! { Glow.WARM }
+}

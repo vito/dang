@@ -1,0 +1,13 @@
+# Whatever an import in a type's body brings in can be read off a value of the
+# type. The JavaScript backend refuses to build this but for an enum, interface
+# or union (see test_nested_type_values_import).
+type Report {
+  import Lib
+
+  x: Int! = 1
+}
+
+assert { Report.answer == 42 }
+assert { Report.Lib.answer == 42 }
+assert { Report.RED == Report.Color.RED }
+assert { toString(Report.LibPoint(1, 2)) == "LibPoint(x: 1, y: 2)" }
