@@ -1,0 +1,82 @@
+# The statics of a type that another type's body imports, read through that type.
+# Naming Report runs nothing, so they are unavailable until something has
+# imported Lib: constructing a Report, say. The program itself must not import
+# Lib, which would make them available from the start.
+type Report {
+  import Lib
+
+  x: Int! = 1
+
+  # The body's own code runs once a Report is made, and so has them.
+  own: [String!]! { [LibTag.sep, Lib.LibTag.sep, Report.LibTag.sep, LibLamp.label] }
+}
+
+# What reading gives, or the error it raises.
+said(&read: String!): String! {
+  read rescue {
+    e: Error! => e.message
+  }
+}
+
+# An argument, or a statement, that must not run.
+ran(what: String!): Int! { raise what + " ran" }
+
+let noTag = "static \"sep\" of LibTag is unavailable"
+
+let noOrigin = "static \"origin\" of LibPoint is unavailable"
+
+let noLabel = "static \"label\" of LibLamp is unavailable"
+
+# A field, and a method of no parameters.
+assert { said { Report.LibTag.sep } == noTag }
+assert { said { toString(Report.LibPoint.origin) } == noOrigin }
+
+# Through the import's name.
+assert { said { Report.Lib.LibTag.sep } == noTag }
+assert { said { toString(Report.Lib.LibPoint.origin) } == noOrigin }
+
+# Called, before its arguments run.
+assert { said { Report.LibLamp.label } == noLabel }
+assert { said { Report.LibLamp.label(ran("argument")) } == noLabel }
+assert {
+  said {
+    Report.LibLamp.label(
+      if (Report.LibTag.sep == "") {
+        0
+      } else {
+        let n = ran("argument")
+        n
+      },
+    )
+  } == noLabel
+}
+
+# Referenced, before it is called.
+assert {
+  said {
+    let origin = &Report.LibPoint.origin
+    let n = ran("statement")
+    toString(origin) + toString(n)
+  } == noOrigin
+}
+
+# Making a Report imports Lib.
+assert { Report.own == ["-", "-", "-", "40W"] }
+assert { Report.LibTag.sep == "-" }
+assert { Report.Lib.LibTag.sep == "-" }
+assert { toString(Report.LibPoint.origin) == "LibPoint(x: 0, y: 0)" }
+assert { toString(Report.Lib.LibPoint.origin) == "LibPoint(x: 0, y: 0)" }
+assert { Report.LibLamp.label == "40W" }
+assert { Report.LibLamp.label(60) == "60W" }
+assert { said { Report.LibLamp.label(ran("argument")) } == "argument ran" }
+
+let origin = &Report.LibPoint.origin
+assert { toString(origin) == "LibPoint(x: 0, y: 0)" }
+
+# So does an import in a block, which has the statics unqualified.
+imported: [String!]! {
+  import Lib
+  [LibTag.sep, Lib.LibTag.sep, toString(LibPoint.origin), Lib.LibLamp.label(5)]
+}
+
+assert { imported == ["-", "-", "LibPoint(x: 0, y: 0)", "5W"] }

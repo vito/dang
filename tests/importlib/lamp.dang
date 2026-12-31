@@ -8,4 +8,8 @@ type LibLamp {
   x: Int! = 1
 
   warm: Glow! { Glow.WARM }
+
+  self {
+    label(watts: Int! = 40): String! { toString(watts) + "W" }
+  }
 }

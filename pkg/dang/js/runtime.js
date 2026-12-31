@@ -288,6 +288,12 @@ function $looping(C) { C.$looping = true; }
 // $statics marks a class of statics, whose namespace shows as `module NAME`.
 function $statics(C, name) { C.prototype.$nsName = name; }
 
+// $loadedStatics is ns, the statics of the type owner, to read name of: nothing
+// yet where no import of the type's module has run.
+function $loadedStatics(ns, owner, name) {
+  return ns ?? $runtimeError("static " + $quote(name) + " of " + owner + " is unavailable");
+}
+
 // $receiver is the self that a method of such statics runs with: the namespace
 // as another object, as the interpreter's is, by which it tells where a value
 // that holds itself comes round (see $holdsItself). It reads what the namespace
