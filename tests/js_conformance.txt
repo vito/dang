@@ -222,6 +222,7 @@ pass test_greater_equal.dang
 pass test_greater_than.dang
 pass test_html_handlers.dang
 pass test_html_keys.dang
+pass test_html_plans.dang
 compile test_html_view_schema_node.dang: on the web target a GraphQL object can't be held: select its fields, primaryUser.{{ ... }}
 pass test_implicit_underscore.dang
 pass test_import_builtin_names.dang

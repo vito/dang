@@ -67,10 +67,10 @@ golden's snippet.
 `TestWebDemos` runs `tests/web_demos/*`, modules that import the libraries and
 apps of `demos/` and play their page. `tests/browser/*.test.mjs` run them, and
 apps of their own, in Chromium (the Dagger checks `test.commands`, `test.http` and
-`test.playground`), and `keys.test.mjs` and `page.test.mjs` in Firefox and WebKit
-too (`test.keys`, `test.page`): what keeps the focus, a selection or a scroll
-position differs between browsers. `BROWSERS=webkit MODES=server` run some of
-`page.test.mjs`.
+`test.playground`), and `keys.test.mjs`, `page.test.mjs` and `views.test.mjs` in
+Firefox and WebKit too (`test.keys`, `test.page`, `test.views`): what keeps the
+focus, a selection or a scroll position differs between browsers.
+`BROWSERS=webkit MODES=server` run some of `page.test.mjs`.
 
 ## Editor Highlight Tests
 
