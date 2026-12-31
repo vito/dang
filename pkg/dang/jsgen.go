@@ -61,6 +61,9 @@ type JSOptions struct {
 	// before any of it is compiled: an error it returns is CompileJS's. A
 	// web app's host checks there that the program is one.
 	Checked func(*CheckedModule) error
+	// ordinaryHTML compiles calls of HTML's tag functions as any others, for
+	// tests to compare what their plans make with (see jsgen_html.go).
+	ordinaryHTML bool
 }
 
 // QueryManifest is what a program compiled to JS may query: the documents
@@ -400,6 +403,9 @@ type jsGen struct {
 	// callBreaks gives the blocks passed to one call, by name and trailing,
 	// one break id: a `break` in any of them exits that call.
 	callBreaks map[*BlockArg]*int
+
+	// html are the plans of the program's HTML (see jsgen_html.go).
+	html htmlPlans
 }
 
 func newJSGen(opts JSOptions) *jsGen {

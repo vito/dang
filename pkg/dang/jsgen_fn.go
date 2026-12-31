@@ -221,6 +221,10 @@ type jsVar struct {
 	// decl is the enum, interface, union or scalar a declaration in a
 	// block or a type's body binds the name to (see innerDecl).
 	decl *jsDecl
+	// views are what is written in a local list of views, declared in viewsIn;
+	// js is it as a list, once it is read as one (see viewsLocal).
+	views   []*htmlView
+	viewsIn *jsFn
 }
 
 func newJSScope(parent *jsScope) *jsScope {

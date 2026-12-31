@@ -107,6 +107,9 @@ func (g *jsGen) exprs(fn *jsFn, sc *jsScope, nodes []Node) []string {
 
 // stmt compiles a node for its effects.
 func (g *jsGen) stmt(fn *jsFn, sc *jsScope, n Node) {
+	if f, ok := n.(*FieldDecl); ok && g.viewsLocal(fn, sc, f) {
+		return
+	}
 	v := g.expr(fn, sc, n)
 	if !pure(v) {
 		fn.emit(v + ";")
@@ -747,10 +750,18 @@ func (g *jsGen) symbol(fn *jsFn, sc *jsScope, s *Symbol, auto bool) string {
 			}
 			return ref.v.js + "(" + args + ")"
 		}
+		if ref.v.views != nil {
+			return g.readViews(ref.v)
+		}
 		return ref.v.js
 	case refMember:
 		return g.member(sc, s, ref.self, ref.class, ref.member, called, &s.callSite)
 	case refTop:
+		if called {
+			if js, ok := g.planBareCall(fn, sc, s, s.callSite, s.Loc, ref.decl); ok {
+				return js
+			}
+		}
 		return g.topRef(sc, s, ref.decl, called, &s.callSite)
 	case refBuiltin:
 		if called {
@@ -971,6 +982,11 @@ func (g *jsGen) selectExpr(fn *jsFn, sc *jsScope, s *Select, auto bool) string {
 		if !ok {
 			return g.failAt(s, "%s.%s not found", ns.name, s.Field.Name)
 		}
+		if called {
+			if js, ok := g.planBareCall(fn, sc, s, s.callSite, s.Loc, d); ok {
+				return js
+			}
+		}
 		return g.topRef(sc, s, d, called, &s.callSite)
 	}
 	recvType := s.Receiver.GetInferredType()
@@ -1148,6 +1164,9 @@ func builtinHelper(def *BuiltinDef) string {
 func (g *jsGen) call(fn *jsFn, sc *jsScope, c *FunCall) string {
 	callee := unwrapGrouped(c.Fun)
 	ft := jsFnType(c.Fun.GetInferredType())
+	if js, ok := g.planCall(fn, sc, c, g.calledDecl(fn, sc, c)); ok {
+		return js
+	}
 
 	switch f := callee.(type) {
 	case *Symbol:
