@@ -135,6 +135,8 @@ type App implements Component[Msg!] {
         "joined" => joined
         "moved" => moved
         "texts" => texts
+        "bare" => bare
+        "thread" => ul(id: "scene") { [thread(state.n)] }
         else => div(id: "tree") { state.tree.map { n => made(n) } }
       },
     ]}
@@ -215,6 +217,33 @@ type App implements Component[Msg!] {
       p(state.title, id: "after") {[text(state.label ?? ""), b("!")]},
       ul {[li(state.title, key: state.label, id: "keyed"), li("last")]},
     ]}
+  }
+
+  # Tags that hold more than a view says, or less, passed nothing but what they
+  # are to hold: a form hears for its fields.
+  let bare: View[Msg!]! {
+    let choices = ["a", "b", "c"].map { v => option(v, value: v, selected: v == state.title) }
+    section(id: "scene") {[
+      form(onChange: { v => Typed(v) }) {[select { choices }]},
+      p {[select { choices }, input, textarea]},
+      pre {[text(state.label ?? ""), b("!")]},
+      p(state.title),
+    ]}
+  }
+
+  # Replies to replies, n deep, each after what may be no element of the page's as
+  # it is written: a plan of one that holds that is of no use.
+  let thread(n: Int!): View[Msg!]! {
+    let icon: View[Msg!]! = case (state.label) {
+      "text" => text("* ")
+      "markup" => raw("<i>*</i>")
+      "open" => raw("<i>*")
+      "svg" => Element("svg", attrs: [Attr("viewBox", "0 0 1 1")])
+      "own" => Own.text("*")
+      "moved" => p {[div("*")]}
+      else => i("*")
+    }
+    li {[icon, b(state.title), ul { if (n > 0) { [thread(n - 1)] } else { [] } }]}
   }
 
   let own: View[Msg!]! {
@@ -452,6 +481,25 @@ for (const name of (process.env.BROWSERS ?? "chromium,firefox,webkit").split(","
           assert.deepEqual([page.errors, page.warnings], [[], []]);
         });
 
+        // What a visitor does to a field changes no attribute, for the browser to
+        // tell of.
+        test("fields that are passed nothing hold what the view says", async (t) => {
+          const page = await open(t, mode);
+          await shown(page, { scene: "bare", title: "a" });
+          for (const title of ["c", "b", "b", "a"]) {
+            const got = await page.evaluate(async (title) => {
+              for (const el of document.querySelectorAll("#scene select")) el.value = "b";
+              for (const el of document.querySelectorAll("#scene :is(input, textarea)")) el.value = "typed";
+              await show({ title });
+              return [wrong(), ...[...document.querySelectorAll("#scene :is(select, input, textarea)")].map((el) => el.value)];
+            }, title);
+            assert.deepEqual(got, [null, title, title, "", ""]);
+          }
+          // A pre drops the newline it starts with.
+          await shown(page, { label: "\ntwo" }, { label: "\nthree" }, { label: "\n\nfour" }, { label: "five" });
+          assert.deepEqual(page.errors, []);
+        });
+
         test("an element is another once its key is, where it is written out too", async (t) => {
           const page = await open(t, mode);
           await shown(page, { scene: "texts", label: "a" });
@@ -678,6 +726,31 @@ for (const name of (process.env.BROWSERS ?? "chromium,firefox,webkit").split(","
             }, scene);
             assert.deepEqual(wrongs, []);
             assert.deepEqual(page.errors, []);
+          });
+        }
+
+        for (const label of ["text", "markup", "open", "svg", "own", "moved", "none"]) {
+          test(`elements in one another, each with ${label} beside`, async (t) => {
+            const page = await open(t, mode);
+            await shown(page, { scene: "thread", label, n: 3 }, { title: "two" }, { n: 5 }, { title: "three", n: 2 }, { n: 0 });
+            assert.deepEqual(page.errors, []);
+            if (mode === "server") return;
+            // Twice as deep is twice as much to look at, or so, however that ends:
+            // counted by how often it is asked what an element is.
+            const [half, all] = await page.evaluate(async () => {
+              const { Element } = Dang.$rt.views;
+              let asked = 0;
+              Object.defineProperty(Element.prototype, "$class", { get: () => (asked++, Element) });
+              const counts = [];
+              for (const n of [8, 16]) {
+                await show({ n, title: "deep" });
+                asked = 0;
+                await show({ title: "deeper" });
+                counts.push(asked);
+              }
+              return counts;
+            });
+            assert.ok(half > 0 && all < 3 * half, `${half} for 8, ${all} for 16`);
           });
         }
 

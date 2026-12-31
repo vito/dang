@@ -1,10 +1,11 @@
 // The client side of a web app (pkg/web, dang serve): delivers DOM events
-// to the visitor's runtime, and morphs the HTML it answers with into the
-// page.
+// to the visitor's runtime, and has the page show the view it comes to.
 //
 // The runtime is on the server unless the page carries the app compiled to
 // JS (app.js, which defines window.Dang): then it runs here, and an event
-// never leaves the page.
+// never leaves the page. A server answers with the view's HTML, which is
+// morphed into the page. A runtime here has the view itself, which the page is
+// compared with, and only what the parser would alter goes by way of HTML.
 //
 // Either way the runtime takes its inputs, events and the answers to its
 // commands, from one queue, in order. The commands an input sends are all
@@ -377,21 +378,36 @@
   let before = new Map(); // and what the view before this one had of that.
   let odd = new Set(); // The paths of the elements whose plan can't be used.
   let said = new Map(); // The HTML of an app's own views, by path: each is asked once.
+  let looked = new Map(); // What lookAt said of each element, by path.
   const lookThrough = (next) => {
     [viewing, showing] = [next, String(next.version)];
-    [chain, mixed, before, parsed, odd, said] = [[], new Map(), parsed, new Map(), new Set(), new Map()];
+    [chain, mixed, before, parsed, odd, said, looked] = [[], new Map(), parsed, new Map(), new Set(), new Map(), new Map()];
     const whole = fits(next.tree, top, "", 0);
     before.clear();
+    looked.clear();
     return whole ? null : written(next.tree, "");
   };
 
   // Whether v, in an element of the rule parent, is an element that can be taken as
   // it is, with all it holds.
-  const fits = (v, parent, path, barred) => {
-    if (sortOf(v) !== ELEMENT) return false;
-    if (planned(v, parent, path, barred)) return true;
-    const r = fit(v, parent, barred);
-    return r !== null && look(v, r, path, barred) === FITS;
+  const fits = (v, parent, path, barred) => sortOf(v) === ELEMENT && lookAt(v, parent, path, barred) === FITS;
+
+  // lookAt looks at element v, in one of the rule parent, inside what bars barred,
+  // and through all it holds: by its plan, or else as any other. It says what look
+  // does. A plan looks through the lists it was given before it is known to be of
+  // use, and if it isn't they are again, as what the element holds. So what came
+  // of each element is kept: looked through twice in each that holds it, one ten
+  // deep would be a thousand times.
+  const lookAt = (v, parent, path, barred) => {
+    const was = looked.get(path);
+    if (was !== undefined && was.v === v && was.parent === parent && was.barred === barred) return was.tried;
+    let tried = FITS;
+    if (!planned(v, parent, path, barred)) {
+      const r = fit(v, parent, barred);
+      tried = r === null ? 0 : look(v, r, path, barred);
+    }
+    looked.set(path, { v, parent, barred, tried });
+    return tried;
   };
 
   // The rule of element v, if it is one the parser leaves as it is in one of
@@ -430,13 +446,8 @@
         }
         if (r.text) return 0;
         const at = childPath(path, i);
-        if (sort === ELEMENT && planned(c, r, at, inside)) continue;
-        let tried = 0;
-        const own = sort === ELEMENT ? fit(c, r, inside) : null;
-        if (own !== null) {
-          tried = look(c, own, at, inside);
-          if (tried === FITS) continue;
-        }
+        const tried = sort === ELEMENT ? lookAt(c, r, at, inside) : 0;
+        if (tried === FITS) continue;
         if (tried >= ENOUGH || r.strict || r.own) return tried;
         const got = parse(c, sort, at);
         if (typeof got === "number") return tried + got;
@@ -743,7 +754,8 @@
       const bare = make(slots);
       const r = fit(bare, parent, barred);
       const had = parses;
-      if (r === null || look(bare, r, "", barred) !== FITS || parses !== had) return null;
+      // At no path of the view's, for what was said of those to stay.
+      if (r === null || look(bare, r, "bare", barred) !== FITS || parses !== had) return null;
       const lists = new Map();
       for (const [kind, at] of parts) {
         if (kind !== "list" && kind !== "among") continue;
