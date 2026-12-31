@@ -101,28 +101,53 @@
     "template-interpolation": {
       "begin": "(?<!\\\\)\\$\\{",
       "beginCaptures": {
-        "0": { "name": "punctuation.section.interpolation.begin.dang" }
+        "0": { "name": "punctuation.section.interpolation.begin.dang punctuation.definition.template-expression.begin.dang" }
       },
       "end": "\\}",
       "endCaptures": {
-        "0": { "name": "punctuation.section.interpolation.end.dang" }
+        "0": { "name": "punctuation.section.interpolation.end.dang punctuation.definition.template-expression.end.dang" }
       },
-      "name": "meta.interpolation.dang",
+      "name": "meta.interpolation.dang meta.template.expression.dang",
       "patterns": [
+        { "include": "#interpolation-hash" },
+        { "include": "#interpolation-block" },
         { "include": "$self" }
       ]
     },
     "string-interpolation": {
+      "comment": "A `\"` with neither a closing `\"` nor a `${` after it on its line can't open a string, so it ends an unclosed `${...}`.",
       "begin": "\\$\\{",
       "beginCaptures": {
-        "0": { "name": "punctuation.section.interpolation.begin.dang" }
+        "0": { "name": "punctuation.section.interpolation.begin.dang punctuation.definition.template-expression.begin.dang" }
       },
-      "end": "\\}",
+      "end": "\\}|(?=\"(?:[^\"$]|\\$(?!\\{))*$)",
       "endCaptures": {
-        "0": { "name": "punctuation.section.interpolation.end.dang" }
+        "0": { "name": "punctuation.section.interpolation.end.dang punctuation.definition.template-expression.end.dang" }
       },
-      "name": "meta.interpolation.dang",
+      "name": "meta.interpolation.dang meta.template.expression.dang",
       "patterns": [
+        { "include": "#interpolation-hash" },
+        { "include": "#interpolation-block" },
+        { "include": "$self" }
+      ]
+    },
+    "interpolation-hash": {
+      "comment": "Keeps the `#` of shell like `${TAG#v}`, in strings from before Dang 2.5, from starting a comment that hides the `}`.",
+      "match": "(?<=\\S)#"
+    },
+    "interpolation-block": {
+      "comment": "Pairs the braces of blocks and objects inside `${...}`, so that only its own `}` ends it. Ends at a stray `\"` too, as `string-interpolation` does.",
+      "begin": "\\{",
+      "beginCaptures": {
+        "0": { "name": "punctuation.bracket.dang" }
+      },
+      "end": "\\}|(?=\"(?:[^\"$]|\\$(?!\\{))*$)",
+      "endCaptures": {
+        "0": { "name": "punctuation.bracket.dang" }
+      },
+      "patterns": [
+        { "include": "#interpolation-hash" },
+        { "include": "#interpolation-block" },
         { "include": "$self" }
       ]
     },
@@ -172,7 +197,13 @@
     "keyword-control": {
       "patterns": [
         {
-          "match": "\\b(type|interface|union|implements|enum|scalar|fragment|if|else|break|continue|case|assert|directive|on|import|new|and|or|rescue|raise|return|emit|emits|handle)\\b",
+          "comment": "After a single `.` or before a `:`, these are names: `url.fragment`, `type: String`. A `...` doesn't count as a `.`.",
+          "match": "(?<=^|[^.]|\\.\\.)\\b(type|interface|union|implements|enum|scalar|fragment|if|else|break|continue|case|assert|directive|import|new|and|or|rescue|raise|return|emit|emits|handle)\\b(?!:)",
+          "name": "keyword.control.dang"
+        },
+        {
+          "comment": "`on` is a keyword only before a type or directive location: `... on User`, `directive @d on FIELD`. Before a word like `or` it is a name.",
+          "match": "\\bon(?=[ \\t]+(?!(?:and|or|rescue|handle|else|emits|implements)\\b)[A-Za-z_$])",
           "name": "keyword.control.dang"
         },
         {
