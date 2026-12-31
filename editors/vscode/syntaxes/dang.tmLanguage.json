@@ -109,6 +109,7 @@
       },
       "name": "meta.interpolation.dang meta.template.expression.dang",
       "patterns": [
+        { "include": "#interpolation-hash" },
         { "include": "#interpolation-block" },
         { "include": "$self" }
       ]
@@ -125,9 +126,14 @@
       },
       "name": "meta.interpolation.dang meta.template.expression.dang",
       "patterns": [
+        { "include": "#interpolation-hash" },
         { "include": "#interpolation-block" },
         { "include": "$self" }
       ]
+    },
+    "interpolation-hash": {
+      "comment": "Keeps the `#` of shell like `${TAG#v}`, in strings from before Dang 2.5, from starting a comment that hides the `}`.",
+      "match": "(?<=\\S)#"
     },
     "interpolation-block": {
       "comment": "Pairs the braces of blocks and objects inside `${...}`, so that only its own `}` ends it. Ends at a stray `\"` too, as `string-interpolation` does.",
@@ -140,6 +146,7 @@
         "0": { "name": "punctuation.bracket.dang" }
       },
       "patterns": [
+        { "include": "#interpolation-hash" },
         { "include": "#interpolation-block" },
         { "include": "$self" }
       ]
