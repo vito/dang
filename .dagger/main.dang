@@ -452,6 +452,17 @@ type Test {
   }
 
   """
+  Run an app of views of all kinds in Chromium, Firefox and WebKit, as dang builds
+  and serves it: the page is what the parser makes of each view's HTML, whatever
+  it was before and scripts did to it.
+  """
+  views: Void @check {
+    inBrowsers("views.test.mjs").sync
+
+    null
+  }
+
+  """
   The test of tests/browser named file, run where there are browsers, dang and
   the demos.
   """

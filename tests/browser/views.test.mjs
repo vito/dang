@@ -1,0 +1,733 @@
+// Tests of how a page comes to show each view of an app, in Chromium, Firefox and
+// WebKit, as `dang` builds and serves it: a static site, and dang serve in either
+// mode. Whatever the view was before, and whatever scripts did to the page
+// meanwhile, it is what the parser makes of the view's HTML. Run with playwright
+// installed and dang built:
+//
+//   DANG=bin/dang node --test tests/browser/views.test.mjs
+//
+// The Dagger check test.views does.
+
+import assert from "node:assert/strict";
+import { execFile, spawn } from "node:child_process";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { createServer } from "node:http";
+import { tmpdir } from "node:os";
+import { extname, join, normalize } from "node:path";
+import { createInterface } from "node:readline";
+import { after, before, describe, test } from "node:test";
+import { promisify } from "node:util";
+import * as playwright from "playwright";
+
+const DANG = process.env.DANG || "dang";
+const TIMEOUT = 30_000;
+
+// What is typed in #do is the state to be in, as JSON, and scene says which view
+// that is shown as. Each is saved too: a command that the update sends.
+const app = `import HTML
+import Web
+
+type Do { line: String! }
+type Pick { n: Int! }
+type Tick { left: Int! }
+type Typed { value: String! }
+union Msg = Do | Pick | Tick | Typed
+
+# A view, written out: of the kind of an element, a text, markup, or an app's own.
+type Node {
+  kind: String! = "element"
+  tag: String! = ""
+  text: String! = ""
+  attrs: [[String!]!]! = []
+  key: String = null
+  void: Boolean! = false
+  rawText: Boolean! = false
+  kids: [Node!]! = []
+}
+
+type State {
+  scene: String! = "card"
+  title: String! = "Dang"
+  label: String = "new"
+  cls: String = null
+  flag: Boolean! = false
+  open: Boolean! = false
+  send: Boolean! = true
+  n: Int! = 0
+  ticks: Int! = 0
+  items: [String!]! = []
+  data: Map[String!]! = [:]
+  aria: Map[String!]! = [:]
+  tree: [Node!]! = []
+}
+
+# An app's own views, of the names and the fields that the library's have.
+type Own {
+  type Text implements View[Msg!] {
+    value: String!
+    render: String! { "<i>own " + value + "</i>" }
+    map[b](&f(msg: Msg!): b): View[b]! { raw(render) }
+  }
+
+  type Element implements View[Msg!] {
+    tag: String!
+    attrs: [String!]! = []
+    on: [String!]! = []
+    children: [String!]! = []
+    key: String = null
+    render: String! { "<b>own " + tag + "</b>" }
+    map[b](&f(msg: Msg!): b): View[b]! { raw(render) }
+  }
+
+  text(value: String!): View[Msg!]! { Text(value) }
+  element(tag: String!): View[Msg!]! { Element(tag) }
+}
+
+let made(n: Node!): View[Msg!]! {
+  case (n.kind) {
+    "text" => text(n.text)
+    "raw" => raw(n.text)
+    "own" => Own.text(n.text)
+    else => Element(
+      n.tag,
+      attrs: n.attrs.map { a => Attr(a[0]!, a[1]) },
+      children: n.kids.map { k => made(k) },
+      void: n.void,
+      rawText: n.rawText,
+      key: n.key,
+    )
+  }
+}
+
+type App implements Component[Msg!] {
+  state: State! = State
+  picked: Int! = -1
+
+  update(msg: Msg!): App! {
+    case (msg) {
+      d: Do! => {
+        state = JSON.decode(d.line) :: State!
+        emit saveItem("title", state.title)
+        if (state.ticks > 0) { emit after(0, Tick(state.ticks)) }
+      }
+      p: Pick! => { picked = p.n }
+      t: Tick! => {
+        state.title = "tick " + toString(t.left)
+        state.n = t.left
+        if (t.left > 1) { emit after(0, Tick(t.left - 1)) }
+      }
+      t: Typed! => null
+    }
+    self
+  }
+
+  view: View[Msg!]! {
+    main {[
+      input(id: "do", value: "", onInput: { v => Do(v) }),
+      output(toString(picked), id: "picked"),
+      case (state.scene) {
+        "card" => card
+        "maps" => maps
+        "marks" => marks
+        "holes" => holes
+        "own" => own
+        "pair" => pair
+        "joined" => joined
+        "moved" => moved
+        "texts" => texts
+        else => div(id: "tree") { state.tree.map { n => made(n) } }
+      },
+    ]}
+  }
+
+  # Lists put together: what comes after one is at a place that depends on it.
+  let card: View[Msg!]! {
+    let badges: [View[Msg!]!]! = if (state.flag) { [strong(state.label)] } else { [] }
+    let head = [span(state.title, id: "title", class: state.cls)] + badges
+    section(id: "scene", title: state.label) {
+      head
+        + state.items.map { i => li(i, key: i, onClick: Pick(i.length)) }
+        + [
+          button("pick", id: "pick", onClick: if (state.send) { Pick(state.n) } else { null }),
+          p(hidden: state.flag) {[text(state.title), b("!"), text(state.label ?? "none")]},
+          details(id: "more", open: state.open) {[summary("more"), em(state.title)]},
+          input(id: "field", value: state.title, onInput: { v => Typed(v) }),
+        ]
+    }
+  }
+
+  # Attributes by a map, beside those of the element's own.
+  let maps: View[Msg!]! {
+    section(id: "scene") {[
+      div(id: "both", title: state.title, role: state.label, dataset: state.data, aria: state.aria),
+      ul(dataset: ["n": toString(state.n), "fixed": "yes"]) {[li(state.title, aria: ["label": state.title])]},
+    ]}
+  }
+
+  # A page's own elements, that hear of what is written, before and among others.
+  let marks: View[Msg!]! {
+    let mark: View[Msg!]! = Element("x-mark", attrs: [Attr("n", toString(state.n))])
+    section(id: "scene") {[
+      p(state.title, id: "before", class: state.cls, title: state.title),
+      div {[mark, span(state.title, id: "beside")]},
+      ul { [1, 2].map { i => li(state.title, title: toString(i)) } },
+      p(state.title, id: "after", class: state.cls, title: state.title),
+      button("pick", id: "pick", onClick: Pick(state.n)),
+    ]}
+  }
+
+  # Anything, where an element of a plan holds it.
+  let holes: View[Msg!]! {
+    let kids = state.tree.map { n => made(n) }
+    section(id: "scene", class: state.cls) {[
+      p(state.title) { kids },
+      ul { [li(state.title) :: View[Msg!]!] + kids + [li("last")] },
+      table {[tbody {[tr {[td(state.label), td { kids }]}]}]},
+      a(href: "#x") {[text(state.title), span { kids }, text(state.title)]},
+    ]}
+  }
+
+  # Siblings of one key, written out, and in lists put together.
+  let pair: View[Msg!]! {
+    ul(id: "scene") {[li(state.title, key: "k"), li("other", key: "k")]}
+  }
+
+  let joined: View[Msg!]! {
+    let more: [View[Msg!]!]! = if (state.flag) { [li("more", key: "k")] } else { [] }
+    ul(id: "scene") { [li(state.title, key: "k")] + more }
+  }
+
+  # What the parser puts elsewhere than it is written, with what may be written.
+  let moved: View[Msg!]! {
+    section(id: "scene", title: state.label) {[
+      p(state.title, class: state.cls) {[div(state.title), text(state.title)]},
+      a(href: "#x") {[a(state.title, href: "#y"), b(state.title)]},
+      table {[tr {[td(state.title)]}]},
+      p(state.title),
+    ]}
+  }
+
+  # Texts beside one another, which are one of the page's, and a key that may be
+  # another in the next view.
+  let texts: View[Msg!]! {
+    section(id: "scene") {[
+      p(id: "two") {[text(state.title), text(state.label ?? ""), b(state.title)]},
+      p(state.title, id: "after") {[text(state.label ?? ""), b("!")]},
+      ul {[li(state.title, key: state.label, id: "keyed"), li("last")]},
+    ]}
+  }
+
+  let own: View[Msg!]! {
+    section(id: "scene", title: state.label) {[
+      Own.text(state.title),
+      p {[Own.element(state.title), text("&"), raw("&amp;<u>" + state.title + "</u>")]},
+      span(state.title),
+    ]}
+  }
+}
+
+let app = start(App)
+`;
+
+// ── the hosts ───────────────────────────────────────────────────────────
+
+const types = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css" };
+let root;
+const files = createServer(async (req, res) => {
+  const path = normalize(new URL(req.url, "http://site").pathname);
+  try {
+    const body = await readFile(join(root, "site", path.endsWith("/") ? path + "index.html" : path));
+    res.writeHead(200, { "Content-Type": types[extname(path) || ".html"] }).end(body);
+  } catch {
+    res.writeHead(404).end();
+  }
+});
+
+const listen = (server) => new Promise((resolve) => server.listen(0, "127.0.0.1", () => resolve(server.address().port)));
+
+// serve runs dang serve for the app in dir on a port that was free, returning
+// where once it listens.
+const serving = [];
+async function serve(dir, ...flags) {
+  const free = createServer();
+  const port = await listen(free);
+  await new Promise((resolve) => free.close(resolve));
+  const child = spawn(DANG, ["serve", "--addr", `127.0.0.1:${port}`, ...flags, dir], { stdio: ["ignore", "pipe", "pipe"] });
+  serving.push(child);
+  let said = "";
+  return new Promise((resolve, reject) => {
+    for (const out of [child.stdout, child.stderr]) {
+      createInterface({ input: out }).on("line", (line) => {
+        said += line + "\n";
+        const at = /serving .* on (http:\S+)/.exec(line);
+        if (at) resolve(at[1] + "/");
+      });
+    }
+    child.on("error", reject);
+    child.on("exit", (code) => reject(new Error(`dang serve exited with ${code}:\n${said}`)));
+  });
+}
+
+const at = {};
+let compiled; // The app as JS, for its HTML where the page doesn't run it.
+before(async () => {
+  root = await mkdtemp(join(tmpdir(), "views-"));
+  const dir = join(root, "app");
+  await mkdir(dir);
+  await writeFile(join(dir, "main.dang"), app);
+  await promisify(execFile)(DANG, ["build", "--target", "web", dir, "-o", join(root, "site")]);
+  compiled = await readFile(join(root, "site", "app.js"), "utf8");
+  Object.assign(at, {
+    static: `http://127.0.0.1:${await listen(files)}/`,
+    js: await serve(dir),
+    server: await serve(dir, "--server"),
+  });
+});
+after(async () => {
+  for (const child of serving) child.kill();
+  files.closeAllConnections();
+  files.close();
+  if (root) await rm(root, { recursive: true });
+});
+
+// ── what a test does with a page ────────────────────────────────────────
+
+// inPage is the page's side. show has the app be in a state, and waits for its
+// view; other is the same app, told the same, whose HTML the page is held to; and
+// wrong says how the page isn't that, but for how many views there were.
+const inPage = () => {
+  // It says what is written to it, to whatever a test has heard be.
+  window.heard = () => {};
+  customElements.define("x-mark", class extends HTMLElement {
+    static observedAttributes = ["n"];
+    attributeChangedCallback(name, was, is) {
+      if (this.isConnected && was !== is) heard(this, is);
+    }
+  });
+  window.version = () => Number(document.querySelector("#app > *").dataset.version);
+  window.until = async (n) => {
+    for (const end = Date.now() + 20_000; version() < n; await new Promise((r) => setTimeout(r, 0))) {
+      if (Date.now() > end) throw new Error(`the page never showed view ${n}`);
+    }
+  };
+  window.settled = () => new Promise((r) => setTimeout(r, 0));
+  window.state = {};
+  window.show = async (change = {}) => {
+    Object.assign(state, change);
+    const line = JSON.stringify(state);
+    other = other.fire(other.version, "0", "input", line, false, "");
+    const n = version() + 1;
+    const el = document.getElementById("do");
+    el.value = line;
+    el.dispatchEvent(new Event("input", { bubbles: true }));
+    await until(n);
+  };
+  window.wrong = () => {
+    const should = document.createElement("template");
+    should.innerHTML = other.html;
+    const is = document.createElement("template");
+    is.content.append(...[...document.getElementById("app").childNodes].map((n) => n.cloneNode(true)));
+    for (const { content } of [should, is]) content.firstElementChild.removeAttribute("data-version");
+    if (should.content.isEqualNode(is.content)) return null;
+    // Where, for whoever reads it.
+    const first = (a, b) => {
+      if (!a || !b || a.nodeName !== b.nodeName || a.childNodes.length !== b.childNodes.length || !a.cloneNode().isEqualNode(b.cloneNode())) return [a, b];
+      for (let i = 0; i < a.childNodes.length; i++) if (!a.childNodes[i].isEqualNode(b.childNodes[i])) return first(a.childNodes[i], b.childNodes[i]);
+      return [a, b];
+    };
+    const [a, b] = first(is.content, should.content).map((n) => n?.outerHTML ?? n?.nodeValue ?? [...(n?.childNodes ?? [])].map((c) => c.outerHTML ?? c.nodeValue).join(""));
+    return `it is ${a}, not ${b}`;
+  };
+};
+
+const text = (page, selector) => page.locator(selector).textContent();
+
+for (const name of (process.env.BROWSERS ?? "chromium,firefox,webkit").split(",")) {
+  describe(name, () => {
+    let browser;
+    before(async () => (browser = await playwright[name].launch()));
+    after(() => browser?.close());
+
+    async function open(t, mode) {
+      const context = await browser.newContext();
+      t.after(() => context.close());
+      context.setDefaultTimeout(TIMEOUT);
+      const page = await context.newPage();
+      page.errors = [];
+      page.warnings = [];
+      page.on("pageerror", (err) => page.errors.push(String(err)));
+      page.on("console", (m) => {
+        if (m.type() === "error" && !/favicon\.ico/.test(m.location().url + m.text())) page.errors.push(m.text());
+        if (m.type() === "warning" && /have the key/.test(m.text())) page.warnings.push(m.text());
+      });
+      await page.addInitScript(inPage);
+      await page.goto(at[mode]);
+      await page.locator("#pick").waitFor();
+      if (mode === "server") await page.addScriptTag({ content: compiled });
+      await page.evaluate(() => (window.other = Dang.app));
+      return page;
+    }
+
+    // shown shows each state in turn, holding the page to its view.
+    const shown = async (page, ...states) => {
+      for (const state of states) {
+        const wrong = await page.evaluate(async (state) => {
+          await show(state);
+          return wrong();
+        }, state);
+        assert.equal(wrong, null, JSON.stringify(state));
+      }
+    };
+
+    for (const mode of ["static", "js", "server"]) {
+      describe(mode, () => {
+        test("a view of lists put together, as they come and go", async (t) => {
+          const page = await open(t, mode);
+          await shown(
+            page,
+            {}, { title: "Dang & <co>" }, { cls: "big" }, { cls: null }, { cls: "" }, { label: null }, { label: "" }, { label: "hot" },
+            { flag: true }, { label: "cold" }, { items: ["a"] }, { items: ["bb", "a"], n: 3 }, { items: ["a", "ccc", "bb"], flag: false },
+            { items: ["a", "ccc", "bb"], title: "" }, { title: "two\r\nlines" }, { title: "nul \0" }, { title: "back" }, { open: true }, { open: false },
+            { items: [], flag: true }, { send: false }, { send: true, flag: false },
+          );
+          assert.deepEqual([page.errors, page.warnings], [[], []]);
+        });
+
+        test("a click does what the view says now, wherever it is by now", async (t) => {
+          const page = await open(t, mode);
+          // Only what it sends differs; then only where it is; then both.
+          for (const [change, picks] of [[{ n: 5 }, 5], [{ flag: true }, 5], [{ items: ["a", "bb"] }, 5], [{ n: 6, flag: false }, 6], [{ n: 7, send: false }, 6], [{ send: true }, 7]]) {
+            await shown(page, change);
+            await page.evaluate(() => {
+              const { path } = document.getElementById("pick").dataset;
+              if (path) other = other.fire(other.version, path, "click", "", false, "");
+            });
+            await page.locator("#pick").click();
+            await page.locator("#picked", { hasText: new RegExp(`^${picks}$`) }).waitFor();
+          }
+          assert.deepEqual(page.errors, []);
+        });
+
+        // By the view that was shown as it was made: the handler may be gone.
+        test("a click from a view gone by finds its handler there", async (t) => {
+          const page = await open(t, mode);
+          await page.route("**/event?*", async (route) => {
+            await new Promise((resolve) => setTimeout(resolve, 100));
+            await route.continue();
+          });
+          await page.evaluate(async () => {
+            await show({ n: 1, items: ["a", "bb", "ccc"] });
+            const n = version() + 2;
+            const [el, row] = [document.getElementById("do"), document.querySelectorAll("#scene li")[2]];
+            el.value = JSON.stringify({ ...state, items: ["dddd", "ccc"] });
+            el.dispatchEvent(new Event("input", { bubbles: true }));
+            row.click();
+            await until(n);
+          });
+          assert.equal(await text(page, "#picked"), "3");
+          assert.deepEqual(page.errors, []);
+        });
+
+        test("a field holds what the view says, whatever was typed", async (t) => {
+          const page = await open(t, mode);
+          await page.focus("#field");
+          await page.keyboard.type("more");
+          await shown(page, {}, { label: "other" });
+          assert.deepEqual(await page.evaluate(() => [document.querySelector("#field").value, document.activeElement.id]), ["Dang", "field"]);
+          await page.keyboard.type("!");
+          await shown(page, { title: "other" });
+          assert.deepEqual(await page.evaluate(() => [document.querySelector("#field").value, document.activeElement.id]), ["other", "field"]);
+          assert.deepEqual(page.errors, []);
+        });
+
+        test("a view that the parser moves parts of", async (t) => {
+          const page = await open(t, mode);
+          await shown(page, { scene: "moved" }, { title: "two" }, { cls: "c", label: "l" }, { title: "three", cls: null }, {});
+          assert.deepEqual([page.errors, page.warnings], [[], []]);
+        });
+
+        test("texts beside one another", async (t) => {
+          const page = await open(t, mode);
+          await shown(page, { scene: "texts" }, { title: "two" }, { label: "" }, { title: "three" }, { title: "" }, { label: "l" }, { title: "four", label: null });
+          assert.deepEqual([page.errors, page.warnings], [[], []]);
+        });
+
+        test("an element is another once its key is, where it is written out too", async (t) => {
+          const page = await open(t, mode);
+          await shown(page, { scene: "texts", label: "a" });
+          for (const [change, stays] of [[{ title: "two" }, true], [{ label: "b" }, false], [{ title: "three" }, true], [{ label: null }, false]]) {
+            const got = await page.evaluate(async (change) => {
+              const was = document.getElementById("keyed");
+              await show(change);
+              return [was === document.getElementById("keyed"), wrong()];
+            }, change);
+            assert.deepEqual(got, [stays, null], JSON.stringify(change));
+          }
+          assert.deepEqual([page.errors, page.warnings], [[], []]);
+        });
+
+        test("siblings of one key are told of, once", async (t) => {
+          for (const scene of ["pair", "joined"]) {
+            const page = await open(t, mode);
+            await shown(page, { scene, flag: true }, { title: "two" }, { title: "three" });
+            assert.equal(page.warnings.length, 1);
+            assert.match(page.warnings[0], /several sibling <li> have the key "k"/);
+            assert.deepEqual(page.errors, []);
+          }
+        });
+
+        test("maps of attributes", async (t) => {
+          const page = await open(t, mode);
+          await shown(
+            page,
+            { scene: "maps" }, { data: { a: "1", b: "2" }, aria: { label: "x", live: "off" } }, { data: { a: "1", b: "3" } }, { data: { a: "9", b: "3" }, aria: { label: "y", live: "off" } },
+            // Other keys, or as many in another order.
+            { data: { b: "3", a: "9" } }, { data: { b: "4", a: "9" } }, { data: { b: "4", c: "9" } }, { data: { b: "4" } }, { data: {} }, { data: { b: "4", c: "9" } },
+            // Two that name one attribute: the last holds.
+            { data: { fooBar: "1", "foo-bar": "2" } }, { data: { fooBar: "3", "foo-bar": "2" } }, { data: { fooBar: "3", "foo-bar": "4" } }, { data: { "foo-bar": "4", fooBar: "3" } }, { data: { "foo-bar": "4", fooBar: "5" } },
+            { aria: { label: "x", LABEL: "y" } }, { aria: { label: "z", LABEL: "y" } }, { aria: { label: "z", LABEL: "w" } }, { aria: { label: "z" } }, { aria: { label: "v" } },
+            // Beside what the parser alone can write, or what is the client's own.
+            { data: { "é": "1" } }, { data: { "é": "2" } }, { data: { path: "9", version: "8", on: "x" } }, { data: { path: "7", version: "8", on: "x" } }, { data: { dangKey: "k" } }, { data: { dangKey: "l" } },
+            { data: { a: "quote \" & <b>" }, aria: {} }, { data: { a: "a\r\nb" } }, { data: { a: "nul \0" } }, { data: { a: "" } }, { title: "last", label: null, n: 4 }, { label: "note" },
+          );
+          assert.deepEqual([page.errors, page.warnings], [[], []]);
+        });
+
+        // An error leaves the page as it was, and the app: the next is of that.
+        test("a map that names no attribute is refused, by the library", async (t) => {
+          const page = await open(t, mode);
+          await shown(page, { scene: "maps", data: { a: "1" } });
+          const said = page.waitForEvent(mode === "server" ? "console" : "pageerror");
+          await page.evaluate(() => {
+            const el = document.getElementById("do");
+            el.value = JSON.stringify({ ...state, data: { "a b": "1" } });
+            el.dispatchEvent(new Event("input", { bubbles: true }));
+          });
+          const err = await said;
+          assert.match(mode === "server" ? err.text() : String(err), mode === "server" ? /./ : /invalid attribute name "data-a b"/);
+          assert.equal(await page.evaluate(() => document.getElementById("both").dataset.a), "1");
+          await shown(page, { data: { a: "2" } });
+        });
+
+        test("an app's own views are what they say, whatever they are called", async (t) => {
+          const page = await open(t, mode);
+          await shown(page, { scene: "own" }, { title: "two" }, { label: "z" }, { title: "<s>three</s>" });
+          assert.deepEqual(await page.locator("#scene > i, #scene b").allTextContents(), ["own three", "own three"]);
+          assert.deepEqual(page.errors, []);
+        });
+
+        // ── what others do to the page ──────────────────────────────────
+        // A script's change is gone by the next view, though that says the same
+        // as the one before.
+        for (const [what, change] of Object.entries({
+          "an attribute": () => (document.getElementById("title").className = "theirs"),
+          "an attribute, twice, and back": () => {
+            const el = document.getElementById("title");
+            el.className = "theirs";
+            el.className = "big";
+            el.lang = "fr";
+          },
+          "an attribute of the element's that the view has none of": () => document.getElementById("scene").setAttribute("data-x", "1"),
+          "one it has taken away": () => document.getElementById("scene").removeAttribute("title"),
+          "a text": () => (document.querySelector("#scene p").firstChild.nodeValue = "theirs"),
+          "all that an element holds": () => (document.querySelector("#scene p").textContent = "theirs"),
+          "an element taken away": () => document.querySelector("#scene p b").remove(),
+          "an element put in": () => document.querySelector("#scene").prepend(document.createElement("hr")),
+          "one put in the place of another": () => document.querySelector("#title").replaceWith(document.createElement("hr")),
+          "two that changed places": () => document.querySelector("#scene").append(document.querySelector("#title")),
+          "a disclosure opened": () => document.querySelector("#more summary").click(),
+          "a field's value": () => (document.getElementById("field").value = "theirs"),
+          "where an event goes": () => (document.getElementById("pick").dataset.path = "0"),
+          "a part changed while it was out of the page": async () => {
+            const el = document.querySelector("#scene p");
+            const next = el.nextSibling;
+            el.remove();
+            await settled();
+            el.firstChild.nodeValue = "theirs";
+            el.lastChild.nodeValue = "theirs";
+            el.lang = "fr";
+            await settled();
+            next.before(el);
+            await settled();
+          },
+          "all of it changed while it was out of the page": async () => {
+            const el = document.getElementById("scene");
+            const [parent, next] = [el.parentNode, el.nextSibling];
+            el.remove();
+            await settled();
+            document.adoptNode(el);
+            el.querySelector("p").lang = "fr";
+            el.querySelector("#title").firstChild.nodeValue = "theirs";
+            await settled();
+            parent.insertBefore(el, next);
+          },
+        })) {
+          for (const waits of [false, true]) {
+            test(`${what}, by a script, ${waits ? "a while" : "just"} before a view`, async (t) => {
+              const page = await open(t, mode);
+              await shown(page, { cls: "big", title: "one" });
+              const wrong = await page.evaluate(`(async () => {
+                await (${change})();
+                if (${waits}) await settled();
+                await show();
+                return wrong();
+              })()`);
+              assert.equal(wrong, null);
+              assert.equal(await page.evaluate(() => document.getElementById("field").value), "one");
+              assert.equal(await page.evaluate(() => document.getElementById("more").open), false);
+              // And as the view changes, once it is as it was.
+              await shown(page, { title: "two" }, { cls: null, flag: true });
+              assert.deepEqual(page.errors, []);
+            });
+          }
+        }
+
+        // What a page's own element does as it hears of a change: the page is in
+        // the middle of the view. The next, the same, has it right at the latest,
+        // and the command that came with the view was performed.
+        for (const [what, hears] of Object.entries({
+          "writes what was written": (el, is) => is === "1" && el.setAttribute("n", is),
+          "writes something else": (el, is) => is === "1" && el.setAttribute("n", "theirs"),
+          "writes an attribute of what came before": () => (document.getElementById("before").className = "theirs"),
+          "writes one of what comes after": () => (document.getElementById("after").className = "theirs"),
+          "writes what the view will, after": () => (document.getElementById("after").title = "two"),
+          "writes a text that came before, and after": () => {
+            for (const id of ["before", "beside", "after"]) document.getElementById(id).firstChild.nodeValue = "theirs";
+          },
+          "takes away what came before": () => document.getElementById("before")?.remove(),
+          "takes away what comes after": () => document.getElementById("after")?.remove(),
+          "takes away what is beside it": () => document.getElementById("beside")?.remove(),
+          "takes itself away": (el) => el.remove(),
+          "empties what comes after": () => (document.getElementById("after").textContent = ""),
+          "moves what comes after": () => document.getElementById("scene").prepend(document.getElementById("after")),
+          "takes all of it away, and puts it back": () => {
+            const scene = document.getElementById("scene");
+            const parent = scene.parentNode;
+            scene.remove();
+            scene.querySelector("#before").lang = "fr";
+            parent.append(scene);
+          },
+        })) {
+          test(`an element that, told of a change, ${what}`, async (t) => {
+            const page = await open(t, mode);
+            await shown(page, { scene: "marks", title: "one", n: 0, cls: "a" });
+            const wrong = await page.evaluate(`(async () => {
+              heard = ${hears};
+              await show({ title: "two", n: 1, cls: "b" });
+              heard = () => {};
+              await show();
+              return wrong();
+            })()`);
+            assert.equal(wrong, null);
+            assert.equal(await page.evaluate(() => localStorage.getItem("title")), "two");
+            await shown(page, { title: "three", n: 2 }, { title: "four", cls: null });
+            await page.locator("#pick").click();
+            await page.locator("#picked", { hasText: "2" }).waitFor();
+            assert.deepEqual(page.errors, []);
+          });
+        }
+
+        // The page as the parser makes it, of anything, whatever that was before.
+        for (const scene of ["tree", "holes"]) {
+          test(`200 views at random, ${scene}`, async (t) => {
+            const page = await open(t, mode);
+            const wrongs = await page.evaluate(async (scene) => {
+              let seed = 3;
+              const rand = (n) => (seed = (seed * 48271) % 2147483647) % n;
+              const pick = (of) => of[rand(of.length)];
+              const texts = ["a", "b ", " ", "", "\n", "\nx", "x\r", "\r\ny", "&", "&amp", "<", "é", "nul\0", "\0"];
+              const markup = ["<u>m</u>", "<p>m", "</p>", "<li>m", "a &am", "&lt", "<b", "<!-- c -->", "<svg><g/></svg>", "<table><tr><td>m</table>", "<i>m</i><i>n</i>", "", "<form>", "</div>", "<b>m"];
+              const names = ["class", "title", "data-a", "CLASS", "Title", "lang", "preserveAlpha", "is", "data-path", "@click", "x:y"];
+              const tags = [
+                "div", "div", "span", "span", "p", "p", "b", "i", "a", "button", "ul", "li", "li", "dl", "dt", "dd", "h1", "h2", "pre", "form", "section",
+                "table", "tbody", "tr", "td", "select", "option", "optgroup", "textarea", "style", "svg", "g", "x-own", "blah", "br", "img", "hr", "nobr", "label", "details", "summary",
+              ];
+              const voids = ["br", "img", "hr"];
+              const element = (deep) => {
+                const tag = pick(tags);
+                const n = { tag, attrs: [...Array(rand(3))].map(() => [pick(names), pick(texts)]) };
+                if (rand(4) === 0) n.key = pick(["a", "b", "c", "k\r"]);
+                if (voids.includes(tag)) return { ...n, void: true };
+                if (tag === "style") return { ...n, rawText: true, kids: [{ kind: "text", text: pick(["a{}", "<b>", "\nb{}", ""]) }] };
+                n.kids = deep > 4 ? [] : some(deep + 1, tag);
+                return n;
+              };
+              // Mostly what may be there, so that some of it is as it should be.
+              const inside = { ul: ["li"], table: ["tbody"], tbody: ["tr"], tr: ["td"], select: ["option", "optgroup"], optgroup: ["option"], dl: ["dt", "dd"] };
+              const some = (deep, tag) =>
+                [...Array(rand(4))].map(() => {
+                  if (inside[tag] && rand(5)) return { ...element(9), tag: pick(inside[tag]), void: false, rawText: false, kids: deep > 4 ? [] : some(deep + 1, inside[tag][0]) };
+                  if (["option", "textarea"].includes(tag) && rand(5)) return { kind: "text", text: pick(texts) };
+                  const n = rand(12);
+                  return n < 4 ? { kind: "text", text: pick(texts) } : n < 5 ? { kind: "raw", text: pick(markup) } : n < 6 ? { kind: "own", text: pick(["a", "b"]) } : element(deep);
+                });
+              const wrongs = [];
+              let tree = [];
+              for (let i = 0; i < 200; i++) {
+                // All of it anew, some of it, or none.
+                const how = rand(4);
+                if (how === 0) tree = some(0);
+                else if (how === 1) tree = [...tree.slice(rand(tree.length + 1)), ...some(1)].slice(0, 6);
+                else if (how === 2 && tree.length) tree = tree.map((n) => (rand(2) ? n : { ...n, text: pick(texts), attrs: n.attrs && [...n.attrs].reverse() }));
+                await show({ scene, tree, title: pick(texts), label: pick(["x", "y", null]), cls: pick(["c", "d", null]) });
+                const is = wrong();
+                if (is !== null) wrongs.push(`${i} of ${JSON.stringify(tree)}: ${is}`);
+                if (wrongs.length > 3) break;
+              }
+              return wrongs;
+            }, scene);
+            assert.deepEqual(wrongs, []);
+            assert.deepEqual(page.errors, []);
+          });
+        }
+
+        // ── the plans ───────────────────────────────────────────────────
+        // That one was of use shows in nothing but this: no element was made to
+        // find what a view changed. An event looks for its handler in the view it
+        // came from, which makes that; a timer's message has none.
+        if (mode !== "server") {
+          for (const scene of ["card", "maps", "marks", "texts"]) {
+            test(`views of a plan are compared by their values alone, ${scene}`, async (t) => {
+              const page = await open(t, mode);
+              const got = await page.evaluate(async (scene) => {
+                await show({ scene, items: ["a", "bb"], flag: true, data: { a: "1" }, aria: { label: "x" } });
+                const plans = new Set();
+                const find = (v) => {
+                  if (v.$plan) {
+                    plans.add(v.$plan);
+                    for (const s of v.$slots) if (Array.isArray(s)) s.forEach(find);
+                  }
+                };
+                // Of the same plan as those that the page's runtime makes.
+                find(other.tree);
+                let made = 0;
+                for (const plan of plans) {
+                  const { make } = plan;
+                  plan.make = (slots) => (made++, make(slots));
+                }
+                const el = document.getElementById("do");
+                const n = version() + 21;
+                el.value = JSON.stringify({ ...state, ticks: 20 });
+                el.dispatchEvent(new Event("input", { bubbles: true }));
+                await until(n - 20);
+                const before = made;
+                const writes = [];
+                const watching = new MutationObserver((records) => writes.push(...records));
+                watching.observe(document.getElementById("app"), { subtree: true, childList: true, attributes: true, characterData: true });
+                await until(n);
+                return {
+                  planned: plans.size > 0,
+                  made: made - before,
+                  moved: writes.filter((r) => r.type === "childList").length,
+                  shown: document.getElementById("scene").textContent.includes("tick 1"),
+                };
+              }, scene);
+              assert.deepEqual(got, { planned: true, made: 0, moved: 0, shown: true });
+              assert.deepEqual(page.errors, []);
+            });
+          }
+        }
+      });
+    }
+  });
+}
