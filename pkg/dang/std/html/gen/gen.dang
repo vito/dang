@@ -214,7 +214,8 @@ let holding = ["input", "select", "option", "optgroup", "audio", "video", "pre"]
 # What each parameter is to its element, a word each: `class`, a string written as
 # the attribute of that name; `httpEquiv=http-equiv`, as the one of another;
 # `!onClick`, a message; `?open`, what is written any other way. attrs isn't there,
-# as it may repeat the others, nor is a handler that is a block.
+# as it may repeat the others, nor is a handler that is a block, or onKeydown, whose
+# map says which keys the element takes: a call passing one isn't planned.
 let words(tag: String!, attrs: [AttrSpec!]!, events: [EventSpec!]!): String! {
   let written = attrs.map { a =>
     let name = paramName(a.name)

@@ -145,6 +145,32 @@ func TestJSHTMLPlans(t *testing.T) {
 			lacks: []string{`new $View(`},
 		},
 		{
+			// Passed nothing that would say so.
+			name:  "fields and others that are never planned, bare",
+			view:  `div {[select { items.map { v => option(v) } }, pre {[text(title)]}, input, textarea, style {[text(title)]}, video {[]}, audio]}`,
+			has:   []string{`parts: [["list", [], 0, ""]]`},
+			lacks: []string{`{tag: "style"`, `{tag: "select"`, `{tag: "pre"`, `{tag: "input"`, `{tag: "textarea"`, `{tag: "video"`, `{tag: "audio"`},
+		},
+		{
+			name:  "keys that are handled",
+			view:  `div(onKeydown: ["Enter": Go(1)]) {[b(title)]}`,
+			has:   []string{`{tag: "b"`},
+			lacks: []string{`{tag: "div"`},
+		},
+		{
+			// Elsewhere in the program too: what a plan makes records none.
+			name: "a pattern that needs types recorded",
+			view: `div(title)
+  }
+
+  let kind(xs: [String]!): String! {
+    case (xs) {
+      s: [String!]! => "strings"
+      else => "other"
+    }`,
+			lacks: []string{`new $View(`},
+		},
+		{
 			name:  "a block that returns",
 			view:  `div { if (on) { return br }; [b("x")] }`,
 			has:   []string{`{tag: "br"`},

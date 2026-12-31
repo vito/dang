@@ -27,9 +27,16 @@ import (
 // the same plan need only write what differs (update in pkg/web's client.js).
 //
 // What a parameter is to its element is the library's to say: deferrable, in
-// its elements.dang, is generated with the functions. A call this can't follow is
-// compiled as any other, and so are all where no page will show them: a program
-// without Web, or one whose values record their types.
+// its elements.dang, is generated with the functions. It has no word for some,
+// attrs and onKeydown among them, nor a line for a tag that is never planned, as
+// a field is. A call this can't follow is compiled as any other, and so are all
+// where no page will show them, in a program without Web; or whose values record
+// their types, which any part of the program may need (recordTypes): what a plan
+// makes is made without them.
+//
+// An element that the library makes of one, as withAttr, append and map do, has
+// no plan: so has none of a view that map turned the messages of, as a
+// component's is in another's (Web's embedView).
 
 //go:embed js/views.js
 var jsViews string
@@ -107,7 +114,7 @@ func (g *jsGen) isTag(d *jsDecl) bool {
 }
 
 // tagParams are what tag function d's parameters are to its element, by name, nil
-// if the library doesn't say (see deferrable in its gen/gen.dang).
+// if d is never to be planned (see deferrable in the library's gen/gen.dang).
 func (g *jsGen) tagParams(d *jsDecl) map[string]htmlParam {
 	if g.html.params == nil {
 		g.html.params = map[string]map[string]htmlParam{}
@@ -156,6 +163,10 @@ func (g *jsGen) planTag(c *FunCall, d *jsDecl) *tagCall {
 		return nil
 	}
 	t := &tagCall{FunCall: c, decl: d, is: g.tagParams(d)}
+	if t.is == nil {
+		// Whatever it is passed, or if that is nothing: a field, say.
+		return nil
+	}
 	names := paramNames(jsFnType(c.Fun.GetInferredType()))
 	pos := 0
 	for _, a := range c.Args {
