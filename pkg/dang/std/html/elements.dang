@@ -11843,3 +11843,114 @@ canvas[m](
     children: textContent(text, children),
   )
 }
+
+# What a compiler has to know of a tag function to make its element only when
+# it is read (pkg/dang/jsgen_html.go): a line for each, after one of what they
+# all have. gen.dang says how it is written. No program has it: nothing calls it.
+let deferrable: String! {
+  """
+  * id class style title lang ?dir ?hidden ?tabindex role accesskey ?autocapitalize ?autocorrect ?autofocus ?contenteditable ?draggable ?enterkeyhint exportparts ?inert ?inputmode is itemid itemprop itemref ?itemscope itemtype nonce part ?popover slot ?spellcheck ?translate ?writingsuggestions !onClick !onDblclick ?dataset ?aria
+  html
+  head
+  title
+  base href target
+  link href rel as type media sizes hreflang integrity blocking color ?crossorigin ?disabled ?fetchpriority imagesizes imagesrcset ?referrerpolicy
+  meta name content charset httpEquiv=http-equiv media
+  body
+  article
+  section
+  nav
+  aside
+  h1
+  h2
+  h3
+  h4
+  h5
+  h6
+  hgroup
+  header
+  footer
+  address
+  main
+  search
+  p
+  hr
+  blockquote cite
+  ol ?reversed ?start type
+  ul
+  menu
+  li ?value
+  dl
+  dt
+  dd
+  figure
+  figcaption
+  div
+  a href target download ping rel ?referrerpolicy hreflang type
+  em
+  strong
+  small
+  s
+  cite
+  q cite
+  dfn
+  abbr
+  ruby
+  rt
+  rp
+  data value
+  time datetime
+  code
+  var
+  samp
+  kbd
+  sub
+  sup
+  i
+  b
+  u
+  mark
+  bdi
+  bdo
+  span
+  br
+  wbr
+  ins cite datetime
+  del cite datetime
+  picture
+  source src srcset sizes media type ?width ?height
+  img src alt srcset sizes ?width ?height ?loading ?decoding ?fetchpriority ?crossorigin ?referrerpolicy usemap ?ismap
+  iframe src srcdoc name sandbox allow ?allowfullscreen ?width ?height ?loading ?referrerpolicy
+  embed src type ?width ?height
+  object data type name form ?width ?height
+  track ?kind src srclang label ?default
+  map name
+  area alt coords ?shape href target download ping rel ?referrerpolicy
+  table
+  caption
+  colgroup ?span
+  col ?span
+  tbody
+  thead
+  tfoot
+  tr
+  td ?colspan ?rowspan headers
+  th ?colspan ?rowspan headers ?scope abbr
+  form action ?method enctype name target rel acceptCharset=accept-charset ?autocomplete ?novalidate !onSubmit
+  label for
+  button ?type name value ?disabled form command commandfor formaction formenctype ?formmethod ?formnovalidate formtarget popovertarget ?popovertargetaction
+  datalist
+  output for form name
+  progress ?value ?max
+  meter ?value ?min ?max ?low ?high ?optimum
+  fieldset ?disabled form name
+  legend
+  details ?open name
+  summary
+  dialog ?open ?closedby
+  noscript
+  template ?shadowrootmode ?shadowrootdelegatesfocus ?shadowrootclonable ?shadowrootserializable
+  slot name
+  canvas ?width ?height
+  """
+}
