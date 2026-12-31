@@ -1,0 +1,7 @@
+# A native Dang module importing one that fails as it loads, and so failing
+# before it runs anything (see test_import_fails).
+import Fails
+
+print("NeedsFails: loading")
+
+half: Int! { answer / 2 }

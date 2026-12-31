@@ -118,6 +118,17 @@ path = "./importshadows"
 [imports.Loads]
 path = "./importloads"
 
+# A native Dang module that raises as it loads, the same one by another name,
+# and one that imports it (see test_import_fails).
+[imports.Fails]
+path = "./importfails"
+
+[imports.AlsoFails]
+path = "./importfails"
+
+[imports.NeedsFails]
+path = "./importneedsfails"
+
 [imports.ZKinds]
 path = "./importkinds"
 

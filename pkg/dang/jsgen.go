@@ -941,7 +941,8 @@ func (g *jsGen) loadOf(m *jsModule) string {
 // source order, so a `let` sees the statements above it, whether or not the
 // module has any. A `let` read from above has run already, and so has one a
 // statement above assigned: the assignment sets its value, which its
-// initializer then leaves alone.
+// initializer then leaves alone. A failure is what loading it comes to from then
+// on: every import of it after that raises the same error, running nothing.
 func (g *jsGen) emitLoad(d *jsDecl) string {
 	m := d.mod
 	fn := g.newFn(nil, &jsFile{mod: m}, false)
@@ -968,8 +969,8 @@ func (g *jsGen) emitLoad(d *jsDecl) string {
 		fn.file = s.file
 		g.stmt(fn, sc, s.node)
 	}
-	return fmt.Sprintf("let %s$done = false;\nfunction %s() {\n  if (%s$done) return;\n  %s$done = true;\n%s}\n",
-		d.js, d.js, d.js, d.js, fn.body(1))
+	return fmt.Sprintf("let %s$done = false, %s$failed;\nfunction %s() {\n  if (%s$failed) throw %s$failed.error;\n  if (%s$done) return;\n  %s$done = true;\n  try {\n%s  } catch ($e) {\n    %s$failed = { error: $e };\n    throw $e;\n  }\n}\n",
+		d.js, d.js, d.js, d.js, d.js, d.js, d.js, fn.body(2), d.js)
 }
 
 func (g *jsGen) topFunction(d *jsDecl, f *FunDecl) string {

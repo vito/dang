@@ -1,0 +1,14 @@
+# A native Dang module that fails as it loads, once it has printed that it is
+# loading (see test_import_fails).
+print("Fails: loading")
+
+type FailsError implements Error {
+  message: String!
+  code: Int!
+}
+
+answer: Int! { 42 }
+
+raise FailsError("boom", 7)
+
+print("Fails: loaded")
