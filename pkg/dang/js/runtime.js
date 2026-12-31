@@ -289,9 +289,16 @@ function $looping(C) { C.$looping = true; }
 function $statics(C, name) { C.prototype.$nsName = name; }
 
 // $loadedStatics is ns, the statics of the type owner, to read name of: nothing
-// yet where no import of the type's module has run.
+// yet where no import of the type's module has run, or, for a type declared in
+// another's body, none of the outer type has been made.
 function $loadedStatics(ns, owner, name) {
   return ns ?? $runtimeError("static " + $quote(name) + " of " + owner + " is unavailable");
+}
+
+// $ready is v, the field name, as the statics of a type declared beside it read
+// it: they are computed before the fields with computed defaults are.
+function $ready(v, name) {
+  return v === undefined ? $runtimeError($quote(name) + " is not set yet") : v;
 }
 
 // $receiver is the self that a method of such statics runs with: the namespace

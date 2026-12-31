@@ -1,0 +1,258 @@
+# The statics of a type declared in another type's body. They are computed each
+# time the outer type is made, after its constant fields and arguments, and
+# before its computed defaults: naming one before that is an error, and after it
+# reads the latest.
+
+# What reading gives, or the error it raises.
+said(&read: String!): String! {
+  read rescue {
+    e: Error! => e.message
+  }
+}
+
+type T {
+  type I {
+    n: Int! = 1
+
+    self {
+      z: Int! = 5
+    }
+  }
+
+  x: Int! = 1
+}
+
+print(said { toString(T.I.z) })
+print(T.x)
+print(toString(T.I.z) rescue "rescued")
+
+# Read from outside, from the outer type's methods and through a reference, and
+# computed once for each one made.
+type Counter {
+  step: Int! = 1
+
+  type Tick {
+    at: Int! = 0
+
+    self {
+      by: Int! = {
+        print("by " + toString(step))
+        step * 10
+      }
+
+      first: Tick! = Tick(step)
+
+      times(n: Int! = 2): Int! { n * by }
+
+      again: Int! { by }
+    }
+
+    ahead: Int! { at + Tick.by }
+  }
+
+  by: Int! { Tick.by }
+
+  tick(at: Int!): Tick! { Tick(at) }
+}
+
+let noTimes = "static \"times\" of Tick is unavailable"
+
+assert { said { toString(Counter.Tick.times) } == noTimes }
+assert { said { toString(Counter.Tick.times(raise "argument ran")) } == noTimes }
+
+let one = Counter(1)
+
+assert { Counter.Tick.by == 10 }
+assert { Counter.Tick.again == 10 }
+assert { Counter.Tick.times == 20 }
+assert { Counter.Tick.times(3) == 30 }
+assert { said { toString(Counter.Tick.times(raise "argument ran")) } == "argument ran" }
+assert { toString(Counter.Tick.first) == "Tick(at: 1)" }
+
+let times = &Counter.Tick.times
+
+let two = Counter(2)
+
+assert { Counter.Tick.by == 20 }
+assert { one.by == 20 }
+assert { one.tick(1).ahead == 21 }
+assert { Counter.Tick.first == two.tick(2) }
+
+# The reference is to the statics it was made from.
+assert { times(1) == 10 }
+
+# Reading a member, a copy and a type off a value makes none anew.
+let moved = two
+
+moved.step = 9
+assert { moved.by == 20 }
+assert { toString(two.Tick(4)) == "Tick(at: 4)" }
+assert { Counter.Tick.by == 20 }
+
+# Types of the same name keep their own.
+type Other {
+  type Tick {
+    at: Int! = 0
+
+    self {
+      by: Int! = 7
+    }
+  }
+
+  y: Int! = 1
+}
+
+assert { said { toString(Other.Tick.by) } == "static \"by\" of Tick is unavailable" }
+assert { Other.y == 1 }
+assert { [Other.Tick.by, Counter.Tick.by] == [7, 20] }
+
+# Statics that fail fail the constructor, and leave the last ones.
+type Careful {
+  x: Int! = 1
+
+  type Rule {
+    n: Int! = 1
+
+    self {
+      limit: Int! = {
+        if (x > 1) {
+          raise "too big"
+        }
+        x
+      }
+    }
+  }
+}
+
+let noLimit = "static \"limit\" of Rule is unavailable"
+
+assert { said { toString(Careful(2).x) } == "too big" }
+assert { said { toString(Careful.Rule.limit) } == noLimit }
+assert { Careful(1).x == 1 }
+assert { said { toString(Careful(3).x) } == "too big" }
+assert { Careful.Rule.limit == 1 }
+
+# One field's default is computed after them, and may read them.
+type Ordered {
+  given: Int! = 1
+
+  type Rule {
+    n: Int! = 1
+
+    self {
+      base: Int! = {
+        print("base")
+        3
+      }
+
+      # Not there yet, unless passed.
+      early: String! = said { toString(later) }
+    }
+  }
+
+  later: Int! = {
+    print("later")
+    Rule.base + 1
+  }
+}
+
+assert { Ordered.later == 4 }
+assert { Ordered.Rule.early != "4" }
+assert { Ordered(1, 6).later == 6 }
+assert { Ordered.Rule.early == "6" }
+
+# With a new(), whose body has them.
+type Built {
+  x: Int! = 1
+
+  type Rule {
+    n: Int! = 1
+
+    self {
+      z: Int! = 8
+    }
+  }
+
+  new(add: Int! = 1) {
+    self.x = add + Rule.z
+    self
+  }
+}
+
+assert { said { toString(Built.Rule.z) } == "static \"z\" of Rule is unavailable" }
+assert { Built.x == 9 }
+assert { Built.Rule.z == 8 }
+
+# Deeper: each is computed as the type around it is made.
+type Deep {
+  x: Int! = 1
+
+  type Mid {
+    y: Int! = 2
+
+    type Low {
+      w: Int! = 3
+
+      self {
+        name: String! = "low"
+      }
+    }
+
+    self {
+      name: String! = "mid"
+    }
+  }
+}
+
+let noName = "static \"name\" of Low is unavailable"
+
+assert { said { Deep.Mid.Low.name } == noName }
+
+let deep = Deep
+
+assert { Deep.Mid.name == "mid" }
+assert { said { Deep.Mid.Low.name } == noName }
+
+let mid = deep.Mid
+
+assert { Deep.Mid.Low.name == "low" }
+
+# In a type declared among another's statics, which are computed on first use.
+type Outer {
+  x: Int! = 1
+
+  self {
+    type Rule {
+      n: Int! = 1
+
+      self {
+        z: Int! = 5
+      }
+    }
+
+    z: Int! { Rule.z }
+  }
+}
+
+assert { Outer.z == 5 }
+
+# In a type declared in a function.
+inFunction: [String!]! {
+  type Local {
+    x: Int! = 1
+
+    type Rule {
+      n: Int! = 1
+
+      self {
+        z: Int! = 5
+      }
+    }
+  }
+
+  let before = said { toString(Local.Rule.z) }
+  let made = Local
+  [before, said { toString(Local.Rule.z) }]
+}
+
+assert { inFunction == ["static \"z\" of Rule is unavailable", "5"] }

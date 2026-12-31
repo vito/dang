@@ -265,6 +265,12 @@ type jsDecl struct {
 	// local marks a type declared in a function, block or type body: js
 	// names its base class.
 	local bool
+	// within is the type whose body declares it, for a type declared in one,
+	// and its statics. Those are kept beside the outermost type's class, which
+	// is where naming one through the other is in scope: at the top of the
+	// program, or for a local type, where held lists them.
+	within *jsDecl
+	held   []*jsDecl
 	// schemaType is the GraphQL type of a schema declaration.
 	schemaType *introspection.Type
 }
@@ -558,24 +564,50 @@ func (g *jsGen) importedModule(n *ImportDecl) *jsModule {
 // class emitted here, which type tests use.
 func (g *jsGen) addLocalTypes(file *jsFile, f *FileBlock) {
 	m := file.mod
+	within := map[*ObjectDecl]*jsDecl{}
+	nest := func(d *jsDecl, body *Block) {
+		for _, form := range append(slices.Clone(body.Forms), staticForms(body)...) {
+			if od, ok := form.(*ObjectDecl); ok {
+				within[od] = d
+			}
+		}
+	}
 	f.Walk(func(n Node) bool {
+		if s, ok := n.(*ScalarDecl); ok {
+			if d := g.types[s.Inferred]; d != nil {
+				nest(d, s.Value)
+			}
+			return true
+		}
 		od, ok := n.(*ObjectDecl)
 		if !ok || od.Inferred == nil {
 			return true
 		}
-		if _, top := g.types[od.Inferred]; top {
+		if d, top := g.types[od.Inferred]; top {
+			nest(d, od.Value)
 			return true
 		}
 		js := fmt.Sprintf("%s%s$L%d", m.prefix, od.Name.Name, len(g.bases))
 		g.bases = append(g.bases, fmt.Sprintf("class %s {}\n", js))
 		// Emitted where it's declared, not as a top-level declaration.
-		d := &jsDecl{mod: m, file: file, name: od.Name.Name, node: od, kind: jsDeclClass, js: js, emitted: true, local: true}
+		d := &jsDecl{mod: m, file: file, name: od.Name.Name, node: od, kind: jsDeclClass, js: js, emitted: true, local: true, within: within[od]}
 		g.types[od.Inferred] = d
+		nest(d, od.Value)
 		g.addStatics(d, od.Inferred, od.Value)
-		if d.statics != nil {
+		if st := d.statics; st != nil {
 			// Emitted with the class, per evaluation.
-			d.statics.emitted = true
-			g.bases = append(g.bases, fmt.Sprintf("class %s$B {}\n", d.statics.js))
+			st.emitted = true
+			g.bases = append(g.bases, fmt.Sprintf("class %s$B {}\n", st.js))
+			if outer := d.within; outer != nil {
+				for outer.within != nil {
+					outer = outer.within
+				}
+				if outer.local {
+					outer.held = append(outer.held, st)
+				} else {
+					g.bases = append(g.bases, fmt.Sprintf("let %s$v;\n", st.js))
+				}
+			}
 		}
 		return true
 	})
