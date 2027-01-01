@@ -354,7 +354,11 @@ func eventually(t *testing.T, ok func() bool, why func() string) {
 // to greet, and a greeting goes on top of its rows, each removed by a click.
 // Its paths: the draft 0, ask 1, count 2, and a row's button 4.N.0.
 func flightApp(t *testing.T, u *upstream) string {
-	return writeApp(t, map[string]string{
+	return writeApp(t, flightFiles(u))
+}
+
+func flightFiles(u *upstream) map[string]string {
+	return map[string]string{
 		"schema.graphqls": "type Query { greet(name: String!): String! }\n",
 		"app/dang.toml":   "[imports.Test]\nschema = \"../schema.graphqls\"\nendpoint = \"" + u.URL + "\"\n",
 		"app/main.dang": `import HTML
@@ -420,7 +424,7 @@ type App implements Component[Msg!] {
 }
 
 let app = start(App)
-`})
+`}
 }
 
 // While a request is on its way, the visitor's events are handled and shown,

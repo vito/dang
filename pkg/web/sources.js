@@ -1,7 +1,7 @@
 // Included in commands.js only for programs using hostSource. Connections
 // belong to this page on both hosts. Only the runtime knows the subscribers,
 // their mappings and the position they've actually applied.
-var dangConnect = (handlerFor, reason, deliver, failed) => {
+var dangConnect = (handlerFor, reason, deliver, failed, requests) => {
   const limit = 3, capacity = 256, batchSize = 64, grace = 10000, retry = 250;
   const all = new Map();
   let running = 0;
@@ -15,9 +15,12 @@ var dangConnect = (handlerFor, reason, deliver, failed) => {
     src.taking = true;
     src.flush = setTimeout(() => {
       src.flush = null;
+      // Fix the prefix when the turn joins the input queue. Signals
+      // arriving later must not jump ahead of an intervening input.
+      const count = Math.min(batchSize, src.queue.length);
       const take = () => {
         if (!all.has(src.id)) return null;
-        const signals = src.queue.splice(0, batchSize);
+        const signals = src.queue.splice(0, count);
         return { id: src.id, signals: JSON.stringify(signals) };
       };
       deliver(take, () => {
@@ -46,6 +49,9 @@ var dangConnect = (handlerFor, reason, deliver, failed) => {
     if (was) {
       running--;
       was.abort();
+      // Give queued requests any slots still free after reconciliation,
+      // including on suspension, terminal end or teardown.
+      if (requests) Promise.resolve().then(requests.sendQueries);
     }
   };
   const discard = (src) => {
@@ -68,8 +74,8 @@ var dangConnect = (handlerFor, reason, deliver, failed) => {
       if (!current()) return;
       stop(src);
       if (ended) {
-        src.ended = true;
-        enqueue(src, { kind: "ended", data: why });
+        src.ended = { kind: "ended", data: why };
+        enqueue(src, src.ended);
       } else {
         lost(src, why);
         src.timer = setTimeout(() => {
@@ -130,8 +136,9 @@ var dangConnect = (handlerFor, reason, deliver, failed) => {
   };
   const fill = () => {
     if (asleep || closed) return;
+    const available = requests ? Math.min(limit, requests.slots()) : limit;
     for (const src of all.values()) {
-      if (running >= limit) break;
+      if (running >= available) break;
       if (!src.attempt && !src.timer && !src.ended && !src.taking && !src.queue.length) connect(src);
     }
   };
@@ -145,9 +152,14 @@ var dangConnect = (handlerFor, reason, deliver, failed) => {
         all.set(want.id, { id: want.id, want, queue: [], wait: retry });
         continue;
       }
-      const uncertain = want.joins !== src.want.joins || (want.conflict && !src.want.conflict);
+      const joined = want.joins !== src.want.joins;
+      const conflict = want.conflict && !src.want.conflict;
       src.want = want;
-      if (uncertain) {
+      if (src.ended) {
+        // A join can't reopen a terminal feed. A pending end already
+        // reaches everyone at dispatch; otherwise report it again.
+        if (joined && !src.queue.includes(src.ended)) enqueue(src, src.ended);
+      } else if (joined || conflict) {
         // Recheck without churning a shared connection. If still connecting,
         // invalidate its advertised position, not the actual attempt.
         if (src.attempt && src.open) enqueue(src, { kind: "opened", from: null });
@@ -202,5 +214,5 @@ var dangConnect = (handlerFor, reason, deliver, failed) => {
   window.addEventListener("pagehide", hide);
   window.addEventListener("pageshow", show);
   visibility();
-  return { wanted, close };
+  return { wanted, close, fill, get running() { return running; } };
 };

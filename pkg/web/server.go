@@ -201,7 +201,7 @@ func (srv *server) page(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	attrs := fmt.Sprintf(` data-visitor="%s" data-commands="%s"`, html.EscapeString(id), html.EscapeString(string(cmds)))
 	if start.Sources != nil {
-		attrs += ` data-sources="` + html.EscapeString(string(start.Sources)) + `"`
+		attrs += ` data-sources="true"` // The page asks /sync for the current list.
 	}
 	_, _ = fmt.Fprint(w, page(srv.title, attrs, start.HTML, scripts("", srv.commands)...))
 }

@@ -323,11 +323,11 @@ type Runtime[m] {
     got.each { w =>
       let l = r.live.find { l => l.id == id }
       if (l != null) {
+        # This signal belongs to the whole group at dispatch, even if
+        # the first message retires it. Look up the next signal afresh.
         l.subs.each { s =>
-          if (r.live.any { current => current.id == id }) {
-            r = r.received(s, w)
-            handled = true
-          }
+          r = r.received(s, w)
+          handled = true
         }
       }
     }

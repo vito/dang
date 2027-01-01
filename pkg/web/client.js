@@ -7,11 +7,10 @@
 // morphed into the page. A runtime here has the view itself, which the page is
 // compared with, and only what the parser would alter goes by way of HTML.
 //
-// Either way the runtime takes its inputs, events and the answers to its
-// commands, from one queue, in order. The commands an input sends are all
-// performed, in order, before the next input: an answer that comes at once
-// (storage's, the clock's) waits its turn behind them. A query or a timer
-// answers when it does, and holds nothing up meanwhile.
+// Events, command answers and batches of source signals share one input
+// queue. A step collects all its messages' commands before handing them to
+// the page. Only commands that require a rendered view wait for one. Even
+// an immediate answer (storage's, the clock's) takes its turn on the queue.
 (() => {
   const app = document.getElementById("app");
   const visitor = app.dataset.visitor;
@@ -1204,8 +1203,8 @@
   };
 
   let send, sources;
-  const connect = (deliver) => {
-    if (typeof window.dangConnect === "function") sources = window.dangConnect(handlerFor, reason, deliver, failed);
+  const connect = (deliver, requests) => {
+    if (typeof window.dangConnect === "function") sources = window.dangConnect(handlerFor, reason, deliver, failed, requests);
   };
   const wanted = ({ live, faults }, batch) => {
     if (batch) for (const fault of faults) console.error(fault);
@@ -1215,10 +1214,11 @@
   // A failed batch may have been applied, even performed writes. Stop and
   // ask for an authoritative reload rather than replaying or going stale.
   const failed = () => stopped("Live updates stopped. Reload to check for changes. ");
+  let notice;
   const stopped = (message) => {
     sources?.close();
-    if (document.getElementById("dang-expired")) return;
-    const note = document.createElement("div");
+    notice?.remove();
+    const note = (notice = document.createElement("div"));
     note.id = "dang-expired";
     note.setAttribute("role", "alert");
     note.style.cssText =
@@ -1338,9 +1338,8 @@
     const answer = (id, result) => push("/answer", { id, result });
     // post posts body, returning the server's reply, or null if it is an
     // error. Where no reply comes, the connection cut, it posts the same
-    // again (for a source batch, at most three retries). The server
-    // does what it asks once, knowing a
-    // queued post by its key and a query's by its command's id, so what was
+    // again. The server does what it asks once, knowing a queued post by
+    // its key and a query's by its command's id, so what was
     // handled already is only answered again.
     const post = async (route, body, key) => {
       const url = route + "?visitor=" + visitor + (key ? "&post=" + key : "");
@@ -1366,11 +1365,13 @@
           }
           return null;
         } catch (err) {
-          if (route === "/deliver" && wait >= 800) {
-            gone = true;
-            queue.length = queries.length = 0;
-            console.error(err);
-            return null;
+          if (route === "/deliver" && wait >= 800 && !gone) {
+            // Stop the readers, not the visitor. Sync with the SAME key
+            // before advancing the queue: visitor.once returns the lost
+            // reply (including commands), or, if no attempt reached it,
+            // the current state without dispatching the batch.
+            failed();
+            return post("/sync", { views: body.views }, key);
           }
           console.warn(route + ": no reply, trying again:", err);
         }
@@ -1404,7 +1405,7 @@
         try {
           if (res?.sources) wanted(res.sources, done);
           else if (res && sources) failed();
-          if (!res && done) failed();
+          if (!res && !gone && (done || (sources && route === "/sync"))) failed();
           if (html !== null && !queue.some(([route]) => route === "/event")) {
             render(html);
             html = null;
@@ -1436,7 +1437,8 @@
     // reply comes.
     //
     // A browser opens a few connections to one server (six, over HTTP/1.1):
-    // some are left for the queue.
+    // leave one for the queue. Share the other five between at most
+    // four requests and up to three running readers, in either start order.
     const queries = [];
     let sending = 0;
     const query = (cmd) => {
@@ -1444,18 +1446,21 @@
       sendQueries();
     };
     const sendQueries = () => {
-      while (sending < (sources ? 2 : 4) && queries.length) {
+      while (sending < 4 && sending + (sources?.running ?? 0) < 5 && queries.length) {
         sending++;
         post("/perform", { id: queries.shift() }).then(() => {
           sending--;
           // One sync waiting takes the answers of every query before it.
           if (!gone && queue.at(-1)?.[0] !== "/sync") push("/sync", {});
+          sources?.fill();
           sendQueries();
         });
       }
     };
-    connect((read, done) => push("/deliver", read, done));
-    if (app.dataset.sources) wanted(JSON.parse(app.dataset.sources));
+    connect((read, done) => push("/deliver", read, done), { slots: () => 5 - sending, sendQueries });
+    // Back can load the original document for an existing visitor. Even
+    // an initially empty list may now have readers: ask before connecting.
+    if (app.dataset.sources) push("/sync", {});
     perform(JSON.parse(app.dataset.commands || "[]"), answer, query);
   }
 

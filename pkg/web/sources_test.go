@@ -3,8 +3,10 @@ package web
 import (
 	"context"
 	"net/http"
+	"net/http/httptest"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"testing/fstest"
 )
@@ -68,6 +70,10 @@ type App implements Subscribing[Msg!] {
           o: SourceOpened! => "from " + (o.from ?? "?")
           e: SourceEvent! => {
             if (e.data == "break") { broken = true }
+            if (e.data == "finish") {
+              topics = []
+              emit saveItem("final", "${h.panel}")
+            }
             if (e.data != "skip") { cursor = e.id }
             if (e.data == "save") { emit saveItem("note", e.id ?? "") }
             e.data
@@ -127,6 +133,39 @@ func TestHostSource(t *testing.T) {
 	})
 }
 
+func TestHostSourceFanout(t *testing.T) {
+	onPages(t, writeApp(t, sourceFiles), func(t *testing.T, _ string, host http.Handler) {
+		p := open(t, host)
+		p.until("0:from 0")
+		p.ask("A")
+		p.until("0:from ? 1:from ?")
+		p.run(`attempts[0].push("finish"); attempts[0].push("save", "late")`)
+		p.until("topics !")
+		if got := p.strings(`return effects`); !slices.Equal(got, []string{"save final=0", "save final=1"}) {
+			t.Fatalf("the final signal belongs to both, the next to neither: %q", got)
+		}
+		p.until("0:finish 1:finish")
+		p.noErrors()
+	})
+}
+
+func TestHostSourceEndedJoin(t *testing.T) {
+	onPages(t, writeApp(t, sourceFiles), func(t *testing.T, _ string, host http.Handler) {
+		p := open(t, host)
+		p.until("0:from 0")
+		p.run(`attempts[0].resolve("ended")`)
+		p.until("0:ended")
+		p.ask("A")
+		p.until("0:ended 1:ended")
+		p.ask("drop")
+		p.until("topics A!")
+		if got := p.run(`return attempts.length`); got != float64(1) {
+			t.Errorf("ended source reconnected: %v attempts", got)
+		}
+		p.noErrors()
+	})
+}
+
 func TestHostSourceOverflow(t *testing.T) {
 	onPages(t, writeApp(t, sourceFiles), func(t *testing.T, _ string, host http.Handler) {
 		p := open(t, host)
@@ -165,14 +204,16 @@ func TestHostSourceCut(t *testing.T) {
 			return
 		}
 		cut := cuts(host, true, "/deliver", "/deliver")
+		var interrupt atomic.Bool
 		p := open(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			if r.URL.Path == "/deliver" && !strings.HasSuffix(r.URL.Query().Get("post"), ".1") {
+			if interrupt.Load() {
 				cut.ServeHTTP(w, r)
 				return
 			}
 			host.ServeHTTP(w, r)
 		}))
 		p.until("0:from 0")
+		interrupt.Store(true)
 		p.run(`attempts[0].push("save", "1")
 			for (let i = 0; i < 200 && !warnings.length; i++) await new Promise(r => setTimeout(r, 5))
 			fire("0", "input", {value:"drop"}); fire("0", "input", {value:"A"})
@@ -191,17 +232,146 @@ func TestHostSourceCut(t *testing.T) {
 }
 
 func TestHostSourcePostFailure(t *testing.T) {
+	reader := strings.Replace(sourceFiles["feed/feed.mjs"], "host.opened();", `host.opened(); host.push("save", "1");`, 1)
+	onHosts(t, writeApp(t, with(sourceFiles, "feed/feed.mjs", reader)), func(t *testing.T, name string, host http.Handler) {
+		if name != "server" {
+			return
+		}
+		for _, applied := range []bool{true, false} {
+			p := open(t, cuts(host, applied, "/deliver", "/deliver", "/deliver", "/deliver"))
+			p.run(`for (let i = 0; i < 200 && !warnings.length; i++) await new Promise(r => setTimeout(r, 5))
+				fire("0", "input", {value:"B"})
+				for (let i = 0; i < 500 && !document.getElementById("dang-expired"); i++) await new Promise(r => setTimeout(r, 10))
+				dispatchEvent({type:"pageshow"})`)
+			if got := p.run(`return !!document.getElementById("dang-expired") && attempts.length === 1 && attempts[0].signal.aborted`); got != true {
+				t.Fatalf("lost batch did not close readers and request reload: %v", p.strings("return errors"))
+			}
+			p.ask("C")
+			var want []string
+			if applied {
+				p.until("topics A,B,C! 0:from 0 0:save<")
+				want = []string{"save note=1"}
+			} else {
+				p.until("topics A,B,C! <")
+			}
+			if got := p.strings("return effects"); !slices.Equal(got, want) {
+				t.Errorf("after a cut, got %q, want %q", got, want)
+			}
+			p.noErrors()
+		}
+	})
+}
+
+func TestHostSourceQueueOrder(t *testing.T) {
 	onHosts(t, writeApp(t, sourceFiles), func(t *testing.T, name string, host http.Handler) {
 		if name != "server" {
 			return
 		}
-		p := open(t, cuts(host, true, "/deliver", "/deliver", "/deliver", "/deliver"))
-		p.run(`for (let i = 0; i < 500 && !document.getElementById("dang-expired"); i++) await new Promise(r => setTimeout(r, 10))
-			dispatchEvent({type:"pageshow"})`)
-		if got := p.run(`return !!document.getElementById("dang-expired") && attempts.length === 1 && attempts[0].signal.aborted`); got != true {
-			t.Fatalf("permanently lost batch did not close and request reload: %v", p.strings("return errors"))
+		p := open(t, host)
+		p.until("0:from 0")
+		// Hold a response while a source batch and then a removal queue.
+		// A signal arriving even later may not hitch a ride in that batch.
+		p.run(`const request = fetch;
+			let release;
+			window.fetch = (...args) => new Promise(resolve => { release = () => resolve(request(...args)) });
+			fire("0", "input", {value:"B"});
+			attempts[0].push("before");
+			await new Promise(r => setTimeout(r, 0));
+			fire("0", "input", {value:"drop"});
+			attempts[0].push("save", "late");
+			window.fetch = request;
+			release()`)
+		p.until("topics B!", "0:before")
+		if got := p.strings("return effects"); len(got) != 0 {
+			t.Fatalf("later signal overtook the removal: %q", got)
 		}
+		p.noErrors()
 	})
+}
+
+func TestHostSourceRestoredDocument(t *testing.T) {
+	for _, initial := range []string{`["A"]`, `[]`} {
+		src := strings.Replace(sourceFiles["app/main.dang"], `["A"]`, initial, 1)
+		onHosts(t, writeApp(t, with(sourceFiles, "app/main.dang", src)), func(t *testing.T, name string, host http.Handler) {
+			if name != "server" {
+				return
+			}
+			// Back may load the original HTML without creating a new visitor.
+			first := httptest.NewRecorder()
+			host.ServeHTTP(first, httptest.NewRequest("GET", "/", nil))
+			cached := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path == "/" {
+					_, _ = w.Write(first.Body.Bytes())
+					return
+				}
+				host.ServeHTTP(w, r)
+			})
+			p := open(t, cached)
+			if initial != "[]" {
+				p.until("0:from 0")
+				p.ask("drop")
+				p.until("topics !")
+			}
+			p.ask("B")
+			p.until("topics B!", "0:from 0<")
+			p.leave()
+			back := open(t, cached)
+			back.until("topics B!")
+			if got := back.strings(`return attempts.map(a => a.topic)`); !slices.Equal(got, []string{"B"}) {
+				t.Errorf("restored document opened %q, want only B", got)
+			}
+			back.noErrors()
+		})
+	}
+}
+
+// Shipping a library with a reader isn't itself feed demand. When the last
+// feed goes away, already queued requests must get their slots back too.
+func TestHostSourceRequestSlots(t *testing.T) {
+	for _, active := range []bool{false, true} {
+		up := newUpstream(t)
+		files := flightFiles(up)
+		files["app/feed.mjs"] = sourceFiles["feed/feed.mjs"]
+		app := files["app/main.dang"] + `
+let read(topic: String!): Sub[Msg!]! {
+  hostSource("./feed.mjs", "events", {{topic}}).map { s => Draft("live") }
+}
+`
+		if active {
+			app = strings.Replace(app, "implements Component[Msg!] {", `implements Subscribing[Msg!] {
+  subscriptions: [Sub[Msg!]!]! { if (count == 0) { [read("A"), read("B"), read("C")] } else { [] } }`, 1)
+		}
+		files["app/main.dang"] = app
+		onHosts(t, writeApp(t, files), func(t *testing.T, name string, host http.Handler) {
+			if name != "server" {
+				return
+			}
+			who := "ann"
+			p := open(t, host)
+			if active {
+				p.until("draft live")
+				who = "live"
+			}
+			defer up.release(who)
+			p.run(`const orig = fetch; window.sent = 0;
+				window.fetch = (url, init) => {
+					if (url.startsWith("/perform")) window.sent++;
+					return orig(url, init);
+				};
+				for (let i = 0; i < 4; i++) fire("1", "click");
+				fire("0", "input", {value:"queued"})`)
+			p.until("draft queued")
+			if active {
+				if got := p.run(`return window.sent`); got != float64(2) {
+					t.Fatalf("with three readers, sent %v requests instead of two", got)
+				}
+				p.run(`fire("2", "click")`)
+				p.until("count 1")
+			}
+			up.await(t, 4)
+			p.noErrors()
+		})
+	}
 }
 
 func TestHostSourceChecks(t *testing.T) {
