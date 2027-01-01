@@ -54,6 +54,23 @@ func TestDiagnosticsReportTypeErrors(t *testing.T) {
 	require.Equal(t, analysis.Pos{Line: 3, Column: 9 + len("undefined_var")}, diags[1].Range.End)
 }
 
+func TestCallDirectiveQualifier(t *testing.T) {
+	for _, call := range []string{`panel("hello")`, `Row.panel`} {
+		src := mapFS(map[string]string{"main.dang": `import HTML
+import Web
+panel(s: String!): View[String!]! { p(s) }
+type Row { panel: View[String!]! { p("row") } }
+let result = ` + call + ` @Decoded.memoize
+`})
+		a, err := analysis.Analyze(context.Background(), src, ".", analysis.Options{})
+		require.NoError(t, err)
+		diags := a.Diagnostics()
+		require.Len(t, diags, 1)
+		require.Equal(t, 5, diags[0].Range.Start.Line)
+		require.Contains(t, diags[0].Message, "directive @Decoded.memoize not declared")
+	}
+}
+
 func TestDiagnosticsReportParseErrors(t *testing.T) {
 	src := mapFS(map[string]string{
 		"broken.dang": "let x = (\n",

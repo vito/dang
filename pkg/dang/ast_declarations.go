@@ -2099,7 +2099,11 @@ func (d *DirectiveApplication) Infer(ctx context.Context, env hm.Env, fresh hm.F
 			if err != nil {
 				return nil, fmt.Errorf("DirectiveApplication.Infer: scope type: %w", err)
 			}
-			env = scopeType.(TypeScope)
+			scope, ok := scopeType.(TypeScope)
+			if !ok {
+				return nil, fmt.Errorf("directive @%s.%s not declared", d.Scope.Name, d.Name)
+			}
+			env = scope
 			d.scopeType, _ = scopeType.(*Type)
 		}
 
