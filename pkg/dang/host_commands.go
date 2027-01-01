@@ -51,6 +51,7 @@ func markHostFunctions(scope TypeScope) {
 type hostCall struct {
 	fn           string
 	module, name string
+	path         string // resolved while checking, for unbound source identity
 }
 
 type hostFilesKey struct{}
@@ -137,6 +138,7 @@ func (s *effectSolver) checkHostCalls(errs *effErrors) {
 			errs.add(module, fmt.Sprintf("%s: %v", n.fn, err))
 			continue
 		}
+		c.host.path = mod.path
 		if err := mod.checkExport(export); err != nil {
 			errs.add(name, fmt.Sprintf("%s: %v", n.fn, err))
 		}
@@ -458,14 +460,60 @@ func (m *CheckedModule) hostCommandError(cmd HostCommand, err error) error {
 	return withSourceText(ConvertInferError(located), m.sources)
 }
 
-// hostBindings are the modules a bound program's host commands name on the
-// wire, by what their calls name: a call may be run as a copy of the one
-// checked (see evalFieldSelection), which shares that.
-type hostBindings map[*hostCall]string
+// A bound program names files by the checked call (a copy made by
+// evalFieldSelection shares the hostCall). An unbound program needs only
+// to distinguish sources: commands still show their literal module names.
+type hostBindings struct {
+	bound   map[*hostCall]string
+	sources map[string]string
+}
+
+// bindings gives browserless tests the same grouping as BindHostCommands,
+// without generating a script, exposing absolute paths or changing shared
+// library ASTs. Keep the first spelling of each file, disambiguating only
+// when another directory ships a different file by that name.
+func (m *CheckedModule) bindings() *hostBindings {
+	if m.host != nil {
+		return m.host
+	}
+	var names map[string]string
+	var counts map[string]int
+	for _, cmd := range m.HostCommands() {
+		if !cmd.Source {
+			continue
+		}
+		path := cmd.call.sourcePath()
+		if names[path] != "" {
+			continue
+		}
+		if names == nil {
+			names = map[string]string{}
+			counts = map[string]int{}
+		}
+		counts[cmd.File]++
+		name := cmd.File
+		if n := counts[name]; n > 1 {
+			name = fmt.Sprintf("#%d/%s", n, name)
+		}
+		names[path] = name
+	}
+	if names == nil {
+		return nil
+	}
+	return &hostBindings{sources: names}
+}
+
+func (c *FunCall) sourcePath() string {
+	if c.host.path != "" || c.Loc == nil {
+		return c.host.path
+	}
+	// A virtual filesystem: only the paths as written are available.
+	return filepath.Join(filepath.Dir(c.Loc.Filename), c.host.module)
+}
 
 type hostBindingsKey struct{}
 
-func withHostBindings(ctx context.Context, b hostBindings) context.Context {
+func withHostBindings(ctx context.Context, b *hostBindings) context.Context {
 	if b == nil {
 		return ctx
 	}
@@ -474,8 +522,16 @@ func withHostBindings(ctx context.Context, b hostBindings) context.Context {
 
 // moduleOf is the module call names on the wire, in the program b is of. A call
 // that isn't one of b's would be of a handler no page has.
-func (b hostBindings) moduleOf(call *FunCall) (string, error) {
-	if id, ok := b[call.host]; ok {
+func (b *hostBindings) moduleOf(call *FunCall) (string, error) {
+	if b.bound == nil {
+		if call.host.fn == "hostSource" {
+			if id, ok := b.sources[call.sourcePath()]; ok {
+				return id, nil
+			}
+		}
+		return call.host.module, nil
+	}
+	if id, ok := b.bound[call.host]; ok {
 		return id, nil
 	}
 	return "", fmt.Errorf("%s: %s %s isn't one of the program's host commands: the page it was built for has no such handler", call.host.fn, call.host.module, call.host.name)
@@ -492,7 +548,7 @@ func (b hostBindings) moduleOf(call *FunCall) (string, error) {
 // is the same whenever the sources are, wherever they are.
 func (m *CheckedModule) BindHostCommands() (string, error) {
 	cmds := m.HostCommands()
-	m.host = hostBindings{}
+	m.host = &hostBindings{bound: map[*hostCall]string{}}
 	var mods []*hostModule
 	byPath := map[string]*hostModule{}
 	ids := map[string]bool{}
@@ -527,7 +583,7 @@ func (m *CheckedModule) BindHostCommands() (string, error) {
 			return "", fail(err)
 		}
 		mod.used[cmd.Export] = true
-		m.host[cmd.call.host] = mod.id
+		m.host.bound[cmd.call.host] = mod.id
 	}
 	if len(mods) == 0 {
 		return "", nil

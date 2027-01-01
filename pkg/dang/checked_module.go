@@ -25,7 +25,7 @@ type CheckedModule struct {
 	sources map[string]string
 	// host is set once the program's host commands are bound (see
 	// BindHostCommands).
-	host hostBindings
+	host *hostBindings
 }
 
 // Checked is the module as it was type-checked.

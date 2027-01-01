@@ -99,6 +99,55 @@ func TestBindHostCommands(t *testing.T) {
 	require.Contains(t, js, "./x.mjs")
 }
 
+// A browserless page must see the same distinct connections as a real one.
+// The calls in the library and the app have identical literal arguments.
+func TestHostSourceIdentity(t *testing.T) {
+	dir := filepath.Join(writeFiles(t, map[string]string{
+		"app/dang.toml": "target = \"web\"\n[imports.Feed]\npath = \"../feed\"\n",
+		"app/feed.mjs":  "export function events() {}",
+		"feed/feed.mjs": "export function events() {}",
+		"feed/feed.dang": `import Web
+pub source: Sub[Signal!]! { hostSource("./feed.mjs", "events", {{}}) }
+`,
+		"app/main.dang": `import Feed
+import HTML
+import Web
+
+type App implements Subscribing[Signal!] {
+  subscriptions: [Sub[Signal!]!]! {
+    [Feed.source, hostSource("./feed.mjs", "events", {{}}), Feed.source]
+  }
+  update(msg: Signal!): App! { self }
+  view: View[Signal!]! { p("ok") }
+}
+let app = start(App)
+assert { app.live.map { l => l.subs.length } == [2, 1] }
+`,
+	}), "app")
+	ctx := context.Background()
+	_, err := RunDir(ctx, dir, false)
+	require.NoError(t, err)
+	require.NoError(t, RunFile(ctx, filepath.Join(dir, "main.dang"), false))
+	for _, bind := range []bool{false, true} {
+		var opts LoadOptions
+		if bind {
+			opts.Checked = func(m *CheckedModule) error {
+				_, err := m.BindHostCommands()
+				return err
+			}
+		}
+		mod, err := LoadDir(ctx, dir, opts)
+		require.NoError(t, err)
+		defer mod.Close()
+		sizes, _, err := mod.Eval(ctx, "sizes", `JSON.encode(app.live.map { l => l.subs.length })`)
+		require.NoError(t, err)
+		require.Equal(t, "[2,1]", sizes.String())
+		_, _, js, err := loadHostProgram(t, dir, bind)
+		require.NoError(t, err)
+		nodeOutput(t, js) // runs the same assertion
+	}
+}
+
 // The interpreter names what a bound program calls as the compiler does.
 func TestBoundHostCommandsRun(t *testing.T) {
 	files := map[string]string{}

@@ -3928,6 +3928,7 @@ func RunFile(ctx context.Context, filePath string, debug bool) error {
 	// Now evaluate the program
 	valueScope := NewValueScope(typeScope)
 
+	ctx = withHostBindings(ctx, (&CheckedModule{files: []*FileBlock{node}}).bindings())
 	result, err := EvalNodeWithContext(ctx, valueScope, node, evalCtx)
 	if err != nil {
 		if translated, ok := translateBoundaryEvalError(err, evalCtx); ok {
@@ -4359,6 +4360,7 @@ func RunDir(ctx context.Context, dirPath string, isDebug bool) (ValueScope, erro
 
 	evalCtx := NewEvalContext(dirPath, "")
 	ctx = WithEvalContext(ctx, evalCtx)
+	ctx = withHostBindings(ctx, (&CheckedModule{files: blocks}).bindings())
 
 	// Per-file evaluation matches type inference: each file's imports populate
 	// a fresh per-file env, composed with the shared valueScope so cross-file
