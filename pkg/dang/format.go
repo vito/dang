@@ -2358,6 +2358,13 @@ func (f *Formatter) isChainedCall(node Node) bool {
 	}
 }
 
+func (f *Formatter) formatCallDirective(d *DirectiveApplication) {
+	if d != nil {
+		f.write(" ")
+		f.formatDirectiveApplication(d)
+	}
+}
+
 func (f *Formatter) formatFunCall(c *FunCall, forceMultiline bool) {
 	// Check if this is a method chain that should be split
 	if f.shouldSplitChain(c) {
@@ -2401,6 +2408,7 @@ func (f *Formatter) formatFunCall(c *FunCall, forceMultiline bool) {
 		f.write(" ")
 		f.formatBlockArg(c.BlockArg)
 	}
+	f.formatCallDirective(c.CallDirective)
 }
 
 // emptyCallParens keeps parentheses only where a bare expression cannot
@@ -2410,7 +2418,7 @@ func (f *Formatter) emptyCallParens(c *FunCall) bool {
 	if c.BlockArg != nil {
 		return false
 	}
-	if c == f.explicitCall {
+	if c.CallDirective != nil || c == f.explicitCall {
 		return true
 	}
 	switch c.Fun.(type) {
@@ -2437,6 +2445,7 @@ func (f *Formatter) formatFunCallInline(c *FunCall) {
 		f.write(" ")
 		f.formatBlockArg(c.BlockArg)
 	}
+	f.formatCallDirective(c.CallDirective)
 }
 
 // nodeEndLineForChain returns the end line of a node using its direct Loc field,
@@ -2596,8 +2605,10 @@ func (f *Formatter) formatChainedCall(c Node) {
 					f.write(" ")
 					f.formatBlockArg(e.BlockArg)
 				}
+				f.formatCallDirective(e.CallDirective)
 			case *Select:
 				f.write(f.fieldName(e.Field.Name))
+				f.formatCallDirective(e.CallDirective)
 			case *DotApply:
 				// The leading "." is already written; the block renders as
 				// `{ ... }` right after it.
@@ -2798,6 +2809,7 @@ func (f *Formatter) formatSelect(s *Select, forceMultiline bool) {
 	f.formatNode(s.Receiver)
 	f.write(".")
 	f.write(f.fieldName(s.Field.Name))
+	f.formatCallDirective(s.CallDirective)
 }
 
 // formatSelectChain formats a select chain with leading dots on new lines
@@ -2834,6 +2846,7 @@ func (f *Formatter) formatSelectChain(s *Select) {
 			f.writeIndent()
 			f.write(".")
 			f.write(f.fieldName(sel.Field.Name))
+			f.formatCallDirective(sel.CallDirective)
 			f.emitNodeTrailingComment(sel, i < len(selects)-1)
 		}
 	})
@@ -2843,6 +2856,7 @@ func (f *Formatter) formatSelectInline(s *Select) {
 	f.formatNodeInline(s.Receiver)
 	f.write(".")
 	f.write(f.fieldName(s.Field.Name))
+	f.formatCallDirective(s.CallDirective)
 }
 
 func (f *Formatter) formatSymbol(s *Symbol) {

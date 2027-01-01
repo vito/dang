@@ -41,7 +41,7 @@ func InferDirectoryFiles(ctx context.Context, files []*FileBlock, dirScope TypeS
 	if overall.HasErrors() {
 		return overall
 	}
-	return nil
+	return checkMemoCalls(files)
 }
 
 // fileScope ties a file's rest-of-forms (everything except its imports) to the

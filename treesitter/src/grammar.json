@@ -233,7 +233,7 @@
     },
     "term": {
       "type": "PREC_LEFT",
-      "value": 218,
+      "value": 220,
       "content": {
         "type": "CHOICE",
         "members": [
@@ -330,7 +330,7 @@
     },
     "non_null_assert": {
       "type": "PREC_LEFT",
-      "value": 217,
+      "value": 219,
       "content": {
         "type": "SEQ",
         "members": [
@@ -497,6 +497,22 @@
               }
             ]
           }
+        },
+        {
+          "type": "FIELD",
+          "name": "mark",
+          "content": {
+            "type": "CHOICE",
+            "members": [
+              {
+                "type": "SYMBOL",
+                "name": "call_directive"
+              },
+              {
+                "type": "BLANK"
+              }
+            ]
+          }
         }
       ]
     },
@@ -531,7 +547,7 @@
     },
     "select_or_call": {
       "type": "PREC_LEFT",
-      "value": 210,
+      "value": 212,
       "content": {
         "type": "SEQ",
         "members": [
@@ -607,6 +623,18 @@
                           }
                         ]
                       }
+                    },
+                    {
+                      "type": "CHOICE",
+                      "members": [
+                        {
+                          "type": "SYMBOL",
+                          "name": "call_directive"
+                        },
+                        {
+                          "type": "BLANK"
+                        }
+                      ]
                     }
                   ]
                 }
@@ -618,7 +646,7 @@
     },
     "index_or_call": {
       "type": "PREC_LEFT",
-      "value": 209,
+      "value": 211,
       "content": {
         "type": "SEQ",
         "members": [
@@ -4432,7 +4460,7 @@
     },
     "type": {
       "type": "PREC_LEFT",
-      "value": 133,
+      "value": 135,
       "content": {
         "type": "CHOICE",
         "members": [
@@ -4550,7 +4578,7 @@
     },
     "named_type": {
       "type": "PREC_LEFT",
-      "value": 131,
+      "value": 133,
       "content": {
         "type": "SEQ",
         "members": [
@@ -4704,7 +4732,7 @@
     },
     "non_null": {
       "type": "PREC_LEFT",
-      "value": 127,
+      "value": 129,
       "content": {
         "type": "SEQ",
         "members": [
@@ -4805,7 +4833,7 @@
     },
     "rescue_expr": {
       "type": "PREC_LEFT",
-      "value": 123,
+      "value": 125,
       "content": {
         "type": "CHOICE",
         "members": [
@@ -5303,7 +5331,7 @@
     },
     "logical_or_expr": {
       "type": "PREC_LEFT",
-      "value": 115,
+      "value": 117,
       "content": {
         "type": "CHOICE",
         "members": [
@@ -5367,7 +5395,7 @@
     },
     "logical_and_expr": {
       "type": "PREC_LEFT",
-      "value": 114,
+      "value": 116,
       "content": {
         "type": "CHOICE",
         "members": [
@@ -5431,7 +5459,7 @@
     },
     "equality_expr": {
       "type": "PREC_LEFT",
-      "value": 113,
+      "value": 115,
       "content": {
         "type": "CHOICE",
         "members": [
@@ -5512,7 +5540,7 @@
     },
     "relational_expr": {
       "type": "PREC_LEFT",
-      "value": 111,
+      "value": 113,
       "content": {
         "type": "CHOICE",
         "members": [
@@ -5601,7 +5629,7 @@
     },
     "additive_expr": {
       "type": "PREC_LEFT",
-      "value": 109,
+      "value": 111,
       "content": {
         "type": "CHOICE",
         "members": [
@@ -5682,7 +5710,7 @@
     },
     "multiplicative_expr": {
       "type": "PREC_LEFT",
-      "value": 107,
+      "value": 109,
       "content": {
         "type": "SEQ",
         "members": [
@@ -7998,6 +8026,64 @@
             "type": "SYMBOL",
             "name": "directive_locations"
           }
+        }
+      ]
+    },
+    "immediate_call_at": {
+      "type": "IMMEDIATE_TOKEN",
+      "content": {
+        "type": "SEQ",
+        "members": [
+          {
+            "type": "PATTERN",
+            "value": "[ \\t]+"
+          },
+          {
+            "type": "STRING",
+            "value": "@"
+          }
+        ]
+      }
+    },
+    "call_directive": {
+      "type": "SEQ",
+      "members": [
+        {
+          "type": "SYMBOL",
+          "name": "immediate_call_at"
+        },
+        {
+          "type": "FIELD",
+          "name": "scope",
+          "content": {
+            "type": "CHOICE",
+            "members": [
+              {
+                "type": "SEQ",
+                "members": [
+                  {
+                    "type": "FIELD",
+                    "name": "s",
+                    "content": {
+                      "type": "SYMBOL",
+                      "name": "named_type"
+                    }
+                  },
+                  {
+                    "type": "SYMBOL",
+                    "name": "dot_token"
+                  }
+                ]
+              },
+              {
+                "type": "BLANK"
+              }
+            ]
+          }
+        },
+        {
+          "type": "STRING",
+          "value": "memoize"
         }
       ]
     },

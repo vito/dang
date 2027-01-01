@@ -1934,6 +1934,7 @@ type DirectiveDecl struct {
 	// module's types (its own scalar JSON), not whatever the applying
 	// file's scope binds to those names. Nil resolves them where applied.
 	declScope TypeScope
+	webMemo   bool // the directive declared by the standard Web module
 
 	// Validate, when set, checks a type whose fields apply the directive,
 	// once per type however many of its fields do. Directives checked
@@ -1998,6 +1999,8 @@ func (d *DirectiveDecl) Hoist(ctx context.Context, env hm.Env, fresh hm.Fresher,
 		// Add directive to environment during hoisting so it's available for later use
 		if e, ok := env.(TypeScope); ok {
 			d.declScope = e
+			m := moduleScopeFromContext(ctx)
+			d.webMemo = d.Name == "memoize" && m != nil && m.dang != nil && m.dang.std && m.dang.dir == "std/web"
 			e.AddDirective(d.Name, d)
 		}
 	}
@@ -2045,11 +2048,13 @@ func (d *DirectiveDecl) Walk(fn func(Node) bool) {
 // DirectiveApplication represents the application of a directive
 type DirectiveApplication struct {
 	InferredTypeHolder
-	Scope    *NamedTypeNode
-	Name     string
-	Args     []Keyed[Node]
-	IsPrefix bool // True if directive appeared before the name (prefix position)
-	Loc      *SourceLocation
+	Scope       *NamedTypeNode
+	Name        string
+	Args        []Keyed[Node]
+	IsPrefix    bool // True if directive appeared before the name (prefix position)
+	onCall      bool
+	memoBuilder *FunctionBase // exact declaration proved safe at this call
+	Loc         *SourceLocation
 
 	// scopeType and decl are what Scope and Name resolved to when the
 	// application was inferred, so readers match a directive by identity
@@ -2124,6 +2129,12 @@ func (d *DirectiveApplication) Infer(ctx context.Context, env hm.Env, fresh hm.F
 			return nil, fmt.Errorf("DirectiveApplication.Infer: directive @%s not declared", d.Name)
 		}
 
+		if d.onCall && !directiveDecl.webMemo {
+			return nil, fmt.Errorf("only Web's @memoize may annotate a call")
+		}
+		if !d.onCall && directiveDecl.webMemo {
+			return nil, fmt.Errorf("write @memoize on the call, not the declaration")
+		}
 		// Validate arguments match the directive declaration
 		err := d.validateArguments(ctx, directiveDecl, env, fresh)
 		if err != nil {

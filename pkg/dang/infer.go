@@ -51,6 +51,11 @@ func inferExpr(ctx context.Context, env hm.Env, expr hm.Expression, inspect bool
 		return nil, errors.Errorf("infer.t is nil")
 	}
 
+	if file, ok := expr.(*FileBlock); ok {
+		if err := checkMemoCalls([]*FileBlock{file}); err != nil {
+			return nil, err
+		}
+	}
 	return closeOver(infer.t)
 }
 
