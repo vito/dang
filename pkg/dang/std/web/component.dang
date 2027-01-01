@@ -96,6 +96,10 @@ type ChildView[c, m] implements EmbeddedContent[m] {
   }
 
   live(path: [Int!]!, version: String): String! { liveHtml(view, path, version) }
+
+  # As Runtime.markup, but read through the child's View[c], even when n
+  # was constructed with a more specific message type.
+  let markup(n: View[c]!): String! { n.render }
 }
 
 """
@@ -278,9 +282,7 @@ type Runtime[m] {
   # n as HTML, a part of the view: the page's own client, which shows the view
   # as the runtime has it (pkg/web/client.js), asks what a View of an app's own
   # is with this.
-  let markup[c](n: View[c]!): String! {
-    n.render
-  }
+  let markup(n: View[m]!): String! { n.render }
 
   let viewAt(v: Int!): View[m] {
     if (v == version) {

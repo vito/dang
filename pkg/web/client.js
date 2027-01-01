@@ -359,12 +359,18 @@
     const C = v.$class;
     return C === library.Element ? ELEMENT : C === library.Text ? TEXT : C === library.Raw ? RAW : OWN;
   };
-  // What the page shows of view v: of a component's in another's (Web's embedView),
-  // that component's, at the same place. What its events send is the runtime's to say.
-  const seen = (v) => {
-    while (library.Embedded !== undefined && v.$class === library.Embedded && v.inside !== null) v = v.inside.view;
-    return v;
+  // The innermost embedding at this place, if any. Its view is what the page
+  // shows. It also supplies markup for custom views below it: render must see
+  // the child's message type, not the parent's or the type at construction.
+  const embedding = (v) => {
+    let child = null;
+    while (library.Embedded !== undefined && v.$class === library.Embedded && v.inside !== null) {
+      child = v.inside;
+      v = child.view;
+    }
+    return child;
   };
+  const seen = (v) => embedding(v)?.view ?? v;
 
   // Whether an attribute can be set as the parser would by name: not those that
   // only it can (is), or that the client's own would be mistaken for.
@@ -391,8 +397,7 @@
   // becomes it. It gives null if the view can be compared as it is, having parsed
   // what is to be of it; if it can't, all of its HTML. A view that can't be
   // written raises, which leaves the page and its runtime as they were.
-  let viewing = null; // The runtime whose view it is,
-  let showing = ""; // and the view's version.
+  let showing = ""; // The view's version.
   let chain = []; // The tags of the elements that hold the one looked at.
   let mixed = new Map(); // The children of those that hold something parsed, by view and path.
   let parsed = new Map(); // What was parsed, by what holds it and its HTML,
@@ -401,18 +406,21 @@
   let said = new Map(); // The HTML of an app's own views, by path: each is asked once.
   let looked = new Map(); // What lookAt said of each element, by path.
   const lookThrough = (next) => {
-    [viewing, showing] = [next, String(next.version)];
+    showing = String(next.version);
     [chain, mixed, before, parsed, odd, said, looked] = [[], new Map(), parsed, new Map(), new Set(), new Map(), new Map()];
-    const tree = seen(next.tree);
-    const whole = fits(tree, top, "", 0);
+    const whole = fits(next.tree, top, "", 0, next);
     before.clear();
     looked.clear();
-    return whole ? null : written(tree, "");
+    return whole ? null : written(next.tree, "", next);
   };
 
   // Whether v, in an element of the rule parent, is an element that can be taken as
   // it is, with all it holds.
-  const fits = (v, parent, path, barred) => sortOf(v) === ELEMENT && lookAt(v, parent, path, barred) === FITS;
+  const fits = (v, parent, path, barred, owner) => {
+    const child = embedding(v);
+    const tree = child?.view ?? v;
+    return sortOf(tree) === ELEMENT && lookAt(tree, parent, path, barred, child ?? owner) === FITS;
+  };
 
   // lookAt looks at element v, in one of the rule parent, inside what bars barred,
   // and through all it holds: by its plan, or else as any other. It says what look
@@ -420,13 +428,13 @@
   // use, and if it isn't they are again, as what the element holds. So what came
   // of each element is kept: looked through twice in each that holds it, one ten
   // deep would be a thousand times.
-  const lookAt = (v, parent, path, barred) => {
+  const lookAt = (v, parent, path, barred, owner) => {
     const was = looked.get(path);
     if (was !== undefined && was.v === v && was.parent === parent && was.barred === barred) return was.tried;
     let tried = FITS;
-    if (!planned(v, parent, path, barred)) {
+    if (!planned(v, parent, path, barred, owner)) {
       const r = fit(v, parent, barred);
-      tried = r === null ? 0 : look(v, r, path, barred);
+      tried = r === null ? 0 : look(v, r, path, barred, owner);
     }
     looked.set(path, { v, parent, barred, tried });
     return tried;
@@ -449,7 +457,7 @@
   // how often parsing a part was in vain: past twice, all of the view is.
   // Nothing closes what is left open somewhere deep, and each try is longer.
   const [FITS, ENOUGH] = [-1, 2];
-  const look = (v, r, path, barred) => {
+  const look = (v, r, path, barred, owner) => {
     const { children } = v;
     if (r.void) return children.length ? 0 : FITS;
     if (chain.length > 400) return ENOUGH; // Parsers stop nesting, past 500.
@@ -458,7 +466,8 @@
     chain.push(v.tag);
     try {
       for (let i = 0; i < children.length; i++) {
-        const c = seen(children[i]);
+        const child = embedding(children[i]);
+        const c = child?.view ?? children[i];
         const sort = sortOf(c);
         if (sort === TEXT) {
           if (r.strict && c.value !== "") return 0;
@@ -468,10 +477,10 @@
         }
         if (r.text) return 0;
         const at = childPath(path, i);
-        const tried = sort === ELEMENT ? lookAt(c, r, at, inside) : 0;
+        const tried = sort === ELEMENT ? lookAt(c, r, at, inside, child ?? owner) : 0;
         if (tried === FITS) continue;
         if (tried >= ENOUGH || r.strict || r.own) return tried;
-        const got = parse(c, sort, at);
+        const got = parse(c, sort, at, child ?? owner);
         if (typeof got === "number") return tried + got;
         (nodes ??= new Map()).set(i, got);
       }
@@ -493,9 +502,9 @@
   // was left open, or closed, or hides what comes after; and a form at the
   // end is there unless one was left open, which the parser remembers apart.
   let parses = 0; // How many times parse was called.
-  const parse = (v, sort, path) => {
+  const parse = (v, sort, path, owner) => {
     parses++;
-    const html = written(v, path);
+    const html = written(v, path, owner);
     const key = chain.join(" ") + "\n" + html;
     const got = parsed.get(key) ?? before.get(key) ?? parseIn(html, sort);
     parsed.set(key, got);
@@ -554,16 +563,18 @@
   // raises what that does. It is for a part of the view, and asks an app's own
   // View once, however often what holds it has to be parsed.
   const escaped = (s) => s.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
-  const written = (v, path) => {
+  const written = (v, path, owner) => {
+    const child = embedding(v);
+    if (child) return written(child.view, path, child);
     const sort = sortOf(v);
     if (sort === TEXT) return escaped(v.value);
     if (sort === RAW) return v.markup;
     if (sort === OWN) {
-      if (!said.has(path)) said.set(path, viewing.markup(v));
+      if (!said.has(path)) said.set(path, owner.markup(v));
       return said.get(path);
     }
     const { tag, children } = v;
-    const inside = v.rawText ? children.map((c) => (sortOf(c) === TEXT ? c.value : c.markup ?? null)) : children.map((c, i) => written(seen(c), childPath(path, i)));
+    const inside = v.rawText ? children.map((c) => (sortOf(c) === TEXT ? c.value : c.markup ?? null)) : children.map((c, i) => written(c, childPath(path, i), owner));
     const refused =
       v.attrs.some((a) => !/^[^\s"'>/=\x00-\x1f\x7f]+$/.test(a.name)) ||
       (v.void && children.length) ||
@@ -572,7 +583,7 @@
       // The library says why, of the element alone: what it holds was asked.
       const alone = v.$clone();
       if (!v.void && !v.rawText) alone.children = [];
-      viewing.markup(alone);
+      owner.markup(alone);
       throw new Error("<" + tag + "> can't be written as HTML");
     }
     const attrs = [...attributesOf(v, path).values()].map(([name, value]) => (value === null ? " " + name : ` ${name}="${escaped(value).replaceAll('"', "&quot;")}"`));
@@ -912,7 +923,7 @@
   // parent, inside what bars barred, by the rules above, of one with nothing in
   // it: null if they aren't left as they are. For each list, which elements it
   // is in, the last one's rule and what is barred there.
-  const contextOf = (v, parent, barred) =>
+  const contextOf = (v, parent, barred, owner) =>
     remember((v.$plan.contexts ??= new Map()), parent.tag + " " + barred, () => {
       const { parts, make } = v.$plan;
       const slots = [...v.$slots];
@@ -925,7 +936,7 @@
       const r = fit(bare, parent, barred);
       const had = parses;
       // At no path of the view's, for what was said of those to stay.
-      if (r === null || look(bare, r, "bare", barred) !== FITS || parses !== had) return null;
+      if (r === null || look(bare, r, "bare", barred, owner) !== FITS || parses !== had) return null;
       const lists = new Map();
       for (const [kind, at] of parts) {
         if (kind !== "list" && kind !== "among") continue;
@@ -944,9 +955,9 @@
 
   // Whether v is one, whose values are all as its plan can take them: else it is
   // looked through, and compared, as any other.
-  const planned = (v, parent, path, barred) => {
+  const planned = (v, parent, path, barred, owner) => {
     if (v.$plan === undefined) return false;
-    const lists = unclean.test(v.key ?? "") ? null : contextOf(v, parent, barred);
+    const lists = unclean.test(v.key ?? "") ? null : contextOf(v, parent, barred, owner);
     const takes = ([kind, at, i]) => {
       const now = v.$slots[i];
       if (kind === "part") return now != null && now !== "" && !unclean.test(now);
@@ -957,7 +968,7 @@
       const here = under(path, at, v.$slots);
       chain.push(...tags);
       let ok;
-      if (kind === "list") ok = look({ tag: rule.tag, children: now }, rule, here, barred) === FITS;
+      if (kind === "list") ok = look({ tag: rule.tag, children: now }, rule, here, barred, owner) === FITS;
       else {
         // Each has to be an element of the page's: a text could be one with the
         // next, and what is parsed any number.
@@ -965,7 +976,7 @@
         const inside = (barred & ~rule.shuts) | rule.opens;
         ok = depth <= 400 && i.every(([step, j]) => {
           const first = index(step, v.$slots);
-          return v.$slots[j].every((c, k) => fits(seen(c), rule, childPath(here, first + k), inside));
+          return v.$slots[j].every((c, k) => fits(c, rule, childPath(here, first + k), inside, owner));
         });
       }
       chain.length = depth;

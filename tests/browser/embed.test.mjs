@@ -153,6 +153,56 @@ type Screen implements Component[At!] {
 let app = start(Screen)
 `;
 
+// A separate build: the list pattern requires recorded types, so it can't
+// share the app above's plans. One value can render differently depending
+// on which View[m] it is read through.
+const typed = `import HTML
+import Web
+
+union Msg { A; B }
+
+type Probe[m] implements View[m] {
+  value: m
+  render: String! {
+    case (if (true) { [value] } else { [A] }) {
+      xs: [A!]! => "<b>A</b>"
+      else => "<b>other</b>"
+    }
+  }
+  map[b](&f(msg: m): b): View[b]! { raw(render) }
+}
+
+type Show[m] implements Component[m] {
+  shown: View[m]!
+  view: View[m]! { shown }
+  update(msg: m): Show[m]! { self }
+}
+
+type Page implements Component[Msg!] {
+  nested: Boolean! = false
+  update(msg: Msg!): Page! { nested = !nested; self }
+  view: View[Msg!]! {
+    let narrow: Probe[A!]! = Probe(A)
+    let wide: View[Msg!]! = narrow
+    let child: View[Int!]! = embedView(Show(div { [wide] })) { m => 1 }
+    let inner: View[Int!]! = embedView(Show(narrow)) { a => 2 }
+    let mixed: View[Msg!]! = main {[
+      button("toggle", onClick: B),
+      wide,
+      embedView(Show(wide)) { m => m },
+      embedView(Show(child)) { i => B },
+      Element("x-box", children: [embedView(Show(inner)) { i => B }, wide]),
+    ]}
+    # Force the whole-page HTML fallback too, inside a root embedding.
+    if (nested) {
+      embedView(Show(Element("x-page", children: [mixed]))) { m => m }
+    } else { mixed }
+  }
+}
+
+let app = start(Page)
+`;
+
 const types = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css" };
 let root;
 const files = createServer(async (req, res) => {
@@ -190,7 +240,13 @@ before(async () => {
   await writeFile(join(dir, "dang.toml"), '[imports.Mine]\npath = "../mine"\n');
   await writeFile(join(dir, "main.dang"), app);
   await promisify(execFile)("dang", ["build", "--target", "web", dir, "-o", join(root, "site")]);
-  Object.assign(at, { static: `http://127.0.0.1:${await listen(files)}/`, js: await serve(dir), server: await serve(dir, "--server") });
+  const probe = join(root, "typed");
+  await mkdir(probe);
+  await writeFile(join(probe, "main.dang"), typed);
+  await promisify(execFile)("dang", ["build", "--target", "web", probe, "-o", join(root, "site", "typed")]);
+  const site = `http://127.0.0.1:${await listen(files)}/`;
+  at.app = { static: site, js: await serve(dir), server: await serve(dir, "--server") };
+  at.typed = { static: site + "typed/", js: await serve(probe), server: await serve(probe, "--server") };
 });
 after(async () => {
   for (const child of serving) child.kill();
@@ -215,7 +271,7 @@ for (const name of ["chromium", "firefox", "webkit"]) describe(name, () => {
   before(async () => (browser = await playwright[name].launch()));
   after(() => browser?.close());
   for (const mode of ["static", "js", "server"]) describe(mode, () => {
-    async function open(t) {
+    async function open(t, which = "app") {
       const context = await browser.newContext();
       t.after(() => context.close());
       context.setDefaultTimeout(30_000);
@@ -223,22 +279,37 @@ for (const name of ["chromium", "firefox", "webkit"]) describe(name, () => {
       page.errors = [];
       page.on("pageerror", (err) => page.errors.push(String(err)));
       await page.addInitScript(inPage);
-      await page.goto(at[mode]);
-      await page.locator("#by").waitFor();
+      await page.goto(at[which][mode]);
+      await page.locator(which === "app" ? "#by" : "#app button").waitFor();
       return page;
     }
     const logs = (page, want) => page.waitForFunction((want) => document.getElementById("log").textContent === want, want.join(", "));
     const shows = (page, n) => page.waitForFunction((n) => Number(document.querySelector("#app > *").dataset.version) >= n, n);
 
+    test("custom views render with their enclosing message type", async (t) => {
+      const page = await open(t, "typed");
+      for (const version of [0, 1, 2]) {
+        if (version) await page.click("#app button");
+        await shows(page, version);
+        assert.deepEqual(await page.locator("#app b").allTextContents(), ["other", "other", "other", "A", "other"]);
+      }
+      assert.deepEqual(page.errors, []);
+    });
+
+    const delayEvents = (page) => page.route("**/event?*", async (route) => {
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      await route.continue();
+    });
+
     test("each sends its own, to the parent as it is now", async (t) => {
       const page = await open(t);
-      await page.click("#left .bump");
-      await page.click("#right .bump");
-      await page.click("#by");
-      await page.click("#left .bump");
-      await page.click("#turn");
-      await page.click("#left .bump");
-      await page.click("#right .row >> nth=2");
+      await delayEvents(page);
+      // A click doesn't wait for the server to show the next version.
+      const clicks = ["#left .bump", "#right .bump", "#by", "#left .bump", "#turn", "#left .bump", "#right .row >> nth=2"];
+      for (const [i, selector] of clicks.entries()) {
+        await page.click(selector);
+        await shows(page, i + 1);
+      }
       await logs(page, ["left 1 bump 0", "right 1 bump 1", "left 2 bump 2", "left 2 bump 3", "right 2 went 2"]);
       // What it emitted was performed, once each.
       assert.deepEqual(await page.evaluate(() => saved), ["1", "2", "3", "4"]);
@@ -311,10 +382,7 @@ for (const name of ["chromium", "firefox", "webkit"]) describe(name, () => {
 
     test("an event of an earlier view is what it was there", async (t) => {
       const page = await open(t);
-      await page.route("**/event?*", async (route) => {
-        await new Promise((resolve) => setTimeout(resolve, 100));
-        await route.continue();
-      });
+      await delayEvents(page);
       await page.evaluate(() => {
         const click = (el) => el.dispatchEvent(new MouseEvent("click", { bubbles: true }));
         // In the page a view is shown at once: these are made while the next one is.
