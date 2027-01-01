@@ -87,6 +87,23 @@ const removed = draw(page, rescued, () => []);
 page.commit();
 const back = draw(page, removed, pair);
 assert.notEqual(back.tree[1], b);
+page.commit();
+
+// Whether the parent misses or hits, the next sibling keeps its slot.
+const parent = tail => [call(0), tail];
+const nested = tail => () => [$memoCall(2, parent, tail), call(0)];
+const before = draw(page, back, nested(1));
+page.commit();
+const miss = draw(page, before, nested(2));
+assert.notEqual(miss.tree[0][0], before.tree[0][0]);
+assert.equal(miss.tree[1], before.tree[1]);
+assert.equal(page.counts.misses, 1);
+assert.equal(page.counts.hits, 1);
+page.commit();
+const hit = draw(page, miss, nested(2));
+assert.equal(hit.tree[0], miss.tree[0]);
+assert.equal(hit.tree[1], miss.tree[1]);
+assert.equal(page.counts.hits, 2);
 `)
 }
 

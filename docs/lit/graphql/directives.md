@@ -13,7 +13,7 @@
 
 ## What a directive is
 
-- a typed annotation attachable to a declaration or argument
+- a typed annotation, usually on a declaration or argument
 - a *real declaration* — type-checked args and defaults — not a comment pragma
 - declared like GraphQL directives (see [#interop]):
 
@@ -32,7 +32,12 @@ directive @check on FIELD_DEFINITION
 
 - `FIELD_DEFINITION`, `OBJECT`, `ARGUMENT_DEFINITION`, `INTERFACE`, `UNION`, `ENUM`, ... (mirror GraphQL)
 - `|`-separated when a directive applies in multiple positions
-- the list says where a directive belongs, but Dang doesn't check it yet: applying one somewhere else is not an error
+- for declaration directives, Dang doesn't yet enforce the list of declaration locations
+
+Web's `@memoize` is a **checked call directive**. Write it after the call,
+as in `history(saved) @memoize` (see [#web-memoize]). Putting it on a
+declaration is an error. Declaring your own directive `on CALL` doesn't
+let you use it on calls.
 
 ## Applying
 
@@ -51,8 +56,8 @@ Person("Ada", "ada@example.com").greet("Grace")
 - both forms apply to types, scalars (`scalar Tag @experimental`), fields, and function/field arguments (`process(user: Person! @experimental)`)
 
 Multiple prefix directives go on separate lines, and prefix and suffix
-directives on the same declaration are all collected. A directive has no
-effect on what the field does:
+directives on the same declaration are all collected. The annotations
+below don't change what the field does:
 
 ```dang
 @check
@@ -123,10 +128,10 @@ double(21)
 
 - plus every directive imported from connected schemas (see [#modules] for import/qualification)
 
-## Structural, not semantic
+## Declaration metadata
 
 > Meta: this framing is the differentiator — call it out.
 
-- a directive *attaches typed data to a declaration*; it never runs code at a call site
+- a declaration directive *attaches typed data to a declaration*; it doesn't run code at a call site
 - it has no runtime effect on evaluation of the annotated field — it is metadata read by tooling / the schema / a host (e.g. Dagger reads `@defaultPath`)
 - contrast with the structural language constructs (objects, see [#objects]) that directives merely decorate

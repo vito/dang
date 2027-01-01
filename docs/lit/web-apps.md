@@ -498,6 +498,12 @@ misses even with equal contents. Keep the list in state; don't rebuild it in
 the argument. As elsewhere in Web, JavaScript must not mutate Dang-owned
 values. The server and standalone scripts run the calls normally.
 
+**Mark the stable part, not its changing parent.** Calls inside a marked
+builder's body get no slots of their own, even when the outer call misses.
+For example, with `page(saved, tail) @memoize`, every change to `tail`
+rebuilds the saved list too. Leave `page(saved, tail)` unmarked and mark
+only `history(saved) @memoize` as above.
+
 In the browser console, `dangStats.updates.at(-1).memo` shows `hits` and
 `misses` for the last event. `fitSkips` counts subtrees whose HTML didn't
 need checking again and `patchSkips` those whose nodes didn't need a visit.
