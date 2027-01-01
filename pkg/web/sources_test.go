@@ -9,6 +9,18 @@ import (
 	"testing/fstest"
 )
 
+// The two feeds run together, with the initial snapshots coming back as
+// ordinary command answers. Only the selected thread changes.
+func TestLiveExample(t *testing.T) {
+	onPages(t, appDir("live"), func(t *testing.T, _ string, host http.Handler) {
+		p := open(t, host)
+		p.until("activity (live)", "— event ", "A (live)", "— A")
+		p.run(`fire("2", "click")`)
+		p.until("B (live)", "— B", "activity (live)")
+		p.noErrors()
+	})
+}
+
 // Drive the real page queue. Keep even retired attempts callable to check
 // cancellation independently of whether the library obeys its AbortSignal.
 var sourceFiles = map[string]string{
@@ -145,6 +157,53 @@ func TestHostSourceFailedBatch(t *testing.T) {
 	})
 }
 
+// Lose the reply after applying a batch. Retrying uses the same post key:
+// take the result once, then retire the source with more events in flight.
+func TestHostSourceCut(t *testing.T) {
+	onHosts(t, writeApp(t, sourceFiles), func(t *testing.T, name string, host http.Handler) {
+		if name != "server" {
+			return
+		}
+		cut := cuts(host, true, "/deliver", "/deliver")
+		p := open(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path == "/deliver" && !strings.HasSuffix(r.URL.Query().Get("post"), ".1") {
+				cut.ServeHTTP(w, r)
+				return
+			}
+			host.ServeHTTP(w, r)
+		}))
+		p.until("0:from 0")
+		p.run(`attempts[0].push("save", "1")
+			for (let i = 0; i < 200 && !warnings.length; i++) await new Promise(r => setTimeout(r, 5))
+			fire("0", "input", {value:"drop"}); fire("0", "input", {value:"A"})
+			attempts[0].push("save", "2")`)
+		p.until("0:from 0 0:save 0:from 1")
+		p.run(`attempts[1].push("fresh")`)
+		p.until("0:fresh")
+		if got := p.strings(`return effects`); !slices.Equal(got, []string{"save note=1"}) {
+			t.Errorf("retired or repeated delivery: %q", got)
+		}
+		if got := p.strings(`return warnings`); len(got) != 2 {
+			t.Errorf("wanted two interrupted replies, got %q", got)
+		}
+		p.noErrors()
+	})
+}
+
+func TestHostSourcePostFailure(t *testing.T) {
+	onHosts(t, writeApp(t, sourceFiles), func(t *testing.T, name string, host http.Handler) {
+		if name != "server" {
+			return
+		}
+		p := open(t, cuts(host, true, "/deliver", "/deliver", "/deliver", "/deliver"))
+		p.run(`for (let i = 0; i < 500 && !document.getElementById("dang-expired"); i++) await new Promise(r => setTimeout(r, 10))
+			dispatchEvent({type:"pageshow"})`)
+		if got := p.run(`return !!document.getElementById("dang-expired") && attempts.length === 1 && attempts[0].signal.aborted`); got != true {
+			t.Fatalf("permanently lost batch did not close and request reload: %v", p.strings("return errors"))
+		}
+	})
+}
+
 func TestHostSourceChecks(t *testing.T) {
 	const counter = counterApp + "let app = start(Counter)\n"
 	for name, check := range commands {
@@ -156,6 +215,16 @@ func TestHostSourceChecks(t *testing.T) {
 				t.Fatal(err)
 			}
 		})
+	}
+	for _, tc := range []struct{ old, replacement, want string }{
+		{`.map { s => Heard(i, s) }`, ``, "Signal"},
+		{`"events", {{topic}}`, `topic, {{topic}}`, "hostSource's name"},
+		{`{{topic}}`, `{{nested: {{fn: &events}}}}`, "hostSource's args"},
+	} {
+		files := with(sourceFiles,
+			"app/main.dang", strings.Replace(sourceFiles["app/main.dang"], tc.old, tc.replacement, 1),
+			"feed/feed.dang", strings.Replace(sourceFiles["feed/feed.dang"], tc.old, tc.replacement, 1))
+		refuses(t, commands["build --target web"](t, writeApp(t, files)), tc.want)
 	}
 	_, err := LoadApp(context.Background(), fstest.MapFS{"app/main.dang": {Data: []byte(counter + `
 let events: Sub[Signal!]! { hostSource("./x.mjs", "open", {{}}) }

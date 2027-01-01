@@ -96,7 +96,10 @@ var dangConnect = (handlerFor, reason, deliver, failed) => {
       if (src.queue.length >= capacity) {
         // An unpaced reader. Drain and reconnect, but don't loop forever
         // replaying the same overflowing prefix without making progress.
-        if (src.overflow === from) return failed(), false;
+        if (src.overflow === from) {
+          failed();
+          return false;
+        }
         src.overflow = from;
         finish(false, "source queue overflow");
         return false;
@@ -115,7 +118,13 @@ var dangConnect = (handlerFor, reason, deliver, failed) => {
         const result = await handler(JSON.parse(args), { from, signal: attempt.signal, opened, push });
         finish(result === "ended", result === "ended" ? "the source is over" : "the connection closed");
       } catch (err) {
-        finish(err?.ended === true, reason(err).message);
+        let ended = false;
+        try {
+          ended = err?.ended === true;
+        } catch {
+          // Even the property read may throw.
+        }
+        finish(ended, reason(err).message);
       }
     });
   };

@@ -78,3 +78,24 @@ type Pair implements Subscribing[Signal!] {
 let pair = start(Pair)
 assert { pair.live.length == 1 and pair.sources.contains('"resume":null') }
 assert { pair.deliver(1, events).html.contains(">6<") }
+
+# The program can name only a source the build found, even through a map.
+type Forged implements Subscribing[Signal!] {
+  subscriptions: [Sub[Signal!]!]! {
+    let s = hostSource("./host/data.mjs", "echo", {{}})
+    s.name = "another"
+    [s.map { m => m }]
+  }
+
+  update(msg: Signal!): Forged! { self }
+
+  view: View[Signal!]! { p("forged") }
+}
+
+assert {
+  (
+    start(Forged).html rescue {
+      e: Error! => e.message
+    }
+  ).contains("use hostSource")
+}

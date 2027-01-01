@@ -509,6 +509,94 @@ got it, of the same visitor: its commands are performed again, and the answers t
 those answered before are ignored. So don't write from `init`, or have the write
 be one that can be repeated.
 
+## Listening while a component wants it {#web-subscriptions}
+
+A command answers once. For a continuing feed, implement `Subscribing[m]`
+instead of `Component[m]`. It adds one field: `subscriptions: [Sub[m]!]!`.
+Like `view`, it says what the component wants *now*, from state alone. The
+web hosts flag a component with a list of `Sub`s called `subscriptions`
+that forgot the opt-in.
+
+Try [the live example](https://github.com/vito/dang/tree/main/demos/web/live):
+
+```sh
+dang serve demos/web/live
+dang serve --server demos/web/live
+dang build --target web demos/web/live -o site
+```
+
+Run either server, or serve `site` as static files. Switch threads: one
+reply stops and another starts, while the activity feed keeps going. Both
+are synthetic. `feed.mjs` reconstructs the last ten seconds from the clock;
+`main.dang` keeps a cursor for activity and a generation and sequence for a
+reply. Hide the page for half a minute to try catching up from a snapshot.
+
+A library binds its reader just as it would a [host command](#web-host-commands):
+
+```dang
+pub events(path: String!, cursor: String): Sub[Signal!]! {
+  hostSource("./feed.mjs", "events", {{path}}, resume: cursor)
+}
+```
+
+The same literal names, data checks, packaging and trust rules apply.
+A parent lists its children's subscriptions explicitly, mapping each to its
+own message type, for example `child.subscriptions.map { s => s.map { m => At(id, m) } }`.
+Return an empty list to listen to nothing. Neither a DOM node nor a command
+owns the connection. No reader, timer or abort handle belongs in state.
+
+The page calls `events(args, {from, signal, opened, push})` for **one attempt**,
+even with `--server`. Pass the abort signal to the transport. Call `opened()`
+once connected, then `if (!(await push(text, id))) return` for each complete
+event. `text` is a string and `id` an optional string. Wait for room and stop
+on abort; release any other resources in `finally`. Return `"ended"` for a
+permanent end, or throw an error with `ended: true`. Other returns, throws
+and rejections mean the connection was lost. Don't also reconnect in the
+reader. Keep writes out of it: the page can run it again.
+
+- At start and after each message, the runtime groups subscriptions by bound
+  module, export and JSON arguments (keys sorted). A mapping change, reorder
+  or cursor advance doesn't reconnect. Each signal goes to all subscribers
+  at dispatch. Add a discriminator to the arguments for separate connections.
+  Last removal aborts the attempt and retires its id. Even if the same feed
+  is wanted again, late signals from the old attempt don't count.
+- `SourceOpened.from` is the position the attempt started from. Give `resume`
+  the last position **applied**, not merely received. `null` means unknown.
+  Conflicting positions give the reader `null`, not the first subscriber's
+  position. An increase in subscribers or a new conflict on an open feed
+  sends everyone `SourceOpened(null)` without reopening it. Check against a
+  snapshot on null or a mismatch. Replacing one consumer with another at
+  the same count isn't a detectable join; initialize a replacement from
+  authoritative state or give it an independent key.
+- `SourceEvent.data` and `.id` are the reader's text and id. Expect order
+  within an attempt, not between feeds, and gaps or repeats across attempts.
+  The app checks sequence numbers and generations, ignores duplicates and
+  refreshes on gaps, log resets or malformed input with an ordinary command.
+  Ignore late snapshot answers for an old selection or an older position.
+  With `--server` treat **all** signals, including ids and positions, as
+  visitor input, never evidence that a server authorized anything.
+- `SourceLost` means retry after draining accepted signals, with jittered
+  backoff starting around 250 ms and capped at 15 s. `SourceEnded` means
+  no retry until removed and wanted anew. Neither replays commands. A batch
+  may skip intermediate views, not commands. A message that raises is logged
+  and skipped. Test the runtime without a browser with `r.live` and
+  `r.deliver(id, hostSignals([SourceOpened(null)]))`.
+- The current page queues up to 256 events per source, dispatching up to 64
+  signals together. An overflowing producer is aborted; the page reports
+  loss, drains and retries. Repeated overflow from the same position, a
+  failed batch post or a batch whose view fails stops live updates with a
+  reload notice. A lost response doesn't prove that a write didn't run.
+
+The page closes connections on leaving or after ten seconds hidden. On
+return it connects only wanted sources. An active feed can keep a server
+session alive. Currently three attempts can run per page; others wait for
+room. **This isn't an origin limit.** Two visible tabs with three HTTP/1.1
+streams each can exhaust a browser's six connections, blocking ordinary
+requests and even `--server` input. Prefer HTTP/2. On HTTP/1.1 budget across
+all tabs and other requests: for example, for two tabs use at most two
+streams each and leave room for input and snapshots. If you can't bound
+that, use a one-shot refresh instead. There is no cross-tab sharing.
+
 ## Requests of the page's origin {#web-http}
 
 An app reads and writes JSON over HTTP with a library of that kind. The

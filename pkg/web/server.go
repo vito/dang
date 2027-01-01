@@ -335,7 +335,9 @@ func (srv *server) deliver(w http.ResponseWriter, r *http.Request) {
 		wireViews
 	}
 	srv.serve(w, r, &d, func(ctx context.Context, v *visitor, key string) (string, *response, error) {
-		var batch []json.RawMessage
+		// Only count objects here. Don't allocate a copy of every signal in
+		// a potentially oversized batch. Web decodes the fields once, below.
+		var batch []struct{}
 		if err := json.Unmarshal([]byte(d.Signals), &batch); err != nil || len(batch) == 0 || len(batch) > 64 {
 			return "deliver", nil, errors.New("expected 1 to 64 signals")
 		}

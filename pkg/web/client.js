@@ -1209,7 +1209,8 @@
   };
   const wanted = ({ live, faults }, batch) => {
     if (batch) for (const fault of faults) console.error(fault);
-    sources.wanted(live);
+    if (sources) sources.wanted(live);
+    else if (live.length) failed(); // commands.js didn't load.
   };
   // A failed batch may have been applied, even performed writes. Stop and
   // ask for an authoritative reload rather than replaying or going stale.
@@ -1270,7 +1271,7 @@
       const t1 = performance.now();
       const html = lookThrough(next);
       const commands = JSON.parse(next.commands);
-      if (sources) wanted(JSON.parse(next.sources), batch);
+      if (sources || next.live?.length) wanted(JSON.parse(next.sources), batch);
       runtime = next;
       const t2 = performance.now();
       renderView(next, html);
@@ -1313,7 +1314,7 @@
       return batch && r.deliver(batch.id, batch.signals);
     }, false, done));
     renderView(runtime, lookThrough(runtime));
-    if (sources) wanted(JSON.parse(runtime.sources));
+    if (sources || runtime.live?.length) wanted(JSON.parse(runtime.sources));
     stats.ready = performance.now();
     stats.start = stats.ready - t0;
     perform(JSON.parse(runtime.commands), answer, query);
@@ -1337,7 +1338,8 @@
     const answer = (id, result) => push("/answer", { id, result });
     // post posts body, returning the server's reply, or null if it is an
     // error. Where no reply comes, the connection cut, it posts the same
-    // again until one does: the server does what it asks once, knowing a
+    // again (for a source batch, at most three retries). The server
+    // does what it asks once, knowing a
     // queued post by its key and a query's by its command's id, so what was
     // handled already is only answered again.
     const post = async (route, body, key) => {
@@ -1348,6 +1350,7 @@
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify(body),
+            signal: route === "/deliver" ? AbortSignal.timeout(30000) : undefined,
           });
           if (res.ok) return res.status === 204 ? {} : await res.json();
           const why = await res.text();
@@ -1399,7 +1402,8 @@
         let cmds = res ? res.commands : [];
         if (res) html = res.html;
         try {
-          if (sources && res) wanted(res.sources, done);
+          if (res?.sources) wanted(res.sources, done);
+          else if (res && sources) failed();
           if (!res && done) failed();
           if (html !== null && !queue.some(([route]) => route === "/event")) {
             render(html);
@@ -1451,7 +1455,7 @@
       }
     };
     connect((read, done) => push("/deliver", read, done));
-    if (sources) wanted(JSON.parse(app.dataset.sources));
+    if (app.dataset.sources) wanted(JSON.parse(app.dataset.sources));
     perform(JSON.parse(app.dataset.commands || "[]"), answer, query);
   }
 

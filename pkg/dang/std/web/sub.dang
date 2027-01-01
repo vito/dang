@@ -76,7 +76,11 @@ hostCommand). Give it args and, at each attempt, the last applied position,
 resume, or null for unknown. Unlike args, resume isn't part of the identity.
 """
 hostSource[a](module: String!, name: String!, args: a, resume: String = null): Sub[Signal!]! {
-  let call = {{module: "js:" + module, name, args: JSON.encode(args, sortKeys: true)}}
+  let call = {{
+    module: "js:" + module,
+    name,
+    args: JSON.encode(args, sortKeys: true)
+  }}
   let s: Sub[Signal!]! = Sub(call.module, name, args: call.args, resume: resume)
   let same(signal: Signal!): Signal! { signal }
   s.call = call
@@ -144,7 +148,16 @@ let wireSource[m](l: Live[m]!): WireSource! {
   let s = l.subs[0]!
   let conflict = l.subs.any { o => o.resume != s.resume }
   let from = if (conflict) { null } else { s.resume }
-  WireSource(l.id, s.module, s.name, s.args, from, l.subs.length, joins: l.joins, conflict: conflict)
+  WireSource(
+    l.id,
+    s.module,
+    s.name,
+    s.args,
+    from,
+    l.subs.length,
+    joins: l.joins,
+    conflict: conflict,
+  )
 }
 
 # Don't capture the runtime (and through it previous subscriptions) in the

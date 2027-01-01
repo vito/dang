@@ -352,6 +352,7 @@ const storage = {};
     performance,
     ...lifecycle(),
     AbortController,
+    AbortSignal,
     clearTimeout,
     setTimeout,
     location: { href: base },

@@ -115,7 +115,7 @@ type Runtime[m] {
   tree: View[m]!
 
   """
-  How many messages the runtime has dispatched: the version of tree.
+  The version of tree. A batch of source signals makes one new version.
   """
   version: Int! = 0
 
@@ -131,7 +131,7 @@ type Runtime[m] {
   let kept: [{{version: Int!, view: View[m]!}}!]! = []
 
   """
-  The commands the last message emitted, for the host to perform, each with
+  The commands the last step emitted, for the host to perform, each with
   the id its answer goes back with (see answer).
   """
   sent: [Sent[m]!]! = []
