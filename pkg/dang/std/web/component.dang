@@ -323,6 +323,14 @@ type Runtime[m] {
     got.each { w =>
       let l = r.live.find { l => l.id == id }
       if (l != null) {
+        if (w.kind == "ended") {
+          # A join earlier in this batch hears this end. A join made
+          # while handling the end itself still needs to hear it.
+          r.live = r.live.map { current =>
+            if (current.id == id) { current.endedThrough = current.joins }
+            current
+          }
+        }
         # This signal belongs to the whole group at dispatch, even if
         # the first message retires it. Look up the next signal afresh.
         l.subs.each { s =>

@@ -156,9 +156,9 @@ var dangConnect = (handlerFor, reason, deliver, failed, requests) => {
       const conflict = want.conflict && !src.want.conflict;
       src.want = want;
       if (src.ended) {
-        // A join can't reopen a terminal feed. A pending end already
-        // reaches everyone at dispatch; otherwise report it again.
-        if (joined && !src.queue.includes(src.ended)) enqueue(src, src.ended);
+        // Report the end to later joins without reconnecting. A pending
+        // end or one dispatched after the join already covers it.
+        if (joined && want.joins !== want.endedThrough && !src.queue.includes(src.ended)) enqueue(src, src.ended);
       } else if (joined || conflict) {
         // Recheck without churning a shared connection. If still connecting,
         // invalidate its advertised position, not the actual attempt.
@@ -214,5 +214,5 @@ var dangConnect = (handlerFor, reason, deliver, failed, requests) => {
   window.addEventListener("pagehide", hide);
   window.addEventListener("pageshow", show);
   visibility();
-  return { wanted, close, fill, get running() { return running; } };
+  return { wanted, close, get running() { return running; } };
 };

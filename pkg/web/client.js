@@ -103,11 +103,15 @@
   };
 
   // render renders a view as its HTML, which is all that a server sends of it.
-  const render = (html) => {
+  const render = (html, bootstrap = false) => {
     const next = document.createElement("template");
     next.innerHTML = html;
     const nodes = [...next.content.childNodes];
-    showing = nodes.find((n) => n.nodeType === Node.ELEMENT_NODE)?.dataset.version ?? "0";
+    const incomingVersion = nodes.find((n) => n.nodeType === Node.ELEMENT_NODE)?.dataset.version;
+    // The startup source check may bring a newer view on Back. If this
+    // document already shows it, leave uncommitted field edits alone.
+    if (bootstrap && incomingVersion != null && incomingVersion === app.firstElementChild?.dataset.version) return;
+    showing = incomingVersion ?? "0";
     rendering(() => match(app, nodes, []));
   };
 
@@ -1329,8 +1333,11 @@
     const queue = [];
     let busy = false;
     let gone = false;
+    const bootstrap = {};
+    let syncing = 0;
     const push = (route, body, done) => {
       if (gone) return;
+      if (route === "/sync") syncing++;
       queue.push([route, body, done]);
       if (!busy) pump();
     };
@@ -1387,6 +1394,7 @@
       // (focus), and those that say they wait for their view (Cmd.rendered),
       // that came meanwhile wait for it too, in order; the rest go ahead.
       let html = null;
+      let initialView = false;
       let held = [];
       while (queue.length) {
         const [route, input, done] = queue.shift();
@@ -1400,14 +1408,18 @@
         const waiting = queue.filter(([route]) => route === "/event").map(([, ev]) => ev.version);
         const views = [...new Set([...waiting, version()])];
         const res = await post(route, { ...body, views }, page + "." + ++posts);
+        if (route === "/sync") syncing--;
         let cmds = res ? res.commands : [];
-        if (res) html = res.html;
+        if (res) {
+          html = res.html;
+          initialView = input === bootstrap;
+        }
         try {
           if (res?.sources) wanted(res.sources, done);
           else if (res && sources) failed();
           if (!res && !gone && (done || (sources && route === "/sync"))) failed();
           if (html !== null && !queue.some(([route]) => route === "/event")) {
-            render(html);
+            render(html, initialView);
             html = null;
           }
           if (html === null) {
@@ -1452,15 +1464,16 @@
           sending--;
           // One sync waiting takes the answers of every query before it.
           if (!gone && queue.at(-1)?.[0] !== "/sync") push("/sync", {});
-          sources?.fill();
           sendQueries();
         });
       }
     };
-    connect((read, done) => push("/deliver", read, done), { slots: () => 5 - sending, sendQueries });
+    // A request's answer may retire a waiting reader. Don't start one
+    // from an older list before the queued sync reconciles that answer.
+    connect((read, done) => push("/deliver", read, done), { slots: () => (syncing ? 0 : 5 - sending), sendQueries });
     // Back can load the original document for an existing visitor. Even
     // an initially empty list may now have readers: ask before connecting.
-    if (app.dataset.sources) push("/sync", {});
+    if (app.dataset.sources) push("/sync", bootstrap);
     perform(JSON.parse(app.dataset.commands || "[]"), answer, query);
   }
 

@@ -2,6 +2,7 @@ package web
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -70,6 +71,7 @@ type App implements Subscribing[Msg!] {
           o: SourceOpened! => "from " + (o.from ?? "?")
           e: SourceEvent! => {
             if (e.data == "break") { broken = true }
+            if (e.data == "join") { topics += ["A"] }
             if (e.data == "finish") {
               topics = []
               emit saveItem("final", "${h.panel}")
@@ -79,7 +81,10 @@ type App implements Subscribing[Msg!] {
             e.data
           }
           l: SourceLost! => "lost"
-          e: SourceEnded! => "ended"
+          e: SourceEnded! => {
+            emit saveItem("ended", "${h.panel}")
+            "ended"
+          }
         }
         seen = (seen + ["${h.panel}:${text}"]).takeLast(8)
       }
@@ -161,6 +166,32 @@ func TestHostSourceEndedJoin(t *testing.T) {
 		p.until("topics A!")
 		if got := p.run(`return attempts.length`); got != float64(1) {
 			t.Errorf("ended source reconnected: %v attempts", got)
+		}
+		p.noErrors()
+	})
+}
+
+// A join before the end in a single batch is already covered by that end.
+// A subsequent join still needs to hear about it, without reconnecting.
+func TestHostSourceJoinBeforeEnd(t *testing.T) {
+	onPages(t, writeApp(t, sourceFiles), func(t *testing.T, _ string, host http.Handler) {
+		p := open(t, host)
+		p.until("0:from 0")
+		p.run(`attempts[0].push("join"); attempts[0].resolve("ended")`)
+		p.until("0:join 0:ended 1:ended")
+		p.settled("1:ended", 1)
+		want := []string{"save ended=0", "save ended=1"}
+		if got := p.strings("return effects"); !slices.Equal(got, want) {
+			t.Fatalf("end in joining batch: got %q, want %q", got, want)
+		}
+		p.ask("A")
+		p.until("0:ended 1:ended 2:ended")
+		want = append(want, "save ended=0", "save ended=1", "save ended=2")
+		if got := p.strings("return effects"); !slices.Equal(got, want) {
+			t.Fatalf("later join: got %q, want %q", got, want)
+		}
+		if p.run(`return attempts.length === 1`) != true {
+			t.Fatal("ended source reconnected")
 		}
 		p.noErrors()
 	})
@@ -289,6 +320,59 @@ func TestHostSourceQueueOrder(t *testing.T) {
 	})
 }
 
+// A library shipping even an unused source makes the page check the live
+// list at startup. That check must not undo an edit before its change event.
+func TestHostSourceBootstrapEdit(t *testing.T) {
+	files := with(sourceFiles, "app/main.dang", `import Feed
+import HTML
+import Web
+type Changed { text: String! }
+type App implements Component[Changed!] {
+  draft: String! = "ann"
+  update(msg: Changed!): App! { draft = msg.text; self }
+  view: View[Changed!]! {
+    section {[input(value: draft, onChange: { v => Changed(v) }), p("draft ${draft}")]}
+  }
+}
+let app = start(App)
+`)
+	onHosts(t, writeApp(t, files), func(t *testing.T, name string, host http.Handler) {
+		if name != "server" {
+			return
+		}
+		release := make(chan struct{})
+		p := open(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path != "/sync" {
+				host.ServeHTTP(w, r)
+				return
+			}
+			rec := httptest.NewRecorder()
+			host.ServeHTTP(rec, r)
+			var reply response
+			if err := json.Unmarshal(rec.Body.Bytes(), &reply); err != nil {
+				t.Error(err)
+				return
+			}
+			// A command in the reply marks when the page has handled it.
+			reply.Commands = append(reply.Commands, json.RawMessage(`{"module":"storage","name":"save","args":"{\"key\":\"ready\",\"value\":\"yes\"}"}`))
+			select {
+			case <-release:
+				_ = json.NewEncoder(w).Encode(reply)
+			case <-r.Context().Done():
+			}
+		}))
+		p.run(`fire("0", "input", {value:"my text"})`)
+		close(release)
+		eventually(t, func() bool { return p.run("return storage.ready") == "yes" }, func() string { return "startup sync not handled" })
+		if got := p.run(`return document.querySelector("input").value`); got != "my text" {
+			t.Fatalf("unchanged sync restored %q", got)
+		}
+		p.run(`fire("0", "change")`)
+		p.until("draft my text")
+		p.noErrors()
+	})
+}
+
 func TestHostSourceRestoredDocument(t *testing.T) {
 	for _, initial := range []string{`["A"]`, `[]`} {
 		src := strings.Replace(sourceFiles["app/main.dang"], `["A"]`, initial, 1)
@@ -372,6 +456,63 @@ let read(topic: String!): Sub[Msg!]! {
 			p.noErrors()
 		})
 	}
+}
+
+// The answer that frees a slot can also retire the waiting reader. Even a
+// response already on its way before that answer still has the old list.
+func TestHostSourceSlotAfterAnswer(t *testing.T) {
+	for _, answer := range []string{"end", "keep"} {
+		t.Run(answer, func(t *testing.T) { checkSourceSlot(t, answer) })
+	}
+}
+
+func checkSourceSlot(t *testing.T, answer string) {
+	t.Helper()
+	up := newUpstream(t)
+	files := flightFiles(up)
+	files["app/feed.mjs"] = sourceFiles["feed/feed.mjs"]
+	files["app/main.dang"] = strings.Replace(files["app/main.dang"], "implements Component[Msg!] {", `implements Subscribing[Msg!] {
+  subscriptions: [Sub[Msg!]!]! {
+    if (count == 1 and !rows.contains("hello end")) {
+      ["A", "B"].map { topic => hostSource("./feed.mjs", "events", {{topic}}).map { s => Draft("live") } }
+    } else { [] }
+  }`, 1)
+	onHosts(t, writeApp(t, files), func(t *testing.T, name string, host http.Handler) {
+		if name != "server" {
+			return
+		}
+		defer up.release("ann")
+		p := open(t, host)
+		p.run(`const request = fetch;
+			window.fetch = async (url, init) => {
+				const res = await request(url, init);
+				if (url.startsWith("/perform")) window.answered = true;
+				if (window.hold && url.startsWith("/event")) await new Promise(r => window.release = r);
+				return res;
+			};
+			for (let i = 0; i < 3; i++) fire("1", "click")`)
+		p.ask(answer)
+		p.run(`fire("1", "click")`)
+		up.await(t, 4)
+		p.run(`fire("2", "click")`)
+		p.until("draft live")
+		p.run(`window.hold = true`)
+		p.ask("editing")
+		eventually(t, func() bool { return p.run(`return !!window.release`) == true }, func() string { return "event not held" })
+		up.release(answer)
+		eventually(t, func() bool { return p.run(`return window.answered`) == true }, func() string { return "no answer" })
+		p.run(`window.release()`)
+		p.until("remove hello " + answer)
+		want := []string{"A-"}
+		if answer == "keep" {
+			p.until("draft live")
+			want = []string{"A+", "B+"}
+		}
+		if got := p.strings(`return attempts.map(a => a.topic + (a.signal.aborted ? "-" : "+"))`); !slices.Equal(got, want) {
+			t.Fatalf("after answer: readers %q, want %q", got, want)
+		}
+		p.noErrors()
+	})
 }
 
 func TestHostSourceChecks(t *testing.T) {

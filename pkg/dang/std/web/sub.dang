@@ -131,6 +131,8 @@ type Live[m] {
   subs: [Sub[m]!]!
   # A join must be seen even if another subscriber leaves in the same batch.
   joins: Int! = 0
+  # Joins already covered by the last terminal signal at dispatch.
+  let endedThrough: Int! = 0
 }
 
 type WireSource {
@@ -141,6 +143,7 @@ type WireSource {
   resume: String
   shares: Int!
   joins: Int! @JSON.field(omitEmpty: true) = 0
+  endedThrough: Int! @JSON.field(omitEmpty: true) = 0
   conflict: Boolean! @JSON.field(omitEmpty: true) = false
 }
 
@@ -156,6 +159,7 @@ let wireSource[m](l: Live[m]!): WireSource! {
     from,
     l.subs.length,
     joins: l.joins,
+    endedThrough: l.endedThrough,
     conflict: conflict,
   )
 }
@@ -186,9 +190,9 @@ let wantedBy[m](app: Component[m]!, was: [Live[m]!]!, nextId: Int!): {{live: [Li
         live += [Live(id, key, same)]
         id += 1
       } else {
-        let joins = open.joins
-        if (same.length > open.subs.length) { joins += 1 }
-        live += [Live(open.id, key, same, joins: joins)]
+        if (same.length > open.subs.length) { open.joins += 1 }
+        open.subs = same
+        live += [open]
       }
     }
   }
