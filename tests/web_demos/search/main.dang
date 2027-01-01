@@ -1,0 +1,23 @@
+import FinderApp
+import Web
+
+let pending = start(FinderApp.Finder, init: FinderApp.Load).dispatch(FinderApp.Search).dispatch(FinderApp.More)
+let noPosts = '{"data":null,"errors":[{"message":"posts unavailable"}]}'
+let noGreeting = '{"data":null,"errors":[{"message":"greeting unavailable"}]}'
+let found = '{"data":{"f0":{"totalCount":7,"edges":[]}}}'
+
+# More and the greeting can both fail while Search is waiting.
+let pageFailed = pending.answer(3, noPosts)
+assert { pageFailed.html.contains("disabled") }
+let early = pageFailed.answer(1, noGreeting)
+assert { early.html.contains("disabled") }
+let done = early.answer(2, found)
+assert { !done.html.contains("disabled") and done.html.contains("7 found") }
+assert { done.html.contains("posts unavailable") and done.html.contains("greeting unavailable") }
+
+# A later page failure doesn't replace the search's own error, either.
+let failed = pending.answer(2, '{"data":null,"errors":[{"message":"search unavailable"}]}').answer(3, noPosts)
+assert { failed.html.contains("search unavailable") and failed.html.contains("posts unavailable") }
+let lastPage = '{"data":{"f0":{"posts":[],"pageInfo":{"hasNextPage":false,"endCursor":null}}}}'
+let retried = failed.dispatch(FinderApp.More).answer(4, lastPage)
+assert { retried.html.contains("search unavailable") and !retried.html.contains("posts unavailable") }
