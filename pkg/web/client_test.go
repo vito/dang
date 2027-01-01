@@ -673,15 +673,10 @@ let app = start(App)
 // that was being edited fires change as it is taken away. Its handler takes it,
 // not the one at its place now, nor none.
 func TestClientChangeAsFieldLeaves(t *testing.T) {
-	onHosts(t, writeApp(t, leavingFiles), func(t *testing.T, name string, host http.Handler) {
+	onHosts(t, writeApp(t, leavingFiles), func(t *testing.T, _ string, host http.Handler) {
 		for i, field := range []string{"first", "second"} {
-			keys := []string{"Enter"}
-			if name == "server" {
-				// The change waits behind 19 answers, each making a view. (In the
-				// page, more answers than views are remembered lose it.)
-				keys = append(keys, "Escape")
-			}
-			for _, key := range keys {
+			// With Escape the change waits behind 19 answers, each making a view.
+			for _, key := range []string{"Enter", "Escape"} {
 				t.Run(field+" "+key, func(t *testing.T) {
 					page := open(t, host)
 					page.run(fmt.Sprintf(`document.querySelector("section").childNodes[%d].focus()

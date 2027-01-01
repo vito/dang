@@ -1248,7 +1248,13 @@
         .catch((err) => failed(err && err.message !== undefined ? err.message : String(err)))
         .then((result) => answer(cmd.id, result));
     };
-    send = (ev) => take((r) => r.fire(ev.version, ev.path, ev.type, ev.value, ev.checked, ev.key), true);
+    send = (ev) => {
+      // Hold just the event's view while it waits. Answers ahead of it can
+      // push that view out of the runtime's history. Decode and dispatch on
+      // the runtime as it is when the event reaches the front of the queue.
+      const view = runtime.viewAt(ev.version);
+      take((r) => r.fireIn(view, ev.path, ev.type, ev.value, ev.checked, ev.key), true);
+    };
     renderView(runtime, lookThrough(runtime));
     stats.ready = performance.now();
     stats.start = stats.ready - t0;
