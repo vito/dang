@@ -1227,17 +1227,27 @@
     // around it: taken from the page, even to be put back, it would lose it.
     let focused = document.activeElement;
     while (focused && focused.parentNode !== from) focused = focused.parentNode;
-    const at = new Map(old.map((n, i) => [n, i]));
-    const stays = longestRun(kept.map((o) => (o ? at.get(o) : -1)), focused ? kept.indexOf(focused) : -1);
-    let next = null;
+    //
+    // A script that ran meanwhile (an element of a page's own hears of a change
+    // at once) may have taken a child away, or moved it: where each is now is
+    // what counts, and may change with every one put in its place.
+    const at = new Map([...from.childNodes].map((n, i) => [n, i]));
+    const stays = longestRun(kept.map((o) => at.get(o) ?? -1), focused ? kept.indexOf(focused) : -1);
+    const all = [...kept];
     for (let i = now.length - 1; i >= 0; i--) {
-      const n = kept[i] ?? fresh(now[i], paths[i]);
+      const n = (all[i] ??= fresh(now[i], paths[i]));
+      if (stays.has(i) && n.parentNode === from) continue;
+      let j = i + 1;
+      while (j < all.length && all[j].parentNode !== from) j++;
       // moveBefore keeps what an element loses when it is taken from the page
-      // (a frame's document, scroll positions), where the browser has it.
-      if (kept[i] && !stays.has(i) && from.moveBefore) from.moveBefore(place(n), next);
-      else if (!stays.has(i)) from.insertBefore(place(n), next);
-      next = n;
+      // (a frame's document, scroll positions), where the browser has it. It
+      // takes none that was taken away already.
+      const how = from.moveBefore && rootOf(n) === rootOf(from) ? "moveBefore" : "insertBefore";
+      from[how](place(n), all[j] ?? null);
     }
+  }
+  function rootOf(n) {
+    return n.getRootNode({ composed: true });
   }
 
   // A child is a node, or of a view, a string or an element (see listed).

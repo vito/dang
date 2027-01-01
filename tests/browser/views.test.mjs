@@ -136,6 +136,7 @@ type App implements Component[Msg!] {
         "moved" => moved
         "texts" => texts
         "bare" => bare
+        "ranks" => ranks
         "thread" => ul(id: "scene") { [thread(state.n)] }
         else => div(id: "tree") { state.tree.map { n => made(n) } }
       },
@@ -176,6 +177,18 @@ type App implements Component[Msg!] {
       p(state.title, id: "after", class: state.cls, title: state.title),
       button("pick", id: "pick", onClick: Pick(state.n)),
     ]}
+  }
+
+  # Rows with keys, each with an element of a page's own.
+  let ranks: View[Msg!]! {
+    let frame: [View[Msg!]!]! = if (state.open) { [Element("iframe")] } else { [] }
+    ul(id: "scene") {
+      state.items.map { i =>
+        li(key: i, id: "row-" + i) {
+          [Element("x-mark", attrs: [Attr("n", toString(state.n))]), button(i, id: "pick-" + i, onClick: Pick(i.length))] + frame
+        }
+      }
+    }
   }
 
   # Anything, where an element of a plan holds it.
@@ -333,6 +346,13 @@ const inPage = () => {
       if (this.isConnected && was !== is) heard(this, is);
     }
   });
+  // What the commands saved, each time they did.
+  window.saved = [];
+  const { setItem } = Storage.prototype;
+  Storage.prototype.setItem = function (key, value) {
+    saved.push(value);
+    setItem.call(this, key, value);
+  };
   window.version = () => Number(document.querySelector("#app > *").dataset.version);
   window.until = async (n) => {
     for (const end = Date.now() + 20_000; version() < n; await new Promise((r) => setTimeout(r, 0))) {
@@ -674,6 +694,71 @@ for (const name of (process.env.BROWSERS ?? "chromium,firefox,webkit").split(","
             assert.deepEqual(page.errors, []);
           });
         }
+
+        // Rows that are to change places, and may not be where they were by then:
+        // they are in their order all the same, in this view, and the command that
+        // came with it is performed, once.
+        const reversed = ["dddd", "ccc", "bb", "a"];
+        for (const [what, { hears, items = reversed, now = items, focus = "pick-bb" }] of Object.entries({
+          "takes away one that is to move": { hears: () => document.getElementById("row-a").remove() },
+          "takes away the one that was to stay": { hears: () => document.getElementById("row-bb").remove(), focus: "" },
+          "takes them all away": { hears: () => document.querySelectorAll("#scene > li").forEach((el) => el.remove()), focus: "" },
+          "moves one": { hears: () => document.getElementById("scene").append(document.getElementById("row-dddd")) },
+          "has one elsewhere on the page": { hears: () => document.body.append(document.getElementById("row-a")) },
+          "has one out of the page, in another element": { hears: () => document.createElement("ul").append(document.getElementById("row-a"), document.getElementById("row-ccc")) },
+          "takes the list away": { hears: () => document.getElementById("scene").remove(), now: null, focus: "" },
+          // Those beside it are put before what is there.
+          "takes itself away as it comes": { hears: (el) => el.parentNode.id === "row-eeeee" && (el.parentNode.remove(), true), items: ["dddd", "eeeee", "ccc", "bb", "a"], now: reversed },
+        })) {
+          test(`rows that change places, as an element in one, told of a change, ${what}`, async (t) => {
+            const page = await open(t, mode);
+            await shown(page, { scene: "ranks", items: ["a", "bb", "ccc", "dddd"], n: 0, title: "one" }, {}, {});
+            const got = await page.evaluate(`(async () => {
+              const rows = () => document.getElementById("scene") && [...document.querySelectorAll("#scene > li > button")].map((el) => el.textContent);
+              const before = new Map(rows().map((i) => [i, document.getElementById("row-" + i)]));
+              document.getElementById("pick-bb").focus();
+              let done = false;
+              heard = (el) => {
+                if (!done) done = (${hears})(el) !== false;
+              };
+              saved.length = 0;
+              await show({ items: ${JSON.stringify(items)}, n: 1, title: "two" });
+              heard = () => {};
+              const now = [rows(), document.activeElement.id, [...saved]];
+              await settled();
+              const then = rows();
+              const same = (then ?? []).every((i) => before.get(i) === document.getElementById("row-" + i));
+              await show();
+              return { now, then, same, next: [wrong(), rows()], saved };
+            })()`);
+            assert.deepEqual(got, { now: [now, focus, ["two"]], then: now, same: true, next: [null, items], saved: ["two", "two"] });
+            for (const i of ["a", "dddd"]) {
+              await page.locator("#pick-" + i).click();
+              await page.locator("#picked", { hasText: new RegExp(`^${i.length}$`) }).waitFor();
+            }
+            assert.deepEqual(page.errors, []);
+          });
+        }
+
+        // Where the browser can move one with all it has, a row that was taken away
+        // is no reason not to, for the others.
+        test("rows that change places keep their frames, but for one taken away", async (t) => {
+          const page = await open(t, mode);
+          await shown(page, { scene: "ranks", items: ["a", "bb", "ccc", "dddd"], open: true, n: 0 }, {});
+          const got = await page.evaluate(async (items) => {
+            const frames = () => items.map((i) => document.querySelector("#row-" + i + " iframe").contentWindow);
+            for (const frame of frames()) frame.was = true;
+            document.getElementById("pick-bb").focus();
+            heard = () => {
+              heard = () => {};
+              document.getElementById("row-a").remove();
+            };
+            await show({ items, n: 1 });
+            return [frames().map((frame) => frame.was === true), "moveBefore" in Element.prototype, wrong()];
+          }, reversed);
+          assert.deepEqual(got, [[got[1], got[1], true, false], got[1], null]);
+          assert.deepEqual(page.errors, []);
+        });
 
         // The page as the parser makes it, of anything, whatever that was before.
         for (const scene of ["tree", "holes"]) {
