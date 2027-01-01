@@ -168,6 +168,12 @@ assert {
     and same(run.fire(7, "0.0.0", "click"))
 }
 
+# The mapping lives as long as its view. Even past the history window a
+# server can hold the displayed version until the next acknowledgement.
+let later = Int.range(0, 20).reduce(run.keep([0])) { r, i => r.dispatch(By(i + 2)) }
+assert { logged(later.fire(0, "0.0.0", "click")) == ["left 1 bump 0"] }
+assert { logged(later.keep([]).fire(0, "0.0.0", "click")) == [] }
+
 # ── what it emits ────────────────────────────────────────────────────────
 print("commands")
 let bumped = run.fire(0, "1.0.0", "click")
@@ -337,5 +343,37 @@ assert {
     else => false
   }
 }
+
+# Widening the parent view doesn't change which messages it sends. Have JS
+# record types (and so do without plans) by narrowing a list of views.
+let present(xs: [View[PairMsg!]]!): Boolean! {
+  case (xs) {
+    vs: [View[PairMsg!]!]! => true
+    else => false
+  }
+}
+
+assert { !present([run.tree, null]) }
+
+type Wide implements Component[PairMsg!] {
+  update(msg: PairMsg!): Wide! {
+    assert { msg == Left(7, Bump(0)) }
+    self
+  }
+
+  view: View[PairMsg!]! {
+    let narrow: View[Left!]! = embedView(Kid("k")) { msg => Left(7, msg) }
+    narrow
+  }
+}
+
+let wide = start(Wide)
+assert {
+  case (wide.tree) {
+    l: Web.Embedded[PairMsg!]! => true
+    else => false
+  }
+}
+assert { wide.html.contains("data-version=\"0\"") and wide.fire(0, "0", "click").version == 1 }
 
 print("ok")

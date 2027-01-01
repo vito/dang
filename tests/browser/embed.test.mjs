@@ -77,6 +77,17 @@ union Msg {
   Turn
 }
 
+let row(id: String!, n: Int!): View[KidMsg!]! {
+  li(key: id, id: id) {[button(toString(n), onClick: Went(id))]}
+}
+
+type Row implements Component[KidMsg!] {
+  id: String!
+  n: Int!
+  update(msg: KidMsg!): Row! { self }
+  view: View[KidMsg!]! { row(id, n) }
+}
+
 type App implements Component[Msg!] {
   kid: Kid! = Kid("same")
   by: Int! = 1
@@ -105,12 +116,17 @@ type App implements Component[Msg!] {
     let n = by
     let left: View[Msg!]! = ul(key: "left", id: "left") {[embedView(kid) { m => Left(n, m) }]}
     let right: View[Msg!]! = ul(key: "right", id: "right") {[embedView(kid) { m => Right(n, m) }]}
+    let rows: [View[Msg!]!]! = [
+      embedView(Row("a", kid.n)) { m => Left(n, m) },
+      embedView(Row("b", kid.n)) { m => Right(n, m) },
+    ]
     main {[
       Element("x-mark", attrs: [Attr("n", if (turned) { "turned" } else { "" })]),
       button("by", id: "by", onClick: By(by + 1)),
       button("turn", id: "turn", onClick: Turn),
       section { if (turned) { [right, left] } else { [left, right] } },
       output(log.join(", "), id: "log"),
+      ul(id: "rows") { [li("head")] + (if (turned) { rows.reverse } else { rows }) },
     ]}
   }
 }
@@ -123,7 +139,18 @@ let said(m: KidMsg!): String! {
   }
 }
 
-let app = start(App)
+type At { msg: Msg! }
+
+type Screen implements Component[At!] {
+  child: App! = App
+  update(msg: At!): Screen! {
+    child = child.update(msg.msg) handle { c: Cmd! => emit c.map { m => At(m) } }
+    self
+  }
+  view: View[At!]! { embedView(child) { m => At(m) } }
+}
+
+let app = start(Screen)
 `;
 
 const types = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css" };
@@ -243,6 +270,30 @@ for (const name of ["chromium", "firefox", "webkit"]) describe(name, () => {
       await page.keyboard.type("X");
       await logs(page, ["right 2 typed tXed"]);
       assert.equal(await page.inputValue("#left .field"), "tXed");
+      assert.deepEqual(page.errors, []);
+    });
+
+    test("the embedded rows keep their keys and update by plan", async (t) => {
+      const page = await open(t);
+      await page.evaluate((server) => {
+        window.first = document.getElementById("a");
+        if (server) return;
+        const plan = Dang.row("a", 0).$plan;
+        const { make } = plan;
+        window.made = 0;
+        plan.make = (slots) => (made++, make(slots));
+      }, mode === "server");
+      await page.click("#by");
+      await shows(page, 1);
+      await page.click("#left .bump");
+      await shows(page, 2);
+      assert.equal(await page.textContent("#a button"), "1");
+      if (mode !== "server") assert.equal(await page.evaluate(() => made), 0);
+      await page.click("#turn");
+      await shows(page, 3);
+      assert.ok(await page.evaluate(() => document.querySelector("#rows > :last-child") === first));
+      await page.click("#a button");
+      await logs(page, ["left 2 bump 0", "left 2 went a"]);
       assert.deepEqual(page.errors, []);
     });
 

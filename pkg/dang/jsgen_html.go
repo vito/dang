@@ -34,9 +34,8 @@ import (
 // their types, which any part of the program may need (recordTypes): what a plan
 // makes is made without them.
 //
-// An element that the library makes of one, as withAttr, append and map do, has
-// no plan: so has none of a view that map turned the messages of. A component's in
-// another's (Web's embedView) keeps its own, inside Embedded.
+// The new elements that withAttr, append and map make have no plan. Web's
+// embedView keeps the child's elements and their plans inside Embedded.
 
 //go:embed js/views.js
 var jsViews string

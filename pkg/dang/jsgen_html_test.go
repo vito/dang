@@ -59,6 +59,100 @@ func TestJSPlannedHTML(t *testing.T) {
 	require.Equal(t, out.String(), nodeOutput(t, planned))
 }
 
+// Only the browser representation can tell whether embedding copied an
+// element or forced a plan. Keep the input around so the test can check
+// identity and count exactly which plans were forced, without rendering.
+func TestJSEmbeddedPlans(t *testing.T) {
+	const program = `import HTML
+import Web
+
+type Leaf implements Component[Int!] {
+  tree: View[Int!]!
+  update(msg: Int!): Leaf! { self }
+  view: View[Int!]! { tree }
+}
+
+type Middle implements Component[String!] {
+  leaf: Leaf!
+  update(msg: String!): Middle! { self }
+  view: View[String!]! {
+    embedView(leaf) { n =>
+      print("inner")
+      toString(n)
+    }
+  }
+}
+
+type Page implements Component[Int!] {
+  middle: Middle!
+  got: Int! = 0
+  update(msg: Int!): Page! { got = msg; self }
+  view: View[Int!]! {
+    embedView(middle) { s =>
+      print("outer")
+      s.toInt + 1
+    }
+  }
+}
+
+let grid(width: Int!, depth: Int!, density: Int!): Runtime[Int!]! {
+  let rows: [View[Int!]!]! = Int.range(0, width).map { i =>
+    let handlers: [Handler[Int!]!]! = Int.range(0, density).map { j =>
+      Handler("click" + toString(j)) { e =>
+        print("decode")
+        i + j
+      }
+    }
+    let cell: View[Int!]! = Element("button", on: handlers)
+    Int.range(0, depth).reduce(cell) { inner, j => div(id: toString(j)) { [inner] } }
+  }
+  start(Page(Middle(Leaf(Element("section", key: "grid", children: rows)))))
+}
+`
+	const exercise = `
+const assert = require("node:assert/strict");
+const { Element } = Dang.$rt.views;
+const sample = Dang.grid(1, 1, 1).app.middle.leaf.tree;
+const Handler = sample.children[0].children[0].on[0].constructor;
+const map = Handler.prototype.map;
+let mapped;
+Handler.prototype.map = function (...args) { mapped++; return map.apply(this, args); };
+Element.prototype.map = () => assert.fail("embedding copied an element");
+for (const [width, depth, density] of [[1, 1, 1], [32, 6, 8], [64, 2, 0]]) {
+  mapped = 0;
+  const r = Dang.grid(width, depth, density);
+  assert.equal(mapped, 0);
+  const input = r.app.middle.leaf.tree;
+  const target = width - 1;
+  const path = [target, ...Array(depth).fill(0)].join(".");
+  const fire = type => r.fire(0, path, type, "", false, "");
+  const check = (runtime, sent) => {
+    assert.equal(runtime.tree.inside.view.inside.view, input);
+    if (!planned) return;
+    input.children.forEach((row, i) => {
+      for (let j = 0; j < depth; j++) {
+        assert.ok(row.$plan);
+        assert.equal(row.$whole !== null, sent && i === target);
+        row = row.$slots.find(Array.isArray)[0];
+      }
+    });
+  };
+  check(r, false);
+  const next = fire("click" + (density - 1));
+  assert.equal(next.version, density ? 1 : 0);
+  assert.equal(next.app.got, density ? target + density : 0);
+  check(next, true);
+  assert.equal(mapped, density ? 2 : 0);
+  mapped = 0;
+  assert.equal(fire("nothing").version, 0);
+  assert.equal(mapped, 0);
+}
+`
+	want := strings.Repeat("decode\ninner\nouter\n", 2)
+	require.Equal(t, want, nodeOutput(t, planTestJS(t, program, false)+"\nconst planned = true;"+exercise))
+	require.Equal(t, want, nodeOutput(t, planTestJS(t, program, true)+"\nconst planned = false;"+exercise))
+}
+
 // planTestApp is an app with view as its component's view.
 func planTestApp(view string) string {
 	return `import HTML

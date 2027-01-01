@@ -985,9 +985,9 @@
     for (const [, i] of places) {
       if (then[i].length !== now[i].length) return false;
       for (let j = 0; j < now[i].length; j++) {
-        const [was, is] = [seen(then[i][j]), seen(now[i][j])];
-        const { key } = is;
-        if (was.tag !== is.tag || was.key !== key) return false;
+        const was = seen(then[i][j]);
+        const { tag, key } = seen(now[i][j]);
+        if (was.tag !== tag || was.key !== key) return false;
         if (key !== null) keys++;
       }
     }

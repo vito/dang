@@ -170,11 +170,38 @@ let child(i: Int!, c: Counter!, msg: CounterMsg!): Counter! emits Cmd[Msg!]! {
 }
 ```
 
-An index will do here because counters are only ever added at the end, so each keeps
-its place. In a list whose items can be removed or reordered, an answer may come
-once they have moved, and its index would give it to whichever item is there by
-then. Send an id instead, one that stays with its item and is never reused, and look
-the item up when the message comes:
+`embedView` shows the child's own view, just as it would appear alone. It adds
+no element. When the child sends a message, the block for **that occurrence in
+the view on screen** wraps it. The same counter can appear twice, with different
+blocks, even when the two look alike.
+
+Use the result as a `View`: place it, render it, or map its messages again. A
+`case` looking for the child's root `Element` can now take `else`, and the printed
+or JSON form can differ. To customize that element, pass data to the child or
+put the view in an element of your own:
+`div(class: "on") {[embedView(c) { msg => At(i, msg) }]}`.
+
+**If you write your own views**, embedding no longer calls `map`, even on a view
+deep inside the child component. For example:
+
+```dang
+type Hit { n: Int! }
+
+type Lowered implements View[Hit!] {
+  render: String! { "<b>own</b>" }
+  map[b](&f(msg: Hit!): b): View[b]! { button("lowered", onClick: f(Hit(1))) }
+}
+```
+
+Previously, embedding a component whose view was `Lowered` showed a clickable
+button. Now it shows `<b>own</b>`, just as `render` says. Call `map` explicitly
+if you want the button.
+
+In the counters example an index will do because counters are only ever added at
+the end, so each keeps its place. In a list whose items can be removed or
+reordered, an answer may come once they have moved, and its index would give it
+to whichever item is there by then. Send an id instead, one that stays with its
+item and is never reused, and look the item up when the message comes:
 
 ```dang
 # in the union, with an id in each Counter
