@@ -90,6 +90,7 @@ type visitor struct {
 	// is handed both in answer to one request at a time (see take), so it
 	// sees them in that order, whatever request made them.
 	view    string
+	version int
 	dirty   bool
 	reports []string
 	outbox  []json.RawMessage
@@ -154,9 +155,19 @@ func (v *visitor) become(ctx context.Context, session *dang.Session, runtime dan
 		}
 		report, completed = value.(dang.StringValue)
 	}
-	var err error
-	view := v.view
+	view, version := v.view, v.version
 	if !completed {
+		// Raw and custom views need not have a root element carrying
+		// data-version. Send the runtime's version alongside the HTML.
+		value, err := eval(ctx, session, "app.version")
+		if err != nil {
+			return err
+		}
+		n, ok := value.(dang.IntValue)
+		if !ok {
+			return fmt.Errorf("app.version: expected an Int, got %s", value)
+		}
+		version = n.Val
 		view, err = evalString(ctx, session, "app.html")
 		if err != nil {
 			return err
@@ -184,7 +195,7 @@ func (v *visitor) become(ctx context.Context, session *dang.Session, runtime dan
 	} else if report.Val != "" {
 		v.reports = append(v.reports, report.Val)
 	}
-	v.runtime, v.view = runtime, view
+	v.runtime, v.view, v.version = runtime, view, version
 	v.outbox = append(v.outbox, cmds...)
 	return nil
 }
@@ -202,7 +213,7 @@ func (v *visitor) takeLocked() response {
 		cmds = []json.RawMessage{}
 	}
 	v.outbox = nil
-	res := response{HTML: v.view, Commands: cmds, Sources: v.sources, Unchanged: !v.dirty, Reports: v.reports}
+	res := response{HTML: v.view, Version: v.version, Commands: cmds, Sources: v.sources, Unchanged: !v.dirty, Reports: v.reports}
 	v.dirty, v.reports = false, nil
 	return res
 }
@@ -224,6 +235,7 @@ func (srv *server) page(w http.ResponseWriter, r *http.Request) {
 
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	attrs := fmt.Sprintf(` data-visitor="%s" data-commands="%s"`, html.EscapeString(id), html.EscapeString(string(cmds)))
+	attrs += fmt.Sprintf(` data-initial-version="%d"`, start.Version)
 	if start.Sources != nil {
 		attrs += ` data-sources="true"` // The page asks /sync for the current list.
 	}
@@ -576,6 +588,7 @@ type response struct {
 	Unchanged bool              `json:"unchanged,omitempty"`
 	Reports   []string          `json:"reports,omitempty"`
 	HTML      string            `json:"html"`
+	Version   int               `json:"version"`
 	Commands  []json.RawMessage `json:"commands"`
 	Sources   json.RawMessage   `json:"sources,omitempty"`
 }

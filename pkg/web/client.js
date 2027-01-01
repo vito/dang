@@ -41,7 +41,9 @@
   // handler, not the event target or where a script may have moved it.
   const incoming = new Set();
   let leaving = null;
-  const version = () => leaving ?? Number(app.firstElementChild?.dataset.version || 0);
+  // Server views also carry their version independently of the root markup.
+  let displayed = Number(app.dataset.initialVersion ?? 0);
+  const version = () => leaving ?? Number(app.firstElementChild?.dataset.version ?? displayed);
 
   for (const type of types) {
     app.addEventListener(type, (ev) => {
@@ -102,16 +104,12 @@
     }
   };
 
-  // render renders a view as its HTML, which is all that a server sends of it.
-  const render = (html, onlyIfNew = false) => {
+  // render renders a view as its HTML, whether sent by the server or
+  // written here by lookThrough. Its root need not be an Element.
+  const render = (html) => {
     const next = document.createElement("template");
     next.innerHTML = html;
     const nodes = [...next.content.childNodes];
-    const incomingVersion = nodes.find((n) => n.nodeType === Node.ELEMENT_NODE)?.dataset.version;
-    // A sync or a duplicate answer can bring a newer view on Back. If this
-    // document already shows it, leave uncommitted field edits alone.
-    if (onlyIfNew && incomingVersion != null && incomingVersion === app.firstElementChild?.dataset.version) return;
-    showing = incomingVersion ?? "0";
     rendering(() => match(app, nodes, []));
   };
 
@@ -1425,7 +1423,7 @@
       // for fails, and brings none. The commands on the page's elements
       // (focus), and those that say they wait for their view (Cmd.rendered),
       // that came meanwhile wait for it too, in order; the rest go ahead.
-      let html = null;
+      let view = null;
       let onlyIfNew = false;
       let held = [];
       while (queue.length) {
@@ -1448,8 +1446,8 @@
         let cmds = res ? res.commands : [];
         // Unchanged means the server already sent this view, not that this
         // document shows it. Don't replace a render waiting on queued events.
-        if (res && (!res.unchanged || html === null)) {
-          html = res.html;
+        if (res && (!res.unchanged || view === null)) {
+          view = res;
           onlyIfNew = res.unchanged || input === bootstrap;
         }
         try {
@@ -1457,11 +1455,17 @@
           if (res?.sources) wanted(res.sources, done);
           else if (res && sources) failed();
           if (!res && !gone && (done || (sources && route === "/sync"))) failed();
-          if (html !== null && !queue.some(([route]) => route === "/event")) {
-            render(html, onlyIfNew);
-            html = null;
+          if (view && !queue.some(([route]) => route === "/event")) {
+            // On Back even an unchanged reply can bring a newer view. If
+            // already displayed, leave uncommitted field edits alone.
+            if (!onlyIfNew || view.version !== displayed) {
+              showing = String(view.version);
+              render(view.html);
+              displayed = view.version;
+            }
+            view = null;
           }
-          if (html === null) {
+          if (!view) {
             cmds = held.concat(cmds);
             held = [];
           } else {

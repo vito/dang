@@ -13,6 +13,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -880,6 +881,66 @@ type App implements Component[Msg!] {
 
 let app = start(App)
 `}
+
+// A Raw root has no data-version. An unchanged reply must leave an edit
+// alone on the current page, but bring a cached copy up to date on Back.
+func TestClientDiscardRaw(t *testing.T) {
+	dir := writeApp(t, map[string]string{"app/main.dang": `import HTML
+import Web
+
+union Msg { Load; Loaded }
+type App implements Component[Msg!] {
+  ready: Boolean! = false
+  update(msg: Msg!): App! {
+    case (msg) {
+      l: Load! => { emit loadItem("key").result { r => Loaded } }
+      l: Loaded! => {
+        ready = true
+        emit focus("#draft").discard
+        emit loadItem("other").map { s => s!.toInt }.discard
+      }
+    }
+    self
+  }
+  view: View[Msg!]! {
+    raw(if (ready) { '<form><input id="draft"></form>' } else { "loading" })
+  }
+}
+let app = start(App, init: Load)
+`})
+	onHosts(t, dir, func(t *testing.T, name string, host http.Handler) {
+		if name != "server" {
+			return
+		}
+		cached := cachedDocument(host)
+		release := make(chan struct{})
+		var answers atomic.Int32
+		page := open(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path == "/answer" && answers.Add(1) == 2 {
+				select {
+				case <-release:
+				case <-r.Context().Done():
+					return
+				}
+			}
+			cached.ServeHTTP(w, r)
+		}))
+		page.until("draft")
+		page.run(`document.activeElement.value = "typed"`)
+		close(release)
+		eventually(t, func() bool { return page.run("return errors.length > 0") == true }, func() string { return "missing discard report" })
+		if got := page.strings("return errors"); !slices.Equal(got, []string{"discarded task failed: storage.load"}) {
+			t.Errorf("reports: %q", got)
+		}
+		if got := page.run(`return document.querySelector("#draft").value`); got != "typed" {
+			t.Errorf("discard restored %q", got)
+		}
+		page.leave()
+		back := open(t, cached)
+		back.until("draft")
+		back.noErrors()
+	})
+}
 
 // Back can load version zero for a visitor whose startup command already
 // settled. Neither a duplicate /answer nor a /sync after a repeated /perform

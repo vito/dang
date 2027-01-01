@@ -120,7 +120,8 @@ type Visit struct {
 // it sent since the last one, a JSON array, for the client to perform: what
 // the server answers an event, an answer and a sync with (see response).
 type Update struct {
-	Unchanged bool   // Keep the current DOM; this reply has no new view.
+	Version   int    // Runtime version of HTML, even for a view without a root element.
+	Unchanged bool   // This view was already sent; keep the DOM if it shows Version.
 	Reports   string // JSON array of discarded task errors, or null.
 	HTML      string
 	Commands  string
@@ -205,5 +206,5 @@ func update(res *response, err error) (Update, error) {
 		return Update{}, err
 	}
 	reports, err := json.Marshal(res.Reports)
-	return Update{HTML: res.HTML, Commands: string(cmds), Unchanged: res.Unchanged, Reports: string(reports)}, err
+	return Update{HTML: res.HTML, Version: res.Version, Commands: string(cmds), Unchanged: res.Unchanged, Reports: string(reports)}, err
 }
