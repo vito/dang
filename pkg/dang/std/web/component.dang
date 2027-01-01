@@ -234,10 +234,10 @@ type Runtime[m] {
       if (c.chained) {
         # The answer makes the next command (see Cmd.andThen), sent as if
         # update had emitted it; the view stays as it is.
-        let following = c.next(result) rescue {
-          e: Error! => return dispatch(c.fail(e))
+        case (c.tryNext(result)) {
+          ok: Ok[Cmd[m]!]! => follow(ok.value)
+          err: Err! => dispatch(c.fail(err.error))
         }
-        follow(following)
       } else {
         dispatch(c.respond(result))
       }
@@ -269,8 +269,16 @@ type Runtime[m] {
   }
 
   let advanceIgnored(work: Cmd[Boolean!]!, result: String!): Cmd[Boolean!] {
-    if (work.chained) { return work.next(result) }
-    work.respond(result)
+    if (work.chained) {
+      # A command adapted with Task(cmd) can recover an earlier failure.
+      # Run its handler and subsequent maps just as for a handled result.
+      case (work.tryNext(result)) {
+        ok: Ok[Cmd[Boolean!]!]! => return ok.value
+        err: Err! => work.fail(err.error)
+      }
+    } else {
+      work.respond(result)
+    }
     null
   }
 

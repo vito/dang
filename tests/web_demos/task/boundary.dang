@@ -1,6 +1,5 @@
-# Test-only prints count the builders without mutating captured state. Compare
-# stdout from dang and node: onSuccess, onError, to Ok, to Err, to chain,
-# to chain (two independent answers), and no other invocations.
+# TestWebDemos checks the exact builder and transform counts from the
+# interpreter and Node without mutating captured state.
 
 import HTML
 import HTTP

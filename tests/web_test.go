@@ -159,8 +159,9 @@ func TestWebDemos(t *testing.T) {
 				t.Fatalf("node: %v\n%s", err, out)
 			}
 			if filepath.Base(dir) == "task" {
-				// Count calls even when the builder raises the same error twice.
-				const once = "onSuccess\nonError\nto Ok\nto Err\nto chain\nto chain\n"
+				// Count builders even when they raise, and transforms even when discarded.
+				const once = "onSuccess\nonError\nto Ok\nto Err\nto chain\nto chain\n" +
+					"mapped fallback\nmapped fallback\nmapped Ada\nmapped fallback\n"
 				if printed.String() != once || string(out) != once {
 					t.Errorf("terminal calls: interpreter %q, JS %q, want %q", printed.String(), out, once)
 				}

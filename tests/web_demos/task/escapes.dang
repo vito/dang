@@ -91,6 +91,34 @@ assert { saved.completion == "" and saved.pending.isEmpty and saved.sent.isEmpty
   assert { finished.answer(1, failure).completion == "" and finished.answer(2, failure).completion == "" }
 }
 
+# Adapting an answering command keeps its recovery. The task map must run
+# on that command's fallback, even when the outer task is discarded.
+type Adapt implements Component[String!] {
+  update(msg: String!): Adapt! {
+    let first = loadItem("key").andThen { key => loadItem(key!) }.attempt(
+      onSuccess: { v => v ?? "empty" },
+      onError: { e => "fallback" },
+    )
+    let work = Task(first).map { value =>
+      print("mapped ${value}")
+      if (msg == "broken") { raise "broken transform" }
+      value
+    }
+    emit work.discard
+    self
+  }
+
+  view: View[String!]! { p("unchanged") }
+}
+
+let adapted = start(Adapt, init: "begin")
+let later = adapted.answer(1, hostReply("name"))
+[adapted.answer(1, failure), later.answer(2, failure), later.answer(2, hostReply("Ada"))].each { done =>
+  assert { done.completion == "" and done.pending.isEmpty and done.version == 0 }
+}
+let broken = start(Adapt, init: "broken").answer(1, failure)
+assert { broken.completion == "discarded task failed: storage.load" and broken.pending.isEmpty }
+
 # Preserve existing direct commands; only two send messages.
 type Begin {}
 type Tick {}

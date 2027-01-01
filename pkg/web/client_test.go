@@ -620,6 +620,50 @@ func TestClientAnswersFail(t *testing.T) {
 	})
 }
 
+// A builder bug must not acquire the private input of the task failure as
+// its implicit cause, whether that failure stopped the chain early or not.
+func TestClientTaskErrorBoundary(t *testing.T) {
+	dir := writeApp(t, map[string]string{"app/main.dang": `import HTML
+import Web
+
+let number(key: String!): Task[Int!]! { loadItem(key).map { s => s!.toInt } }
+
+type App implements Component[String!] {
+  update(msg: String!): App! {
+    let work = number("a").andThen { n => number("b") }
+    case (msg) {
+      "attempt" => emit work.attempt(onSuccess: { v => "ok" }, onError: { e => raise "builder bug" })
+      "result" => emit work.result { r => raise "builder bug" }
+      "dispatch" => emit work.result { r => "failed" }
+      "follow" => emit work.result { r => raise "builder bug" }.andThen { m => after(1, "ok") }
+      else => raise "update bug"
+    }
+    self
+  }
+  view: View[String!]! { input(onInput: { v => v }) }
+}
+let app = start(App)
+`})
+	onHosts(t, dir, func(t *testing.T, _ string, host http.Handler) {
+		page := open(t, host)
+		for _, mode := range []string{"attempt", "result", "dispatch", "follow"} {
+			for _, bad := range []string{"a", "b"} {
+				page.run(fmt.Sprintf(`storage.a = storage.b = "42"; storage[%q] = "private draft";
+					fire("", "input", {value: %q})`, bad, mode))
+				eventually(t, func() bool { return page.run("return errors.length > 0") == true }, func() string { return "expected application error" })
+				errs := page.strings("return errors.splice(0)")
+				want := "builder bug"
+				if mode == "dispatch" {
+					want = "update bug"
+				}
+				if len(errs) != 1 || !strings.Contains(errs[0], want) || strings.Contains(errs[0], "private draft") || strings.Contains(errs[0], "caused by:") {
+					t.Errorf("%s, failing %s: want only %s, got %q", mode, bad, want, errs)
+				}
+			}
+		}
+	})
+}
+
 // leavingFiles are an app of two inputs that Done replaces, the first with a
 // field whose change means something else, the second with an element that
 // takes none. It lists the changes, by the handler they reached. Later has Done

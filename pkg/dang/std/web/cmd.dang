@@ -92,6 +92,14 @@ type Cmd[m] {
   """
   &fail(error: Error!): m = { e => raise e }
 
+  # Leave the rescue arm before calling fail: a terminal builder or update
+  # that raises must not inherit the failed task's error as its cause.
+  let tryNext(result: String!): Result[Cmd[m]!]! {
+    Ok(next(result)) rescue {
+      e: Error! => Err(e)
+    }
+  }
+
   """
   The command making f of an error its answer raises, a failed query's,
   instead of raising it. For a chained command, that is an error of any
@@ -184,10 +192,10 @@ type Cmd[m] {
     if (chained) {
       # An error the chain rescues is its message, which f follows too.
       let further(result: String!): Cmd[b]! {
-        let following = next(result) rescue {
-          e: Error! => return f(fail(e))
+        case (tryNext(result)) {
+          ok: Ok[Cmd[m]!]! => ok.value.andThen { x => f(x) }
+          err: Err! => f(fail(err.error))
         }
-        following.andThen { x => f(x) }
       }
       c.next = &further
     } else {
