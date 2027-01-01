@@ -1769,10 +1769,9 @@ DirectiveDecl <- DirectiveToken _ name:DirectiveName _ args:ArgTypes? _ OnToken 
 }
 
 // A directive starting the next line belongs to the next declaration.
-ImmediateCallAt <- [ \t]+ '@'
-CallDirective <- ImmediateCallAt scope:(s:NamedType DotToken { return s, nil })? "memoize" !WordChar {
+CallDirective <- _inlineSpace '@' scope:(s:NamedType DotToken { return s, nil })? "memoize" !WordChar {
   qualifier, _ := scope.(*NamedTypeNode)
-  return &DirectiveApplication{Scope: qualifier, Name: "memoize", onCall: true, Loc: c.Loc()}, nil
+  return &DirectiveApplication{Scope: qualifier, Name: "memoize", OnCall: true, Loc: c.Loc()}, nil
 }
 
 DirectiveApplication <- _ '@' scope:(s:NamedType DotToken { return s, nil })? name:Id args:ArgValues? {

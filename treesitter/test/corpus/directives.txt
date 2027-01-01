@@ -21,8 +21,7 @@ row.panel @Web.memoize
               (auto_call_symbol
                 (id
                   (word_token)))))))
-      (call_directive
-        (immediate_call_at))))
+      (call_directive)))
   (form_sep)
   (select_or_call
     (symbol_or_call
@@ -32,7 +31,6 @@ row.panel @Web.memoize
     (dot_token)
     (field_id)
     (call_directive
-      (immediate_call_at)
       (named_type
         (upper_id
           (upper_token)))

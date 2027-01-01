@@ -233,7 +233,7 @@
     },
     "term": {
       "type": "PREC_LEFT",
-      "value": 220,
+      "value": 219,
       "content": {
         "type": "CHOICE",
         "members": [
@@ -330,7 +330,7 @@
     },
     "non_null_assert": {
       "type": "PREC_LEFT",
-      "value": 219,
+      "value": 218,
       "content": {
         "type": "SEQ",
         "members": [
@@ -547,7 +547,7 @@
     },
     "select_or_call": {
       "type": "PREC_LEFT",
-      "value": 212,
+      "value": 211,
       "content": {
         "type": "SEQ",
         "members": [
@@ -646,7 +646,7 @@
     },
     "index_or_call": {
       "type": "PREC_LEFT",
-      "value": 211,
+      "value": 210,
       "content": {
         "type": "SEQ",
         "members": [
@@ -4460,7 +4460,7 @@
     },
     "type": {
       "type": "PREC_LEFT",
-      "value": 135,
+      "value": 134,
       "content": {
         "type": "CHOICE",
         "members": [
@@ -4578,7 +4578,7 @@
     },
     "named_type": {
       "type": "PREC_LEFT",
-      "value": 133,
+      "value": 132,
       "content": {
         "type": "SEQ",
         "members": [
@@ -4732,7 +4732,7 @@
     },
     "non_null": {
       "type": "PREC_LEFT",
-      "value": 129,
+      "value": 128,
       "content": {
         "type": "SEQ",
         "members": [
@@ -4833,7 +4833,7 @@
     },
     "rescue_expr": {
       "type": "PREC_LEFT",
-      "value": 125,
+      "value": 124,
       "content": {
         "type": "CHOICE",
         "members": [
@@ -5331,7 +5331,7 @@
     },
     "logical_or_expr": {
       "type": "PREC_LEFT",
-      "value": 117,
+      "value": 116,
       "content": {
         "type": "CHOICE",
         "members": [
@@ -5395,7 +5395,7 @@
     },
     "logical_and_expr": {
       "type": "PREC_LEFT",
-      "value": 116,
+      "value": 115,
       "content": {
         "type": "CHOICE",
         "members": [
@@ -5459,7 +5459,7 @@
     },
     "equality_expr": {
       "type": "PREC_LEFT",
-      "value": 115,
+      "value": 114,
       "content": {
         "type": "CHOICE",
         "members": [
@@ -5540,7 +5540,7 @@
     },
     "relational_expr": {
       "type": "PREC_LEFT",
-      "value": 113,
+      "value": 112,
       "content": {
         "type": "CHOICE",
         "members": [
@@ -5629,7 +5629,7 @@
     },
     "additive_expr": {
       "type": "PREC_LEFT",
-      "value": 111,
+      "value": 110,
       "content": {
         "type": "CHOICE",
         "members": [
@@ -5710,7 +5710,7 @@
     },
     "multiplicative_expr": {
       "type": "PREC_LEFT",
-      "value": 109,
+      "value": 108,
       "content": {
         "type": "SEQ",
         "members": [
@@ -8029,28 +8029,12 @@
         }
       ]
     },
-    "immediate_call_at": {
-      "type": "IMMEDIATE_TOKEN",
-      "content": {
-        "type": "SEQ",
-        "members": [
-          {
-            "type": "PATTERN",
-            "value": "[ \\t]+"
-          },
-          {
-            "type": "STRING",
-            "value": "@"
-          }
-        ]
-      }
-    },
     "call_directive": {
       "type": "SEQ",
       "members": [
         {
-          "type": "SYMBOL",
-          "name": "immediate_call_at"
+          "type": "STRING",
+          "value": "@"
         },
         {
           "type": "FIELD",

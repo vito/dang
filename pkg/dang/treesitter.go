@@ -221,6 +221,7 @@ var tsRulePatches = map[treesitter.RuleName]func(treesitter.Rule) treesitter.Rul
 	treesitter.Name("TypeAndArgsAndBlockField"): patchTypeParamsName,
 	treesitter.Name("DocString"):                patchDocStringShape,
 	treesitter.Name("SingleQuoteString"):        patchRepeatContent,
+	treesitter.Name("CallDirective"):            patchInlineSpace,
 	treesitter.Name("ExtendDecl"):               patchInlineSpace,
 	treesitter.Name("UnionDecl"):                patchInlineSpace,
 	treesitter.Name("UnionBody"):                patchUnionBodyNodes,
@@ -230,8 +231,9 @@ var tsRulePatches = map[treesitter.RuleName]func(treesitter.Rule) treesitter.Rul
 	treesitter.Name("KeyValue"):                 patchExtendAsName,
 }
 
-// patchInlineSpace drops the required space between `extend` and `type`, and
-// between `union` and a name. The scanner would commit to it after any
+// patchInlineSpace drops the required space between `extend` and `type`,
+// between `union` and a name, and before a call directive. Otherwise the
+// scanner would commit to the space after any call or after any
 // statement starting with the word, where it may be a name (`extend + 1`). A
 // newline there still separates statements, as a name could have ended.
 func patchInlineSpace(rule treesitter.Rule) treesitter.Rule {

@@ -2052,7 +2052,7 @@ type DirectiveApplication struct {
 	Name        string
 	Args        []Keyed[Node]
 	IsPrefix    bool // True if directive appeared before the name (prefix position)
-	onCall      bool
+	OnCall      bool
 	memoBuilder *FunctionBase // exact declaration proved safe at this call
 	Loc         *SourceLocation
 
@@ -2129,10 +2129,10 @@ func (d *DirectiveApplication) Infer(ctx context.Context, env hm.Env, fresh hm.F
 			return nil, fmt.Errorf("DirectiveApplication.Infer: directive @%s not declared", d.Name)
 		}
 
-		if d.onCall && !directiveDecl.webMemo {
+		if d.OnCall && !directiveDecl.webMemo {
 			return nil, fmt.Errorf("only Web's @memoize may annotate a call")
 		}
-		if !d.onCall && directiveDecl.webMemo {
+		if !d.OnCall && directiveDecl.webMemo {
 			return nil, fmt.Errorf("write @memoize on the call, not the declaration")
 		}
 		// Validate arguments match the directive declaration
