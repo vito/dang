@@ -296,6 +296,35 @@ assert { kindOf(embedView(Css) { m => At(0, Left(1, m)) }) == "text" }
 let sheet: View[Int!]! = embedView(Once(raw("x > y {}"))) { n => n }
 assert { kindOf(sheet) == "raw" and HTML.style { [sheet] }.render == "<style>x > y {}</style>" }
 
+# Mapping a ChildView directly has the same text-only rules as embedView,
+# including when another component embeds the result.
+let mapped(v: View[Int!]!): View[Int!]! {
+  let child: ChildView[Int!, Int!]! = ChildView(v) { n => raise "unexpected child message" }
+  child.map { n => raise "unexpected mapped message" }
+}
+
+let cssText = mapped(text("a > b "))
+let cssRaw = mapped(raw("{ color: red }"))
+let css: View[Int!]! = HTML.style { [cssText, cssRaw] }
+let nestedCss: View[Int!]! = HTML.style {
+  [
+    embedView(Once(cssText)) { n => n },
+    embedView(Once(cssRaw)) { n => n },
+  ]
+}
+let expectedCss = "<style>a > b { color: red }</style>"
+assert { css.render == expectedCss and nestedCss.render == expectedCss }
+assert { start(Once(div { [css, nestedCss] })).html == "<div data-version=\"0\">" + expectedCss + expectedCss + "</div>" }
+
+let invalidCss(v: View[Int!]!): String! {
+  start(Once(HTML.style { [mapped(v)] })).html rescue {
+    e: Error! => e.message
+  }
+}
+
+assert { invalidCss(span("bad")) == "<style> holds only text, not elements" }
+assert { invalidCss(raw("</STYLE>")) == "the text of <style> can't contain \"</style\": it would end the element" }
+
 # A custom view can still lower itself explicitly, but embedding leaves it
 # alone. Even a view implementing the payload interface is just a View.
 type Hit { n: Int! }

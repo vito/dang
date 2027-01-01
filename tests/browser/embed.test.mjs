@@ -178,16 +178,31 @@ type Show[m] implements Component[m] {
   update(msg: m): Show[m]! { self }
 }
 
+let mapped(v: View[Int!]!): View[Msg!]! {
+  let cv: ChildView[Int!, Int!]! = ChildView(v) { n => n }
+  cv.map { n => A }
+}
+
 type Page implements Component[Msg!] {
   nested: Boolean! = false
-  update(msg: Msg!): Page! { nested = !nested; self }
+  invalid: Boolean! = false
+  update(msg: Msg!): Page! {
+    if (msg == A) { invalid = true } else { nested = !nested }
+    self
+  }
   view: View[Msg!]! {
     let narrow: Probe[A!]! = Probe(A)
     let wide: View[Msg!]! = narrow
     let child: View[Int!]! = embedView(Show(div { [wide] })) { m => 1 }
     let inner: View[Int!]! = embedView(Show(narrow)) { a => 2 }
+    let css = mapped(if (invalid) { span("bad") } else { text("p > i { color: red }") })
+    let more = mapped(raw("p > b { color: blue }"))
     let mixed: View[Msg!]! = main {[
-      button("toggle", onClick: B),
+      button("toggle", id: "toggle", onClick: B),
+      button("invalid", id: "invalid", onClick: A),
+      HTML.style { [css] },
+      HTML.style { [more] },
+      HTML.style { [embedView(Show(css)) { m => m }, embedView(Show(more)) { m => m }] },
       wide,
       embedView(Show(wide)) { m => m },
       embedView(Show(child)) { i => B },
@@ -280,7 +295,7 @@ for (const name of ["chromium", "firefox", "webkit"]) describe(name, () => {
       page.on("pageerror", (err) => page.errors.push(String(err)));
       await page.addInitScript(inPage);
       await page.goto(at[which][mode]);
-      await page.locator(which === "app" ? "#by" : "#app button").waitFor();
+      await page.locator(which === "app" ? "#by" : "#toggle").waitFor();
       return page;
     }
     const logs = (page, want) => page.waitForFunction((want) => document.getElementById("log").textContent === want, want.join(", "));
@@ -289,12 +304,35 @@ for (const name of ["chromium", "firefox", "webkit"]) describe(name, () => {
     test("custom views render with their enclosing message type", async (t) => {
       const page = await open(t, "typed");
       for (const version of [0, 1, 2]) {
-        if (version) await page.click("#app button");
+        if (version) await page.click("#toggle");
         await shows(page, version);
         assert.deepEqual(await page.locator("#app b").allTextContents(), ["other", "other", "other", "A", "other"]);
       }
       assert.deepEqual(page.errors, []);
     });
+
+    for (const fallback of [false, true]) {
+      test(`style accepts mapped text and raw, not elements (${fallback ? "fallback" : "direct"})`, async (t) => {
+        const page = await open(t, "typed");
+        const text = "p > i { color: red }";
+        const raw = "p > b { color: blue }";
+        const styles = [text, raw, text + raw];
+        if (fallback) {
+          await page.click("#toggle");
+          await shows(page, 1);
+        } else if (mode !== "server") {
+          const html = await page.evaluate(() => Dang.app.html);
+          assert.ok(html.includes(styles.map((s) => `<style>${s}</style>`).join("")));
+        }
+        assert.deepEqual(await page.locator("#app style").allTextContents(), styles);
+        assert.deepEqual(page.errors, []);
+        const error = mode === "server" ? page.waitForResponse("**/event?*") : page.waitForEvent("pageerror");
+        await page.click("#invalid");
+        const err = await error;
+        assert.match(mode === "server" ? await err.text() : String(err), /<style> holds only text, not elements/);
+        assert.deepEqual(await page.locator("#app style").allTextContents(), styles);
+      });
+    }
 
     const delayEvents = (page) => page.route("**/event?*", async (route) => {
       await new Promise((resolve) => setTimeout(resolve, 100));

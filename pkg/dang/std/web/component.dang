@@ -45,13 +45,7 @@ else. To customize the root, pass data to the child or put the view in an
 element of your own: `div(class: "on") {[embedView(counter) { msg => At(i, msg) }]}`.
 """
 embedView[c, m](child: Component[c]!, &f(msg: c): m): View[m]! {
-  let v = child.view
-  case (v) {
-    # These send nothing, and a <style> holds them.
-    t: Text[c]! => Text(t.value)
-    r: Raw[c]! => Raw(r.markup)
-    else => embedded(v) { msg => f(msg) }
-  }
+  embedded(child.view) { msg => f(msg) }
 }
 
 # Both hosts recognize this concrete type, never an interface an app could
@@ -67,9 +61,17 @@ type Embedded[m] implements View[m] {
 }
 
 let embedded[c, m](v: View[c]!, &f(msg: c): m): View[m]! {
-  let result: Embedded[m]! = Embedded
-  result.inside = ChildView(v) { msg => f(msg) }
-  result
+  case (v) {
+    # These send nothing and must stay text or raw for <style>, whether
+    # reached through embedView or by mapping a ChildView directly.
+    t: Text[c]! => Text(t.value)
+    r: Raw[c]! => Raw(r.markup)
+    else => {
+      let result: Embedded[m]! = Embedded
+      result.inside = ChildView(v) { msg => f(msg) }
+      result
+    }
+  }
 }
 
 # Keep the child's message type local to the pair of view and mapper. The
