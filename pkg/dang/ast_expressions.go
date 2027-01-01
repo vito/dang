@@ -124,6 +124,12 @@ func (c *FunCall) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.T
 			if _, err := d.Infer(ctx, env, fresh); err != nil {
 				return nil, err
 			}
+			if sym, ok := c.Fun.(*Symbol); ok {
+				frame := resolveBinding(env, sym.Name)
+				if frame != nil && !isTopLevelFrame(frame, topLevelFrameFrom(ctx)) && !localValueBindingIsUnqualifiedImport(frame, sym.Name) {
+					return nil, NewInferError(fmt.Errorf("@memoize requires a direct module call or an explicit method receiver"), d)
+				}
+			}
 		}
 		// The callee is a call position: a function value here does not escape.
 		markCalled(c.Fun)

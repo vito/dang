@@ -75,4 +75,35 @@ assert { after(began.keep([-1]), 40).fire(-1, "0", "click").version == 40 }
 # Keeping changes neither the view nor the commands to perform.
 assert { shown.html == after(began, 3).html and shown.version == 3 }
 
+# A call directive leaves the result type, its value and the order of
+# argument evaluation alone, also when no page is showing this view.
+type Entry {
+  title: String!
+
+  row: View[String!]! { p(title) }
+
+  pick(label: String!): Element[String!]! { button(label, onClick: title) }
+}
+
+caption(entry: Entry!): Element[String!]! { p(entry.title) }
+
+choice(label: String!, value: String!): View[String!]! { button(label, onClick: value) }
+
+failWith(s: String!): String! { raise s }
+
+let entry = Entry("first")
+let buttonView = entry.pick("choose") @Web.memoize
+let original = buttonView
+buttonView.key = "kept"
+assert { original.key == null and buttonView.key == "kept" }
+assert { entry.row @memoize == caption(entry) @memoize }
+entry.title = "second"
+assert { entry.row @memoize.render == "<p>second</p>" }
+assert { original.on[0]!.decode(Event("click")) == "first" }
+assert { entry.pick("choose") @memoize.on[0]!.decode(Event("click")) == "second" }
+let reason = choice(value: failWith("one"), label: failWith("two")) @memoize.render rescue {
+  e: Error! => e.message
+}
+assert { reason == "one" }
+
 print("ok")

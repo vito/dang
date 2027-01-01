@@ -10,14 +10,36 @@ import (
 // follow their callers. Use the JS backend's index of concrete declarations
 // and stored fields, including file-local imports. No code generation here.
 func checkMemoCalls(files []*FileBlock) error {
+	// An importing file can assign an unqualified imported function. In
+	// the bundle that writes the very binding its declaring module calls.
+	// Recheck imported marks too, now that we can see those assignments.
 	var sites []Node
-	for _, f := range files {
-		f.Walk(func(n Node) bool {
-			if callDirective(n) != nil {
-				sites = append(sites, n)
+	imports := map[*dangModule]bool{}
+	written := map[*Effect]bool{}
+	var visit func(Node) bool
+	visit = func(n Node) bool {
+		if callDirective(n) != nil {
+			sites = append(sites, n)
+		}
+		switch x := n.(type) {
+		case *ImportDecl:
+			if m := x.dangMod; m != nil && !m.std && !imports[m] {
+				imports[m] = true
+				for _, f := range m.blocks {
+					f.Walk(visit)
+				}
 			}
-			return true
-		})
+		case *Reassignment:
+			if s, ok := x.Target.(*Symbol); ok {
+				if e := effectOf(s.GetInferredType()); e != nil {
+					written[e] = true
+				}
+			}
+		}
+		return true
+	}
+	for _, f := range files {
+		f.Walk(visit)
 	}
 	if len(sites) == 0 {
 		return nil
@@ -25,16 +47,38 @@ func checkMemoCalls(files []*FileBlock) error {
 	g := newJSGen(JSOptions{})
 	g.addModule("main", files)
 	g.prelude = g.addModule("prelude", []*FileBlock{PreludeFile()})
-	p := memoProof{jsGen: g, functions: map[*Effect]*jsDecl{}, seen: map[*FunctionBase]bool{}}
+	html := g.stdModule("HTML")
+	if html == nil {
+		return NewInferError(fmt.Errorf("@memoize requires an HTML view"), callDirective(sites[0]))
+	}
+	p := memoProof{
+		jsGen:     g,
+		htmlLib:   html,
+		view:      html.decls["View"].node.(*InterfaceDecl).Inferred,
+		element:   html.decls["Element"].node.(*ObjectDecl).Inferred,
+		functions: map[*Effect]*jsDecl{},
+		seen:      map[*FunctionBase]bool{},
+		dataTypes: map[*Type]bool{},
+	}
 	for _, m := range g.modules {
 		for _, d := range m.order {
-			if d.kind == jsDeclFunc {
-				if f := declFunc(d); f != nil && f.effects != nil {
-					// The signature carries its declaration's token through
-					// instantiation. Its effect *summary* proves nothing here.
-					p.functions[f.effects.latent] = d
-				}
+			if d.kind != jsDeclFunc {
+				continue
 			}
+			f := declFunc(d)
+			if f == nil || f.effects == nil {
+				continue
+			}
+			// The signature carries its declaration's token through
+			// instantiation. Its effect *summary* proves nothing here.
+			if written[f.effects.latent] {
+				if m == html {
+					return NewInferError(fmt.Errorf("@memoize cannot rely on HTML: %s is reassigned", d.name), callDirective(sites[0]))
+				}
+				m.assigned[d.name] = true
+				continue
+			}
+			p.functions[f.effects.latent] = d
 		}
 	}
 	for _, n := range sites {
@@ -57,15 +101,21 @@ func callDirective(n Node) *DirectiveApplication {
 
 type memoProof struct {
 	*jsGen
-	functions map[*Effect]*jsDecl
-	seen      map[*FunctionBase]bool // false while checking, true when proved
+	htmlLib       *jsModule
+	view, element *Type
+	functions     map[*Effect]*jsDecl
+	// In each traversal, false while checking, true when proved.
+	seen      map[*FunctionBase]bool
+	dataTypes map[*Type]bool
 }
 
 func (p *memoProof) site(n Node) error {
+	if decl := callDirective(n).Decl(); decl == nil || !decl.webMemo {
+		return fmt.Errorf("expected the directive from Web")
+	}
 	result := staticType(n)
 	t := namedType(result)
-	html := p.stdModule("HTML")
-	if !isNonNull(result) || t == nil || html == nil || (t.Origin() != html.decls["View"].node.(*InterfaceDecl).Inferred && t.Origin() != html.decls["Element"].node.(*ObjectDecl).Inferred) {
+	if !isNonNull(result) || t == nil || (t.Origin() != p.view && t.Origin() != p.element) {
 		return fmt.Errorf("expected a non-null HTML View or Element, got %s", result)
 	}
 	var sel *Select
@@ -77,6 +127,20 @@ func (p *memoProof) site(n Node) error {
 		}
 		argc = len(c.Args)
 		if d := p.functions[effectOf(c.Fun.GetInferredType())]; d != nil {
+			// A function value can carry the same signature. Check its
+			// binding too; lowering requires this very declaration again.
+			var name string
+			switch fun := c.Fun.(type) {
+			case *Symbol:
+				name = fun.Name
+			case *Select:
+				if scope, ok := baseType(fun.Receiver.GetInferredType()).(TypeScope); ok && importedModuleDeclarations(scope) != nil {
+					name = fun.Field.Name
+				}
+			}
+			if name != d.name {
+				return fmt.Errorf("call %s directly, not through a function value", d.name)
+			}
 			if err := p.function(d.file, nil, d.name, declFunc(d), argc); err != nil {
 				return err
 			}
@@ -89,7 +153,7 @@ func (p *memoProof) site(n Node) error {
 	}
 	if sel != nil && !sel.NullableReceiver && sel.staticOwner == nil {
 		recv := sel.Receiver.GetInferredType()
-		if cls, ok := p.classForType(recv); ok && p.data(recv, 0) {
+		if cls, ok := p.classForType(recv); ok && p.data(recv) {
 			name := sel.Field.Name
 			if f := cls.methods[name]; f != nil && cls.files[name] == nil {
 				if err := p.function(cls.decl.file, cls, name, &f.FunctionBase, argc); err != nil {
@@ -107,29 +171,31 @@ func (p *memoProof) site(n Node) error {
 // handles, open interfaces, local classes closing over their environment or
 // abstract type parameters. A data argument is already evaluated: we don't
 // call its constructor or assume purity of the methods it might have.
-func (p *memoProof) data(t hm.Type, depth int) bool {
-	if depth > 16 {
-		return false
-	}
+func (p *memoProof) data(t hm.Type) bool {
 	if elem, ok := ListElem(baseType(t)); ok {
-		return p.data(elem, depth+1)
+		return p.data(elem)
 	}
 	tt := namedType(t)
-	if tt == nil || len(tt.TypeParams()) != 0 {
+	if tt == nil || tt.Canonical != nil || len(tt.TypeParams()) != 0 {
 		return false
 	}
 	if isPrimitiveScalar(tt) {
 		return true
 	}
+	if proved, seen := p.dataTypes[tt]; seen {
+		return proved
+	}
+	p.dataTypes[tt] = false
 	c := p.classOfType(tt)
-	if c == nil || c.decl.local || c.meta != nil || c.scalar || len(c.nested) != 0 {
+	if c == nil || c.decl.local || c.meta != nil || c.scalar || len(c.nested) != 0 || tt.ImplementsInterface(p.view) {
 		return false
 	}
 	for _, f := range c.stored {
-		if f.BlockField || !p.data(memberType(tt, f.Name.Name), depth+1) {
+		if f.BlockField || !p.data(memberType(tt, f.Name.Name)) {
 			return false
 		}
 	}
+	p.dataTypes[tt] = true
 	return true
 }
 
@@ -151,7 +217,7 @@ func (p *memoProof) function(file *jsFile, cls *jsClass, name string, f *Functio
 	sc.class = cls
 	for _, a := range f.Args {
 		t := a.GetInferredType()
-		if a.Value != nil || !p.data(t, 0) {
+		if a.Value != nil || !p.data(t) {
 			return fmt.Errorf("%s needs an immutable data parameter without a default: %s (%s)", name, a.Name.Name, t)
 		}
 		sc.bind(a.Name.Name, "")
@@ -188,7 +254,18 @@ func (p *memoProof) expr(fn *jsFn, sc *jsScope, n Node) error {
 			}
 		}
 		return nil
+	case *SelfKeyword:
+		if p.data(staticType(x)) {
+			return nil
+		}
 	case *Symbol:
+		// Enum literals of the tag library (e.g. input's CHECKBOX)
+		// resolve by expected type, before ordinary name lookup.
+		if x.enumValue != nil {
+			if d := p.declOfType(x.enumValue); d != nil && d.mod == p.htmlLib {
+				return nil
+			}
+		}
 		ref := p.resolve(fn, sc, x.Name)
 		if x.enumValue == nil && (ref.kind == refLocal || ref.kind == refMember && ref.class.isStored(x.Name)) {
 			return nil
@@ -202,7 +279,10 @@ func (p *memoProof) expr(fn *jsFn, sc *jsScope, n Node) error {
 	case *FunCall:
 		return p.call(fn, sc, x)
 	}
-	return fmt.Errorf("cannot prove this expression is safe to reuse (%T)", n)
+	if loc := n.GetSourceLocation(); loc != nil {
+		return fmt.Errorf("cannot prove the expression at %s:%d:%d is safe to reuse", loc.Filename, loc.Line, loc.Column)
+	}
+	return fmt.Errorf("cannot prove this expression is safe to reuse")
 }
 
 func (p *memoProof) call(fn *jsFn, sc *jsScope, c *FunCall) error {
@@ -217,6 +297,9 @@ func (p *memoProof) call(fn *jsFn, sc *jsScope, c *FunCall) error {
 	b := c.BlockArg
 	d := p.calledDecl(fn, sc, c)
 	switch {
+	case d != nil && (d == p.htmlLib.decls["text"] || d == p.htmlLib.decls["raw"]) && declFunc(d) != nil && b == nil:
+		// HTML's two leaf constructors. Raw still has to be parsed.
+		return nil
 	case d != nil && p.isTag(d):
 		// Only the standard library's tag constructors. A message value
 		// is evaluated now, never an unknown decoder or children function.
