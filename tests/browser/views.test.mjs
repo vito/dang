@@ -130,6 +130,8 @@ type App implements Component[Msg!] {
         "maps" => maps
         "marks" => marks
         "amid" => amid
+        "bars" => bars
+        "bars, by no plan" => bars.map { m => m }
         "holes" => holes
         "own" => own
         "pair" => pair
@@ -209,6 +211,25 @@ type App implements Component[Msg!] {
         ul(id: "rows") { ["a", "b"].map { i => li(key: i, id: "row-" + i) {[b(i)]} } },
       ] + more
     }
+  }
+
+  # A menu with a mark, and a bar that another button comes to, the first: after
+  # the menu, or before it.
+  let bars: View[Msg!]! {
+    let new: [View[Msg!]!]! = if (state.flag) { [button("new", id: "new", onClick: Pick(3))] } else { [] }
+    let menu: View[Msg!]! = div {[
+      Element("x-mark", attrs: [Attr("n", toString(state.n))]),
+      em("beside", id: "beside"),
+      div(id: "slot") {[button("other", id: "other", onClick: Pick(4))]},
+    ]}
+    let bar: View[Msg!]! = div {[div(id: "bar") {
+      new + [
+        button("save", id: "save", onClick: Pick(1)),
+        button("delete", id: "delete", onClick: Pick(2)),
+        input(id: "field", value: "held", onInput: { v => Typed(v) }),
+      ]
+    }, ul(id: "rows") { state.items.map { i => li(key: i, id: "row-" + i) {[button(i, id: "pick-" + i, onClick: Pick(i.length))]} } }]}
+    section(id: "scene") { if (state.open) { [bar, menu] } else { [menu, bar] } }
   }
 
   # Buttons that come to take a click, or leave it to what they are in.
@@ -1003,6 +1024,103 @@ for (const name of (process.env.BROWSERS ?? "chromium,firefox,webkit").split(","
                 await page.locator("#picked", { hasText: /^-1$/ }).waitFor();
                 assert.deepEqual(page.errors, []);
               });
+            }
+          }
+        }
+
+        // So it is where what it was in has another child come or go, and is gone through
+        // for that, be it after that or before: it is back in its place by then, the same
+        // one, and those beside it are too. A server's HTML is gone through once, and has
+        // one that went from what comes before be there again in the next view.
+        if (mode !== "server") {
+          const scenes = {
+            ...Object.fromEntries(["", ", by no plan"].flatMap((how) => [false, true].flatMap((open) => [false, true].map((flag) =>
+              [`a button ${flag ? "comes" : "goes"} ${open ? "before" : "after"} it${how}`, { scene: "bars" + how, open, flag: [!flag, flag], ids: ["beside", "slot", "other", "bar"] }])))),
+            "nothing comes": { scene: "amid", flag: [false, false] },
+            "another child comes": { scene: "amid", flag: [false, true] },
+            "another child goes": { scene: "amid", flag: [true, false] },
+          };
+          const into = (id, to) => `${to}.append(document.getElementById("${id}"));`;
+          const slot = `document.getElementById("slot")`;
+          const [theirs, gone] = [`document.getElementById("beside").textContent = "theirs";`, "el.remove();"];
+          const moves = {
+            bars: {
+              "has a button go into a menu": into("save", slot),
+              "has a button go before one in a menu": `${slot}.prepend(document.getElementById("save"));`,
+              "has two buttons go into a menu": into("save", slot) + into("delete", slot),
+              "has a button go beside it": into("save", "el.parentNode") + theirs,
+              "has a button go into a menu, and goes away": into("save", slot) + gone,
+              "has a button go into it, and goes away": into("save", "el") + gone,
+              "has what holds a button go into a menu": into("bar", slot),
+            },
+            amid: {
+              "has a field go beside it": into("field", holder) + theirs,
+              "has a row go beside it": into("row-a", holder) + theirs,
+              "has a button go beside it": into("pick", holder) + theirs,
+              "has what comes next go into it, and goes away": into("after", "el") + gone,
+              "has a button go into it, and goes away": into("pick", "el") + gone,
+            },
+          };
+          for (const [when, { scene, open: first = false, flag, ids = ["early", "beside", "after", "pick", "field", "rows", "row-a", "row-b"] }] of Object.entries(scenes)) {
+            for (const [what, does] of Object.entries(moves[scene.slice(0, 4)])) {
+              // What comes and goes among those gone through just then waits for the next
+              // view: where there is a plan, that is if it has another child.
+              if (scene === "amid" && flag[0] !== flag[1] && does.endsWith(gone)) continue;
+              if (scene.endsWith("no plan") && !(does.includes(slot) && !does.endsWith(gone))) continue;
+              test(`an element that, told of a change, ${what}, as ${when}: each is in its place, once, and clicks go where the view says`, async (t) => {
+                const page = await open(t, mode);
+                await shown(page, { scene, n: 0, title: "one", open: first, flag: flag[0] }, {}, {});
+                // It has the focus no more: nor has one in a bar, where another is in the
+                // place of each by then, with no script too.
+                const moved = scene !== "amid" || does.includes(`"field"`);
+                const got = await page.evaluate(`(async () => {
+                  const ids = ${JSON.stringify(ids)};
+                  const were = ids.map((id) => document.getElementById(id));
+                  const field = document.getElementById("field");
+                  field.focus();
+                  field.setSelectionRange(1, 3);
+                  let calls = 0;
+                  heard = (el) => {
+                    calls++;
+                    ${does}
+                  };
+                  saved.length = 0;
+                  await show({ n: 1, title: "two", flag: ${flag[1]} });
+                  heard = () => {};
+                  return {
+                    calls, saved: [...saved], wrong: wrong(), others: ids.filter((id, i) => document.getElementById(id) !== were[i]),
+                    focus: ${moved} || [document.activeElement === field, field.selectionStart, field.selectionEnd],
+                  };
+                })()`);
+                assert.deepEqual(got, { calls: 1, saved: ["two"], wrong: null, others: [], focus: moved || [true, 1, 3] });
+                for (const [id, n] of scene === "amid" ? [["pick", 1], ["early", -1]] : [["save", 1], ["delete", 2], ["other", 4]]) {
+                  await page.locator("#" + id).click();
+                  await page.locator("#picked", { hasText: new RegExp(`^${n}$`) }).waitFor();
+                }
+                assert.deepEqual(page.errors, []);
+              });
+            }
+          }
+        }
+
+        // And it goes with the row that it was in, if that does in this view.
+        if (mode !== "server") {
+          for (const scene of ["bars", "bars, by no plan"]) {
+            for (const [how, now] of Object.entries({ "": ["a", "ccc"], ", and others change places": ["ccc", "dddd", "a"] })) {
+              for (const into of scene === "bars" ? ["slot", "scene", "row-a", "row-ccc"] : ["slot", "row-a", "row-ccc"]) {
+                test(`an element that, told of a change, has a button of a row go into ${into}, as that row goes${how}: ${scene}`, async (t) => {
+                  const page = await open(t, mode);
+                  await shown(page, { scene, n: 0, items: ["a", "bb", "ccc"] }, {}, {});
+                  const got = await page.evaluate(`(async () => {
+                    heard = () => document.getElementById("${into}").append(document.getElementById("pick-bb"));
+                    await show({ n: 1, items: ${JSON.stringify(now)} });
+                    heard = () => {};
+                    return wrong();
+                  })()`);
+                  assert.equal(got, null);
+                  assert.deepEqual(page.errors, []);
+                });
+              }
             }
           }
         }

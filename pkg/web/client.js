@@ -94,11 +94,9 @@
       deliveries = [];
       leaving = null;
       catchUp();
-      placed.clear();
-      made.clear();
-      strays.clear();
-      taken.clear();
-      [last, patching, again, repeated, left] = [null, [], false, false, []];
+      for (const n of left) if (away(n)) forget(n.parentNode);
+      for (const kept of [placed, made, strays, taken, left]) kept.clear();
+      [last, patching, again, repeated] = [null, [], false, false];
     }
   };
 
@@ -634,13 +632,14 @@
 
   // ── what the page shows ────────────────────────────────────────────────
   // What the client wrote since heed was last called, in order: a node, then the
-  // attribute's name, null for a text, or CHILDREN for a child put in or taken out.
+  // attribute's name, null for a text, or CHILDREN, with the child that went and the
+  // one that came, if any: a script may have others come and go there meanwhile.
   // PERHAPS is for one taken from elsewhere than the app, where a script had put it:
   // the browser only tells of that if it is of what was the app's until just now.
   const CHILDREN = Symbol("children");
   const PERHAPS = Symbol("perhaps");
   const wrote = [];
-  const note = (n, name) => wrote.push(n, name);
+  const note = (n, name, went = null, came = null) => wrote.push([n, name, went, came]);
   let last = null; // The last of that, [node, name], heeded in this rendering.
 
   // An element of the page that a plan made (see below) says what it shows, for
@@ -671,22 +670,22 @@
   };
   // These put a child into to, wherever it was, take one away, and have another in
   // its place. Each notes what the child was in.
-  const noteFrom = (was) => was !== null && note(was, app.contains(was) ? CHILDREN : PERHAPS);
+  const noteFrom = (was, n, came) => was !== null && note(was, app.contains(was) ? CHILDREN : PERHAPS, n, came);
   const move = (to, n, next, insert = "insertBefore") => {
     const was = n.parentNode;
     to[insert](n, next);
-    noteFrom(was);
-    note(to, CHILDREN);
+    noteFrom(was, n);
+    note(to, CHILDREN, null, n);
   };
   const take = (n) => {
     const was = n.parentNode;
     n.remove();
-    noteFrom(was);
+    noteFrom(was, n);
   };
   const swap = (x, n) => {
     const was = x.parentNode;
     x.replaceWith(n);
-    noteFrom(was);
+    noteFrom(was, x, n);
   };
   const forgetAll = (n) => {
     n[SHOWN] = undefined;
@@ -699,10 +698,10 @@
   };
 
   // heed takes in the records of what changed on the page. Those that are, one for
-  // one and in order, of what put and say wrote are the client's. A script that
-  // runs meanwhile (an element of a page's own hears of an attribute at once) may
-  // have written the same: there is then a record more than was written, of that
-  // node and name, and whichever is left over has it forgotten. If something
+  // one and in order, of what was noted are the client's. A script that runs
+  // meanwhile (an element of a page's own hears of an attribute at once) may have
+  // written the same: there is then a record more than was written, of that node and
+  // name, or child, and whichever is left over has it forgotten. If something
   // written has no record, none is taken for the client's. What had children come
   // or go is forgotten whoever did that.
   const heed = (records) => {
@@ -712,20 +711,22 @@
     let gone = null;
     for (const r of records) {
       const name = r.type === "attributes" ? r.attributeName.toLowerCase() : r.type === "characterData" ? null : CHILDREN;
-      const is = (j) => r.target === wrote[j] && (name === wrote[j + 1] || (name === CHILDREN && wrote[j + 1] === PERHAPS));
+      // The client has one go, and one come, at a time.
+      const [went, came] = [r.removedNodes, r.addedNodes].map((all) => (all.length > 1 ? undefined : all[0] ?? null));
+      const is = (w) => w !== undefined && w[0] === r.target && (w[1] === PERHAPS ? CHILDREN : w[1]) === name && w[2] === went && w[3] === came;
       let j = i;
-      while (wrote[j + 1] === PERHAPS && !is(j)) j += 2;
-      const ours = is(j);
+      while (wrote[j]?.[1] === PERHAPS && !is(wrote[j])) j++;
+      const ours = is(wrote[j]);
       if (ours) i = j;
       if (name === CHILDREN && leaving !== null) stray(r, ours);
       if (ours) {
         last = [r.target, name];
-        i += 2;
+        i++;
       } else if (leaving !== null && delivery.includes(name)) astray.unshift([r.target, name, r.oldValue]);
       else if (patching.length && ahead(r, name, (gone ??= new Set(records.flatMap((r) => [...r.removedNodes]))))) missed.push(r);
       if (!ours || name === CHILDREN) others.push(r);
     }
-    while (wrote[i + 1] === PERHAPS) i += 2;
+    while (wrote[i]?.[1] === PERHAPS) i++;
     if (i < wrote.length) others = missed = records;
     wrote.length = 0;
     if (patching.length) for (const { target } of missed) miss(target);
@@ -791,14 +792,17 @@
   // What a script took from its place in this rendering, and that place: what it was
   // in, and between what. What the client has put somewhere since is no stray.
   //
-  // An element compared once more has its own put back, the same ones: made anew,
-  // one that took itself away would hear of all it is given, and do so again. What
-  // came into it from elsewhere isn't its to take out of the page: where that was may
-  // not be compared again, and would be without it. It is left for that to have back,
-  // or, if that isn't compared, for the next view.
+  // An element that is compared after that has its own put back, the same ones: made
+  // anew, one that took itself away would hear of all it is given, and do so again.
+  // What came into it from elsewhere isn't its to take out of the page, nor to have
+  // as another: it is left for what that was in. If that was gone through by then, or
+  // is being, it may be without it, or have a second: the innermost element of a view
+  // that it is in is then compared once more (see patch). If nothing of the view is
+  // to have it, it is there until the next.
   const strays = new Map();
   const taken = new Map(); // The places, by what they are in.
-  let left = []; // Those found elsewhere than in their place, in what is compared again.
+  const left = new Set(); // Those found elsewhere than in their place.
+  const away = (n) => strays.has(n) && strays.get(n).parent !== n.parentNode;
   // Whether n was in x, or in what isn't in the page any more: but for what was put in
   // in this view, which isn't gone through again and so has nothing back.
   const belongs = (n, x) => {
@@ -1088,19 +1092,20 @@
     if (!self.planned) compare(x, v, path);
     if (wrote.length) catchUp();
     // Not if one that it is in is to be, which has this right too.
-    if (self.missed && !patching.some((other) => other !== self && other.missed)) {
+    const lacks = () => !again && [...left].some((n) => away(n) && belongs(n, x));
+    if ((self.missed || lacks()) && !patching.some((other) => other !== self && other.missed)) {
       // Once: in order, and by no plan, it misses nothing more.
       [again, repeated, self.planned, self.missed] = [true, true, false, false];
       compare(x, v, path);
       again = false;
       if (wrote.length) catchUp();
-      // All that x holds had its own back: what is left is of no view, or not of x's.
+      // All that x holds had its own back: what is left of that is of no view, and
+      // goes from wherever it is.
       for (const n of left) {
-        if (!strays.has(n) || strays.get(n).parent === n.parentNode || !x.contains(n)) continue;
-        if (belongs(n, x)) take(n);
-        else forget(n.parentNode);
+        if (away(n) && !belongs(n, x)) continue;
+        if (away(n)) take(n);
+        left.delete(n);
       }
-      left = [];
       if (wrote.length) catchUp();
     }
     patching.pop();
@@ -1387,12 +1392,12 @@
     let old = [];
     for (let x = first; x !== null; x = x.nextSibling) old.push(x);
     let astir = false; // Whether a script took any from its place, or to this.
-    if (again) catchUp(); // What from was given may have had a script run.
-    if (again && strays.size) {
+    if (again || strays.size) catchUp(); // What from was given may have had a script run.
+    if (strays.size) {
       const are = old;
       old = unstrayed(from, are);
       astir = old.length !== are.length || old.some((n, i) => n !== are[i]);
-      for (const n of are) if (strays.has(n) && strays.get(n).parent !== from) left.push(n);
+      for (const n of are) if (away(n)) left.add(n);
     }
     let same = old.length === now.length;
     let keyed = false;
@@ -1513,7 +1518,7 @@
     // Put in this view, it was never gone through: a script has it as it likes.
     if (again && made.get(x) === y) return;
     if (typeof y === "string") {
-      if (x.nodeType !== Node.TEXT_NODE) swap(x, y);
+      if (x.nodeType !== Node.TEXT_NODE) swap(x, fresh(y));
       else if (x.nodeValue !== y) say(x, y);
       return;
     }
