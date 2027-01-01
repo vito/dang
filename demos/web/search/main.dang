@@ -47,6 +47,7 @@ type Finder implements Component[Msg!] {
   titles: [String!]! = []
   cursor: String = null
   hasMore: Boolean! = true
+  paging: Boolean! = false
   error: String = null
   loadError: String = null
   pageError: String = null
@@ -76,7 +77,7 @@ type Finder implements Component[Msg!] {
         loadError = null
         greeting = l.greeting
         team = l.team
-        emit nextPage
+        return nextPage
       }
       d: Draft! => { draft = d.text }
       s: Search! => {
@@ -109,9 +110,13 @@ type Finder implements Component[Msg!] {
         total = f.total
         hits = f.hits
       }
-      m: More! => { emit nextPage }
-      f: PageFailed! => { pageError = f.message }
+      m: More! => return nextPage
+      f: PageFailed! => {
+        paging = false
+        pageError = f.message
+      }
       p: Page! => {
+        paging = false
         pageError = null
         titles += p.titles
         cursor = p.cursor
@@ -132,9 +137,12 @@ type Finder implements Component[Msg!] {
     self
   }
 
-  # The primary user's next page of posts, after the cursor.
-  let nextPage: Cmd[Msg!]! {
-    query {
+  # Both the greeting and a click can ask for the same page before the
+  # disabled button is shown. Allow only one request for this cursor.
+  let nextPage: Finder! emits Cmd[Msg!]! {
+    if (paging or !hasMore) { return self }
+    paging = true
+    emit query {
       primaryUser.posts(first: 1, after: cursor).{{
         posts.{{title}},
         pageInfo.{{hasNextPage, endCursor}}
@@ -142,6 +150,7 @@ type Finder implements Component[Msg!] {
     }.map { r =>
       Page(r.posts.map { p => p.title }, r.pageInfo.endCursor, r.pageInfo.hasNextPage)
     }.attempt(onSuccess: { value => value }, onError: { e => PageFailed(e.message) })
+    self
   }
 
   view: View[Msg!]! {
@@ -165,7 +174,7 @@ type Finder implements Component[Msg!] {
       ul(class: "hits") { hits.map { h => li("${h.kind}: ${h.label}") } },
       h2(if (pageError != null) { "Posts: ${pageError}" } else { "Posts" }),
       ul(class: "posts") { titles.map { t => li(t) } },
-      button("More", disabled: !hasMore, onClick: More),
+      button("More", disabled: paging or !hasMore, onClick: More),
       p(team, class: "team"),
     ]}
   }
