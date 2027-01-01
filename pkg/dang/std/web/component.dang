@@ -375,6 +375,8 @@ let parsePath(path: String!): [Int!]! {
 }
 
 # What takes e of the element at path in n, its message being one of n's.
+# In JS only plans on the path are forced. Each makes all its inline
+# elements, including siblings, just as it does outside an embedding.
 let handlerIn[m](n: View[m]!, path: [Int!]!, e: Event!): Handler[m] {
   case (n) {
     el: Element[m]! => {

@@ -148,8 +148,38 @@ for (const [width, depth, density] of [[1, 1, 1], [32, 6, 8], [64, 2, 0]]) {
   assert.equal(mapped, 0);
 }
 `
+	// A plan is the unit of materialization. Reading children makes all
+	// the buttons written into this one plan, but only one handler is
+	// decoded and mapped through the two embeddings.
+	inline := `
+let inline = start(Page(Middle(Leaf(div {[
+  ` + strings.Repeat(`button("other", onClick: 0), `, 32) + `button("last", onClick: 32)
+]}))))
+`
+	const click = `
+mapped = 0;
+const r = Dang.inline;
+const tree = r.app.middle.leaf.tree;
+assert.equal(tree.$whole, null);
+assert.equal(mapped, 0);
+const { make } = tree.$plan;
+const decoded = [];
+tree.$plan.make = slots => {
+  const el = make(slots);
+  assert.equal(el.children.length, 33);
+  el.children.forEach((button, i) => {
+    const h = button.on[0];
+    const decode = h.decode;
+    h.decode = e => { decoded.push(i); return decode(e); };
+  });
+  return el;
+};
+assert.equal(r.fire(0, "32", "click", "", false, "").app.got, 33);
+assert.deepEqual(decoded, [32]);
+assert.equal(mapped, 2);
+`
 	want := strings.Repeat("decode\ninner\nouter\n", 2)
-	require.Equal(t, want, nodeOutput(t, planTestJS(t, program, false)+"\nconst planned = true;"+exercise))
+	require.Equal(t, want+"inner\nouter\n", nodeOutput(t, planTestJS(t, program+inline, false)+"\nconst planned = true;"+exercise+click))
 	require.Equal(t, want, nodeOutput(t, planTestJS(t, program, true)+"\nconst planned = false;"+exercise))
 }
 
