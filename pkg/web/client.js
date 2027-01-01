@@ -697,6 +697,7 @@
   };
   const take = (n) => {
     const was = n.parentNode;
+    if (strays.has(n)) strays.get(n).dropped = true;
     n.remove();
     noteFrom(was, n);
   };
@@ -817,9 +818,12 @@
   // is being, it may be without it, or have a second: the innermost element of a view
   // that it is in is then compared once more (see patch). If nothing of the view is
   // to have it, it is there until the next.
+  //
+  // What an element of a page's own has in its shadow root is its own, and isn't looked
+  // at. But one of the view's that a script puts there is had back from there too.
   const strays = new Map();
   const taken = new Map(); // The places, by what they are in.
-  const left = new Set(); // Those found elsewhere than in their place.
+  const left = new Set(); // Those that are elsewhere in the app.
   const away = (n) => strays.has(n) && strays.get(n).parent !== n.parentNode;
   // Whether n was in x, or in what isn't in the page any more: but for what was put in
   // in this view, which isn't gone through again and so has nothing back.
@@ -841,6 +845,7 @@
       if (!taken.has(target)) taken.set(target, []);
       taken.get(target).push(place);
     });
+    addedNodes.forEach((n) => strays.has(n) && left.add(n));
   };
   // The children of from, as they were but for that: the last taken goes back first.
   const unstrayed = (from, children) => {
@@ -1118,11 +1123,17 @@
       compare(x, v, path);
       again = false;
       if (wrote.length) catchUp();
-      // All that x holds had its own back: what is left of that is of no view, and
-      // goes from wherever it is.
+      // All that x holds had its own back. What is left of that is of no view, and goes
+      // from wherever it is, if it was dropped or what it was in is gone. Else a script
+      // took it once more, after that: it has what the view says of it, and stays there
+      // until the next, which has it back.
       for (const n of left) {
         if (away(n) && !belongs(n, x)) continue;
-        if (away(n)) take(n);
+        if (away(n)) {
+          const { parent, dropped } = strays.get(n);
+          if (dropped || !app.contains(parent)) take(n);
+          else [n.parentNode, parent].forEach(forget);
+        }
         left.delete(n);
       }
       if (wrote.length) catchUp();
@@ -1413,10 +1424,10 @@
     let astir = false; // Whether a script took any from its place, or to this.
     if (again || strays.size) catchUp(); // What from was given may have had a script run.
     if (strays.size) {
-      const are = old;
-      old = unstrayed(from, are);
-      astir = old.length !== are.length || old.some((n, i) => n !== are[i]);
-      for (const n of are) if (away(n)) left.add(n);
+      const own = unstrayed(from, old);
+      astir = own.length !== old.length || own.some((n, i) => n !== old[i]);
+      for (const n of old) if (away(n)) left.add(n); // Passed over here, so that the next view looks.
+      old = own;
     }
     let same = old.length === now.length;
     let keyed = false;
@@ -1534,8 +1545,9 @@
   }
 
   function morph(x, y, path) {
-    // Put in this view, it was never gone through: a script has it as it likes.
-    if (again && made.get(x) === y) return;
+    // Put in in this view, it isn't gone through: what a script did to it stays until
+    // the next, which is to look.
+    if (again && made.get(x) === y) return forget(x);
     if (typeof y === "string") {
       if (x.nodeType !== Node.TEXT_NODE) swap(x, fresh(y));
       else if (x.nodeValue !== y) say(x, y);
