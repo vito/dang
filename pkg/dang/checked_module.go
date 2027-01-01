@@ -103,8 +103,17 @@ func ignoredSubscriptions(t *Type) bool {
 	}
 	field, _ := scheme.Type()
 	if fn := fnTypeOf(field); fn != nil {
-		if args, ok := fn.Arg().(*RecordType); ok && len(args.Fields) != 0 {
+		// Like interface conformance, allow extra parameters and a block
+		// if the caller can omit them all.
+		if fn.Block() != nil && !fn.BlockOptional() {
 			return false
+		}
+		if args, ok := fn.Arg().(*RecordType); ok {
+			for _, arg := range args.Fields {
+				if requiredCallArgument(args, arg) {
+					return false
+				}
+			}
 		}
 		field = fn.ReturnType()
 	}

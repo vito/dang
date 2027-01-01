@@ -42,9 +42,9 @@ type App struct {
 // with that import's client. So no two may have one name, and one that
 // anything is sent to needs a client.
 //
-// An app or module calling Web's hostCommand or hostNotify is refused: the
-// JavaScript those have a page run is for the page to load, and an embedder has
-// no way to be given it yet.
+// An app or module calling Web's hostCommand, hostNotify or hostSource is
+// refused: the page needs to load its JavaScript, and an embedder has no
+// way to be given it yet.
 func LoadApp(ctx context.Context, fsys fs.FS, dir string, imports ...dang.ImportConfig) (*App, error) {
 	ctx = dang.ContextRefusingGraphQL(dang.ContextWithTarget(ctx, dang.TargetWeb), errSendsGraphQL)
 	if len(imports) > 0 {

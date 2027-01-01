@@ -1,8 +1,9 @@
 // Two synthetic logs, reconstructed from the clock so that even while a
 // page is away there's activity to catch up on. A thread starts a new reply
 // every ten seconds. Its index starts over in each generation.
-const start = Date.now();
-const now = () => Math.floor((Date.now() - start) / 1000) + 1;
+// A server visitor's cursor can outlive this document. Count seconds from
+// the Unix epoch, not from when the page loaded.
+const now = () => Math.floor(Date.now() / 1000);
 const entry = (topic, n) => {
   if (topic === "activity") return { generation: 0, seq: n, text: `event ${n}` };
   const seq = ((n - 1) % 10) + 1;

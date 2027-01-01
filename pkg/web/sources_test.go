@@ -3,6 +3,7 @@ package web
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -133,6 +134,66 @@ func TestHostSource(t *testing.T) {
 		p.until("0:survivor", "1:fresh")
 		if got := p.strings(`return attempts.map(a => a.topic + (a.signal.aborted ? "-" : "+"))`); !slices.Equal(got, []string{"A-", "A-", "A-", "B+", "A+"}) {
 			t.Fatalf("listeners: %q", got)
+		}
+		p.noErrors()
+	})
+}
+
+// Two independent answers can temporarily split the cursors. Only a
+// conflict that remains at dispatch should ask for another pair of reads.
+func TestHostSourceSnapshotPair(t *testing.T) {
+	dir := writeApp(t, map[string]string{
+		"app/feed.mjs": sourceFiles["feed/feed.mjs"] + `
+window.reads = 0;
+export function snapshot() { return String(Math.min(5, Math.ceil(++window.reads / 2))); }
+`,
+		"app/main.dang": `import HTML
+import Web
+union Msg {
+  Heard { panel: Int!; signal: Signal! }
+  Got { panel: Int!; value: String! }
+  Split
+}
+type Pair implements Subscribing[Msg!] {
+  from: [String]! = [null, null]
+  subscriptions: [Sub[Msg!]!]! {
+    from.map { cursor, i =>
+      hostSource("./feed.mjs", "events", {{topic: "A"}}, resume: cursor).map { s => Heard(i, s) }
+    }
+  }
+  update(msg: Msg!): Pair! {
+    case (msg) {
+      h: Heard! => {
+        case (h.signal) {
+          o: SourceOpened! => {
+            if (o.from == null) {
+              emit hostCommand("./feed.mjs", "snapshot", {{}}) { r => Got(h.panel, r :: String!) }
+            }
+          }
+          else => {}
+        }
+      }
+      g: Got! => { from = from.map { v, i => if (g.panel == i) { g.value } else { v } } }
+      s: Split! => { from = ["x", "y"] }
+    }
+    self
+  }
+  view: View[Msg!]! { button("pair ${from[0] ?? "?"}/${from[1] ?? "?"}", onClick: Split) }
+}
+let app = start(Pair)
+`,
+	})
+	onPages(t, dir, func(t *testing.T, _ string, host http.Handler) {
+		p := open(t, host)
+		p.until("pair 1/1")
+		p.settled("pair 1/1", 1)
+		if got := p.run(`return reads`); got != float64(2) {
+			t.Fatalf("converged: %v snapshot reads, want 2", got)
+		}
+		p.run(`fire("", "click")`)
+		p.until("pair 2/2")
+		if p.run(`return reads === 4 && attempts.length === 1`) != true {
+			t.Fatal("persistent split should recheck both without reconnecting")
 		}
 		p.noErrors()
 	})
@@ -373,6 +434,80 @@ let app = start(App)
 	})
 }
 
+// Back may load the original HTML without creating a new visitor.
+func cachedDocument(host http.Handler) http.Handler {
+	first := httptest.NewRecorder()
+	host.ServeHTTP(first, httptest.NewRequest("GET", "/", nil))
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/" {
+			_, _ = w.Write(first.Body.Bytes())
+			return
+		}
+		host.ServeHTTP(w, r)
+	})
+}
+
+func TestHostSourceRestoreEnded(t *testing.T) {
+	reader := strings.Replace(sourceFiles["feed/feed.mjs"], "host.opened();", `host.opened(); resolve("ended");`, 1)
+	onHosts(t, writeApp(t, with(sourceFiles, "feed/feed.mjs", reader)), func(t *testing.T, name string, host http.Handler) {
+		if name != "server" {
+			return
+		}
+		cached := cachedDocument(host)
+		p := open(t, cached)
+		p.until("0:ended")
+		if got := p.strings("return effects"); !slices.Equal(got, []string{"save ended=0"}) {
+			t.Fatalf("first completion: %q", got)
+		}
+		p.leave()
+		back := open(t, cached)
+		back.until("0:ended")
+		back.settled("0:ended", 1)
+		if got := back.strings("return effects"); len(got) != 0 {
+			t.Fatalf("Back replayed commands: %q", got)
+		}
+		back.ask("A")
+		back.until("0:ended 1:ended")
+		if back.run(`return !window.attempts?.length`) != true {
+			t.Fatal("restored or joined an ended feed by starting a new attempt")
+		}
+		back.ask("drop")
+		back.ask("drop")
+		back.until("topics !")
+		back.ask("A")
+		back.until("1:ended 0:from 0 0:ended")
+		if got := back.strings("return effects"); !slices.Equal(got, []string{"save ended=0", "save ended=1", "save ended=0"}) {
+			t.Fatalf("join and re-add: %q", got)
+		}
+		back.noErrors()
+	})
+}
+
+func TestLiveExampleRestore(t *testing.T) {
+	onHosts(t, appDir("live"), func(t *testing.T, name string, host http.Handler) {
+		if name != "server" {
+			return
+		}
+		cached := cachedDocument(host)
+		at := func(seconds int) *clientPage {
+			return open(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path == "/commands.js" {
+					fmt.Fprintf(w, "window.seconds = %d; Date.now = () => 1000 * window.seconds;\n", seconds)
+				}
+				cached.ServeHTTP(w, r)
+			}))
+		}
+		p := at(1)
+		p.until("event 1<", "A (live) 1:1")
+		p.run(`window.seconds = 31`)
+		p.until("event 31<", "A (live) 4:1")
+		p.leave()
+		back := at(32)
+		back.until("event 32<", "A (live) 4:2")
+		back.noErrors()
+	})
+}
+
 func TestHostSourceRestoredDocument(t *testing.T) {
 	for _, initial := range []string{`["A"]`, `[]`} {
 		src := strings.Replace(sourceFiles["app/main.dang"], `["A"]`, initial, 1)
@@ -380,16 +515,7 @@ func TestHostSourceRestoredDocument(t *testing.T) {
 			if name != "server" {
 				return
 			}
-			// Back may load the original HTML without creating a new visitor.
-			first := httptest.NewRecorder()
-			host.ServeHTTP(first, httptest.NewRequest("GET", "/", nil))
-			cached := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				if r.URL.Path == "/" {
-					_, _ = w.Write(first.Body.Bytes())
-					return
-				}
-				host.ServeHTTP(w, r)
-			})
+			cached := cachedDocument(host)
 			p := open(t, cached)
 			if initial != "[]" {
 				p.until("0:from 0")
@@ -513,6 +639,33 @@ func checkSourceSlot(t *testing.T, answer string) {
 		}
 		p.noErrors()
 	})
+}
+
+func TestHostSourceOptionalArguments(t *testing.T) {
+	for _, tc := range []struct {
+		params  string
+		canOmit bool
+	}{
+		{`topic: String! = "A"`, true},
+		{`topic: String`, true},
+		{`topic: String!`, false},
+		{`&f(n: Int!): Int!`, false},
+		{`&f(n: Int!): Int! = { n => n }`, true},
+	} {
+		src := strings.Replace(sourceFiles["app/main.dang"], "implements Subscribing", "implements Component", 1)
+		src = strings.Replace(src, "subscriptions:", "subscriptions("+tc.params+"):", 1)
+		dir := writeApp(t, with(sourceFiles, "app/main.dang", src))
+		for name, check := range commands {
+			t.Run(name+" "+tc.params, func(t *testing.T) {
+				err := check(t, dir)
+				if tc.canOmit {
+					refuses(t, err, "App.subscriptions would be ignored", "Subscribing")
+				} else if err != nil {
+					t.Fatal(err)
+				}
+			})
+		}
+	}
 }
 
 func TestHostSourceChecks(t *testing.T) {

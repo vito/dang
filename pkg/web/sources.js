@@ -20,8 +20,10 @@ var dangConnect = (handlerFor, reason, deliver, failed, requests) => {
       const count = Math.min(batchSize, src.queue.length);
       const take = () => {
         if (!all.has(src.id)) return null;
-        const signals = src.queue.splice(0, count);
-        return { id: src.id, signals: JSON.stringify(signals) };
+        // Independent snapshot answers may have converged while we
+        // waited. Don't turn that transient split into another refresh.
+        const signals = src.queue.splice(0, count).filter((s) => s.kind !== "conflict" || src.want.conflict);
+        return signals.length ? { id: src.id, signals: JSON.stringify(signals) } : null;
       };
       deliver(take, () => {
         if (!all.has(src.id)) return;
@@ -90,7 +92,7 @@ var dangConnect = (handlerFor, reason, deliver, failed, requests) => {
       if (!current() || src.open) return;
       src.open = true;
       src.down = false;
-      enqueue(src, { kind: "opened", from: src.unknown ? null : from });
+      enqueue(src, { kind: "opened", from: src.unknown || src.want.conflict ? null : from });
       src.unknown = false;
     };
     const push = (data, id = null) => {
@@ -147,10 +149,17 @@ var dangConnect = (handlerFor, reason, deliver, failed, requests) => {
     const ids = new Set(live.map((w) => w.id));
     for (const src of all.values()) if (!ids.has(src.id)) discard(src);
     for (const want of live) {
-      const src = all.get(want.id);
+      let src = all.get(want.id);
       if (!src) {
-        all.set(want.id, { id: want.id, want, queue: [], wait: retry });
-        continue;
+        src = { id: want.id, want, queue: [], wait: retry };
+        all.set(want.id, src);
+      }
+      // Back can create a fresh page for a visitor whose feed ended.
+      // Restore the terminal state before filling any connection slots.
+      const restored = want.ended && !src.ended;
+      if (restored) {
+        stop(src);
+        src.ended = want.ended;
       }
       const joined = want.joins !== src.want.joins;
       const conflict = want.conflict && !src.want.conflict;
@@ -158,12 +167,13 @@ var dangConnect = (handlerFor, reason, deliver, failed, requests) => {
       if (src.ended) {
         // Report the end to later joins without reconnecting. A pending
         // end or one dispatched after the join already covers it.
-        if (joined && want.joins !== want.endedThrough && !src.queue.includes(src.ended)) enqueue(src, src.ended);
+        if ((joined || restored) && want.joins !== want.endedThrough && !src.queue.includes(src.ended)) enqueue(src, src.ended);
       } else if (joined || conflict) {
         // Recheck without churning a shared connection. If still connecting,
         // invalidate its advertised position, not the actual attempt.
-        if (src.attempt && src.open) enqueue(src, { kind: "opened", from: null });
-        else src.unknown = true;
+        if (src.attempt && src.open) {
+          enqueue(src, joined ? { kind: "opened", from: null } : { kind: "conflict" });
+        } else if (joined) src.unknown = true;
       }
     }
     fill();

@@ -464,8 +464,9 @@ The checker finds the JavaScript, by reading each call. `dang check`, `dang
 serve` and `dang build` refuse, before anything runs and without running any of
 it:
 
-- a `module` or `name` that isn't a string literal, and `hostCommand` or
-  `hostNotify` used as a value: give apps a function that calls it instead
+- a `module` or `name` that isn't a string literal, and `hostCommand`,
+  `hostNotify` or `hostSource` used as a value: give apps a function that
+  calls it instead
 - a path that isn't to a file in the `.dang` file's own directory or below
   (`./layout.mjs`), symbolic links followed: no URL, package name or `..`
 - a file that is missing, isn't valid JavaScript, or doesn't export `name`
@@ -477,8 +478,8 @@ The JavaScript is shipped as it is written, all in one script, so a browser that
 lacks syntax one module uses runs none of them: write for the oldest you support.
 
 Every call in the app and the modules it imports counts, directly or not, and
-whether or not the app reaches it. Each file is included once, and runs when a
-command first calls it.
+whether or not the app reaches it. Each file is included once and runs once
+per page, when the first command or source reader uses it.
 
 They go in one script, `commands.js`, which `dang serve` serves and `dang build
 --target web` writes. A page of your own loads the site's scripts in this order,
@@ -498,7 +499,7 @@ js` refuses one that does, since it writes `app.js` alone, and so does Go's
 be given the script.
 
 **This is an inventory, not a sandbox.** `commands.js` names every export that a
-command can call, by library, and the page looks nothing else up. But that
+command or reader can call, and the page looks nothing else up. But that
 JavaScript runs in the page with all the page can do, also when the app runs with
 `--server`: it can read what the visitor sees and types, use their cookies, and
 send it anywhere. It can load more code too: `import(…)` is refused so that a
@@ -569,8 +570,9 @@ reader. Keep writes out of it: the page can run it again.
   the last position **applied**, not merely received. `null` means unknown.
   Conflicting positions give the reader `null`, not the first subscriber's
   position. An increase in subscribers or a new conflict on an open feed
-  sends everyone `SourceOpened(null)` without reopening it. Check against a
-  snapshot on null or a mismatch. Replacing one consumer with another at
+  sends everyone `SourceOpened(null)` without reopening it. A conflict that
+  clears before dispatch doesn't trigger a refresh on its own. Check against
+  a snapshot on null or a mismatch. Replacing one consumer with another at
   the same count isn't a detectable join; initialize a replacement from
   authoritative state or give it an independent key.
 - `SourceEvent.data` and `.id` are the reader's text and id. Expect order
@@ -582,8 +584,9 @@ reader. Keep writes out of it: the page can run it again.
   visitor input, never evidence that a server authorized anything.
 - `SourceLost` means retry after draining accepted signals, with jittered
   backoff starting around 250 ms and capped at 15 s. `SourceEnded` means
-  no retry until removed and wanted anew. When another subscriber joins a
-  retained ended feed, everyone hears the end again, not an opening. Fetch a
+  no retry until removed and wanted anew. With `--server`, even a new page
+  for the same visitor remembers the end. When another subscriber joins an
+  ended feed, everyone hears the end again, not an opening. Fetch a
   snapshot if you need the final state. Neither signal replays commands. A batch
   may skip intermediate views, not commands. A message that raises is logged
   and skipped. Test the runtime without a browser with `r.live` and

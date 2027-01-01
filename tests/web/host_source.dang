@@ -79,6 +79,12 @@ let pair = start(Pair)
 assert { pair.live.length == 1 and pair.sources.contains('"resume":null') }
 assert { pair.deliver(1, events).html.contains(">6<") }
 
+# The first end reaches both subscribers. No later signals for this id,
+# whether in the same batch or the next, can reopen or finish it again.
+let ended = pair.deliver(1, hostSignals([SourceEnded("done"), SourceEvent("late", null)]))
+assert { ended.html.contains(">2<") and ended.sources.contains("done") }
+assert { ended.deliver(1, hostSignals([SourceEnded("again")])).version == ended.version }
+
 # The program can name only a source the build found, even through a map.
 type Forged implements Subscribing[Signal!] {
   subscriptions: [Sub[Signal!]!]! {

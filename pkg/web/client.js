@@ -203,15 +203,14 @@
     }
   };
 
-  // A host command (Web's hostCommand) calls an export of JavaScript that a
-  // library ships, which commands.js defines before this script runs:
-  // window.dangCommands holds each module by the name the command gives,
-  // "js:...", as a function running it once and returning its exports. Only
-  // what is the table's own is looked up in it, and nothing is evaluated: a
-  // command can name no code the app's build didn't find.
+  // Commands and source readers call exports of JavaScript that a library
+  // ships. commands.js defines window.dangCommands before this script runs.
+  // It holds each module by name ("js:...") as a function running it once
+  // on first use and returning its exports. Look up only the table's own
+  // properties: neither can name code the app's build didn't find.
   //
-  // The export gets args, and what it returns, or its promise resolves to,
-  // answers as {value}; what it throws, or its promise rejects with, as
+  // For a command the export gets args. A return or fulfilled promise
+  // answers as {value}; a throw or rejected promise answers as
   // {error: {name, message}}, as does an answer that isn't data, or a command
   // with no handler. One nothing answers (silent) says so here instead. It
   // answers once, whatever a thenable does, and a promise holds nothing up.
@@ -1410,7 +1409,11 @@
       while (queue.length) {
         const [route, input, done] = queue.shift();
         const body = done ? input() : input;
-        if (!body) continue; // A queued source was retired.
+        if (!body) {
+          // The source was retired or its cursor conflict resolved.
+          done?.();
+          continue;
+        }
         // Every post says which views the next events may be from. The server
         // keeps those, and the one it replies with, until the next post. They
         // are the view on the page, since a reply's is rendered only when no
