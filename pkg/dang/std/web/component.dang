@@ -31,9 +31,80 @@ interface Component[m] {
 """
 A child component's view, its messages wrapped by f into the parent's:
 `embedView(counter) { msg => At(i, msg) }`. (`embed` is the <embed> tag.)
+
+The child appears just as it would alone. Only when an event sends a message
+does f translate it. Embedding no longer calls View.map, even on a custom
+view deep in the child. For example, given `type Hit { n: Int! }`:
+
+```dang
+type Lowered implements View[Hit!] {
+  render: String! { "<b>own</b>" }
+  map[b](&f(msg: Hit!): b): View[b]! { button("lowered", onClick: f(Hit(1))) }
+}
+```
+
+Embedding used to show a clickable button here. Now it shows `<b>own</b>`;
+call map explicitly for the button.
+
+Place, render or map the result as a View. Don't rely on its printed or JSON
+form, or on a case for Element matching the child's root: it can now take
+else. To customize the root, pass data to the child or put the view in an
+element of your own: `div(class: "on") {[embedView(counter) { msg => At(i, msg) }]}`.
 """
 embedView[c, m](child: Component[c]!, &f(msg: c): m): View[m]! {
-  child.view.map { msg => f(msg) }
+  let v = child.view
+  case (v) {
+    # These send nothing, and a <style> holds them.
+    t: Text[c]! => Text(t.value)
+    r: Raw[c]! => Raw(r.markup)
+    else => embedded(v) { msg => f(msg) }
+  }
+}
+
+# Both hosts recognize this concrete type, never an interface an app could
+# implement. Only Web can fill inside. An empty one renders nothing.
+type Embedded[m] implements View[m] {
+  let inside: EmbeddedContent[m] = null
+
+  render: String! { if (inside == null) { "" } else { inside.render } }
+
+  map[b](&f(msg: m): b): View[b]! {
+    if (inside == null) { Embedded } else { inside.map { msg => f(msg) } }
+  }
+}
+
+let embedded[c, m](v: View[c]!, &f(msg: c): m): View[m]! {
+  let result: Embedded[m]! = Embedded
+  result.inside = ChildView(v) { msg => f(msg) }
+  result
+}
+
+# Keep the child's message type local to the pair of view and mapper. The
+# page reads the original view (and its plans); the runtime asks the pair
+# for just the handler at the event's path, without adding a path step.
+interface EmbeddedContent[m] {
+  render: String!
+  map[b](&f(msg: m): b): View[b]!
+  handlerAt(path: [Int!]!, e: Event!): Handler[m]
+  live(path: [Int!]!, version: String): String!
+}
+
+type ChildView[c, m] implements EmbeddedContent[m] {
+  view: View[c]!
+  &f(msg: c): m
+
+  render: String! { view.render }
+
+  map[b](&g(msg: m): b): View[b]! {
+    embedded(view) { msg => g(f(msg)) }
+  }
+
+  handlerAt(path: [Int!]!, e: Event!): Handler[m] {
+    let h = handlerIn(view, path, e)
+    if (h == null) { null } else { h.map { msg => f(msg) } }
+  }
+
+  live(path: [Int!]!, version: String): String! { liveHtml(view, path, version) }
 }
 
 """
@@ -92,8 +163,7 @@ type Runtime[m] {
   ): Runtime[m]! {
     let e = Event(type, value: value, checked: checked, key: key)
     let seen = viewAt(version)
-    let el = if (seen == null) { null } else { elementAt(seen, parsePath(path)) }
-    let h = if (el == null) { null } else { el.on.find { h => h.takes(e) } }
+    let h = if (seen == null) { null } else { handlerIn(seen, parsePath(path), e) }
     if (h == null) {
       # The last step's commands were performed already.
       sent = []
@@ -212,20 +282,12 @@ type Runtime[m] {
   each element with handlers which events it takes and where it is, and each
   with a key what that is.
   """
-  html: String! {
-    case (tree) {
-      e: Element[m]! => liveHtml(
-        e.withAttr("data-version", toString(version)),
-        [],
-      )
-      else => liveHtml(tree, [])
-    }
-  }
+  html: String! { liveHtml(tree, [], toString(version)) }
 
   # n as HTML, a part of the view: the page's own client, which shows the view
   # as the runtime has it (pkg/web/client.js), asks what a View of an app's own
   # is with this.
-  let markup(n: View[m]!): String! {
+  let markup[c](n: View[c]!): String! {
     n.render
   }
 
@@ -317,15 +379,19 @@ let parsePath(path: String!): [Int!]! {
   if (path == "") { [] } else { path.split(".").map { s => s.toInt } }
 }
 
-let elementAt[m](n: View[m]!, path: [Int!]!): Element[m] {
+# What takes e of the element at path in n, its message being one of n's.
+let handlerIn[m](n: View[m]!, path: [Int!]!, e: Event!): Handler[m] {
   case (n) {
-    e: Element[m]! => {
+    el: Element[m]! => {
       if (path.isEmpty) {
-        e
+        el.on.find { h => h.takes(e) }
       } else {
-        let child = e.children[path[0]!]
-        if (child == null) { null } else { elementAt(child, path.dropFirst) }
+        let child = el.children[path[0]!]
+        if (child == null) { null } else { handlerIn(child, path.dropFirst, e) }
       }
+    }
+    b: Embedded[m]! => if (b.inside == null) { null } else {
+      b.inside.handlerAt(path, e)
     }
     else => null
   }
@@ -343,9 +409,14 @@ let handlerToken[m](h: Handler[m]!): String! {
   }
 }
 
-let liveHtml[m](n: View[m]!, path: [Int!]!): String! {
+let liveHtml[m](n: View[m]!, path: [Int!]!, version: String = null): String! {
   case (n) {
+    b: Embedded[m]! => if (b.inside == null) { "" } else {
+      b.inside.live(path, version)
+    }
     e: Element[m]! => {
+      # Its handlers and children are as the view has them: this adds to neither.
+      if (version != null) { e = e.withAttr("data-version", version) }
       let tagged = if (e.on.isEmpty) {
         e
       } else {

@@ -114,7 +114,7 @@
     if (html !== null) return render(html);
     sharing = true;
     try {
-      rendering(() => match(app, [next.tree], [""]));
+      rendering(() => match(app, [seen(next.tree)], [""]));
     } finally {
       sharing = false;
     }
@@ -359,6 +359,12 @@
     const C = v.$class;
     return C === library.Element ? ELEMENT : C === library.Text ? TEXT : C === library.Raw ? RAW : OWN;
   };
+  // What the page shows of view v: of a component's in another's (Web's embedView),
+  // that component's, at the same place. What its events send is the runtime's to say.
+  const seen = (v) => {
+    while (library.Embedded !== undefined && v.$class === library.Embedded && v.inside !== null) v = v.inside.view;
+    return v;
+  };
 
   // Whether an attribute can be set as the parser would by name: not those that
   // only it can (is), or that the client's own would be mistaken for.
@@ -397,10 +403,11 @@
   const lookThrough = (next) => {
     [viewing, showing] = [next, String(next.version)];
     [chain, mixed, before, parsed, odd, said, looked] = [[], new Map(), parsed, new Map(), new Set(), new Map(), new Map()];
-    const whole = fits(next.tree, top, "", 0);
+    const tree = seen(next.tree);
+    const whole = fits(tree, top, "", 0);
     before.clear();
     looked.clear();
-    return whole ? null : written(next.tree, "");
+    return whole ? null : written(tree, "");
   };
 
   // Whether v, in an element of the rule parent, is an element that can be taken as
@@ -451,7 +458,7 @@
     chain.push(v.tag);
     try {
       for (let i = 0; i < children.length; i++) {
-        const c = children[i];
+        const c = seen(children[i]);
         const sort = sortOf(c);
         if (sort === TEXT) {
           if (r.strict && c.value !== "") return 0;
@@ -556,7 +563,7 @@
       return said.get(path);
     }
     const { tag, children } = v;
-    const inside = v.rawText ? children.map((c) => (sortOf(c) === TEXT ? c.value : c.markup ?? null)) : children.map((c, i) => written(c, childPath(path, i)));
+    const inside = v.rawText ? children.map((c) => (sortOf(c) === TEXT ? c.value : c.markup ?? null)) : children.map((c, i) => written(seen(c), childPath(path, i)));
     const refused =
       v.attrs.some((a) => !/^[^\s"'>/=\x00-\x1f\x7f]+$/.test(a.name)) ||
       (v.void && children.length) ||
@@ -596,7 +603,7 @@
       }
     };
     for (let i = 0; i < children.length; i++) {
-      const c = children[i];
+      const c = seen(children[i]);
       const got = nodes?.get(i);
       if (got) {
         // Its newline would be one with what comes next.
@@ -958,7 +965,7 @@
         const inside = (barred & ~rule.shuts) | rule.opens;
         ok = depth <= 400 && i.every(([step, j]) => {
           const first = index(step, v.$slots);
-          return v.$slots[j].every((c, k) => fits(c, rule, childPath(here, first + k), inside));
+          return v.$slots[j].every((c, k) => fits(seen(c), rule, childPath(here, first + k), inside));
         });
       }
       chain.length = depth;
@@ -978,12 +985,13 @@
     for (const [, i] of places) {
       if (then[i].length !== now[i].length) return false;
       for (let j = 0; j < now[i].length; j++) {
-        const { key } = now[i][j];
-        if (then[i][j].tag !== now[i][j].tag || then[i][j].key !== key) return false;
+        const [was, is] = [seen(then[i][j]), seen(now[i][j])];
+        const { key } = is;
+        if (was.tag !== is.tag || was.key !== key) return false;
         if (key !== null) keys++;
       }
     }
-    if (keys > 1) warnRepeated([...keyed, ...places.flatMap(([, i]) => now[i])]);
+    if (keys > 1) warnRepeated([...keyed, ...places.flatMap(([, i]) => now[i].map(seen))]);
     return true;
   });
 
@@ -1027,7 +1035,7 @@
           for (const view of now[j]) {
             if (!c) return false;
             const [child, childAt] = [c, childPath(here, k)];
-            change(() => patch(child, view, childAt), [...to, k++]);
+            change(() => patch(child, seen(view), childAt), [...to, k++]);
             c = c.nextSibling;
           }
         }
