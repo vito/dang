@@ -35,7 +35,9 @@ A child component's view, its messages wrapped by f into the parent's:
 The child appears just as it would alone. Only when an event sends a message
 does f translate it. Embedding no longer calls View.map, even on a custom
 view deep in the child. If its render shows bold text but its map makes a
-button, embedding now shows bold text. Call map explicitly for the button.
+button, embedding now shows bold text. For the button, map the child's
+view directly (`child.view.map { h => h.n }` for a message with field n),
+not the result of embedView.
 
 Place, render or map the result as a View. Don't rely on its printed or JSON
 form, or on a case for Element matching the child's root: it can now take

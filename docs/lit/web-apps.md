@@ -194,8 +194,9 @@ type Lowered implements View[Hit!] {
 ```
 
 Previously, embedding a component whose view was `Lowered` showed a clickable
-button. Now it shows `<b>own</b>`, just as `render` says. Call `map` explicitly
-if you want the button.
+button. Now it shows `<b>own</b>`, just as `render` says. For the button, map
+the child's view directly: `child.view.map { h => h.n }`. Mapping the result
+of `embedView` still shows the bold text.
 
 In the counters example an index will do because counters are only ever added at
 the end, so each keeps its place. In a list whose items can be removed or

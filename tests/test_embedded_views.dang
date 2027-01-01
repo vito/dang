@@ -319,6 +319,7 @@ type Custom implements Component[Hit!] {
 let alone = start(Custom)
 let own: View[Int!]! = embedView(Custom) { h => h.n }
 assert { own.render == "<b>own</b>" and alone.html == own.render }
+assert { own.map { n => toString(n) }.render == "<b>own</b>" }
 assert { alone.fire(0, "", "click").version == 0 }
 assert { start(Once(own)).fire(0, "", "click").version == 0 }
 let explicit = start(Once(Custom.view.map { h => h.n }))

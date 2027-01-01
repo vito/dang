@@ -11,8 +11,8 @@ interface View[m] {
   render: String!
 
   """
-  The view with the messages its handlers send turned into b's: how a
-  component's view becomes part of a view sending other messages.
+  The view with the messages its handlers send turned into b's by f.
+  This is an explicit conversion; Web's embedView doesn't call map.
   """
   map[b](&f(msg: m): b): View[b]!
 }
