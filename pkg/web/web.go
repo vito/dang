@@ -92,6 +92,13 @@ import (
 //go:embed client.js
 var clientJS string
 
+//go:embed sources.js
+var sourcesJS string
+
+func hasSources(m *dang.CheckedModule) bool {
+	return slices.ContainsFunc(m.HostCommands(), func(c dang.HostCommand) bool { return c.Source })
+}
+
 //go:embed style.css
 var styleCSS string
 
@@ -352,6 +359,9 @@ func bindCommands(check func(*dang.CheckedModule) error, commands *string) func(
 			return err
 		}
 		script, err := m.BindHostCommands()
+		if err == nil && script != "" && hasSources(m) {
+			script += sourcesJS
+		}
 		*commands = script
 		return err
 	}

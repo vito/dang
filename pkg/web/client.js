@@ -214,6 +214,11 @@
   // answers once, whatever a thenable does, and a promise holds nothing up.
   const handlers = window.dangCommands;
   const own = (o, name) => (o != null && Object.prototype.hasOwnProperty.call(o, name) ? o[name] : undefined);
+  const handlerFor = (module, name) => {
+    const handler = own(own(handlers, module)?.(), name);
+    if (typeof handler !== "function") throw new Error("this page has no function " + name + " of " + module);
+    return handler;
+  };
   const performHost = (cmd, args, answer) => {
     let settled = false;
     const failed = (err) => {
@@ -235,9 +240,7 @@
       if (!cmd.silent) answer(cmd.id, result);
     };
     try {
-      const handler = own(own(handlers, cmd.module)?.(), cmd.name);
-      if (typeof handler !== "function") throw new Error("this page has no function " + cmd.name + " of " + cmd.module);
-      const out = handler(args);
+      const out = handlerFor(cmd.module, cmd.name)(args);
       if (typeof out?.then === "function") Promise.resolve(out).then(done, failed);
       else done(out);
     } catch (err) {
@@ -1200,7 +1203,33 @@
     return x.nodeName === ruleOf(n.tag).name && x.getAttribute("data-dang-key") === n.key;
   };
 
-  let send;
+  let send, sources;
+  const connect = (deliver) => {
+    if (typeof window.dangConnect === "function") sources = window.dangConnect(handlerFor, reason, deliver, failed);
+  };
+  const wanted = ({ live, faults }, batch) => {
+    if (batch) for (const fault of faults) console.error(fault);
+    sources.wanted(live);
+  };
+  // A failed batch may have been applied, even performed writes. Stop and
+  // ask for an authoritative reload rather than replaying or going stale.
+  const failed = () => stopped("Live updates stopped. Reload to check for changes. ");
+  const stopped = (message) => {
+    sources?.close();
+    if (document.getElementById("dang-expired")) return;
+    const note = document.createElement("div");
+    note.id = "dang-expired";
+    note.setAttribute("role", "alert");
+    note.style.cssText =
+      "position:fixed;top:0;left:0;right:0;z-index:2147483647;padding:.5em 1em;" +
+      "background:#fff3cd;color:#664d03;border-bottom:1px solid #ffe69c;font:14px system-ui,sans-serif";
+    note.textContent = message;
+    const reload = document.createElement("a");
+    reload.href = location.href;
+    reload.textContent = "Reload";
+    note.appendChild(reload);
+    document.body.appendChild(note);
+  };
   if (window.Dang) {
     // In the page: take each input on the compiled runtime and render its
     // view. An event when nothing else is being taken is handled before
@@ -1215,29 +1244,33 @@
     // here too.
     const queue = [];
     let busy = true;
-    const take = (input, timed) => {
-      queue.push([input, timed]);
+    const take = (input, timed, done) => {
+      queue.push([input, timed, done]);
       if (!busy) drain();
     };
     const drain = () => {
       busy = true;
       while (queue.length) {
-        const [input, timed] = queue.shift();
+        const [input, timed, done] = queue.shift();
         try {
-          step(input, timed);
+          step(input, timed, done);
         } catch (err) {
-          // The runtime is as it was, and takes the next, as on the server.
+          if (done) failed();
           reportError(err);
+        } finally {
+          done?.();
         }
       }
       busy = false;
     };
-    const step = (input, timed) => {
+    const step = (input, timed, batch) => {
       const t0 = performance.now();
       const next = input(runtime);
+      if (!next) return; // A queued source was retired.
       const t1 = performance.now();
       const html = lookThrough(next);
       const commands = JSON.parse(next.commands);
+      if (sources) wanted(JSON.parse(next.sources), batch);
       runtime = next;
       const t2 = performance.now();
       renderView(next, html);
@@ -1275,7 +1308,12 @@
       const view = runtime.viewAt(ev.version);
       take((r) => r.fireIn(view, ev.path, ev.type, ev.value, ev.checked, ev.key), true);
     };
+    connect((read, done) => take((r) => {
+      const batch = read();
+      return batch && r.deliver(batch.id, batch.signals);
+    }, false, done));
     renderView(runtime, lookThrough(runtime));
+    if (sources) wanted(JSON.parse(runtime.sources));
     stats.ready = performance.now();
     stats.start = stats.ready - t0;
     perform(JSON.parse(runtime.commands), answer, query);
@@ -1290,8 +1328,9 @@
     const queue = [];
     let busy = false;
     let gone = false;
-    const push = (route, body) => {
-      queue.push([route, body]);
+    const push = (route, body, done) => {
+      if (gone) return;
+      queue.push([route, body, done]);
       if (!busy) pump();
     };
     send = (ev) => push("/event", ev);
@@ -1320,10 +1359,16 @@
           if (res.status === 410) {
             gone = true;
             queue.length = queries.length = 0;
-            expired();
+            stopped("This page's session has expired. ");
           }
           return null;
         } catch (err) {
+          if (route === "/deliver" && wait >= 800) {
+            gone = true;
+            queue.length = queries.length = 0;
+            console.error(err);
+            return null;
+          }
           console.warn(route + ": no reply, trying again:", err);
         }
         await new Promise((resolve) => setTimeout(resolve, wait));
@@ -1340,7 +1385,9 @@
       let html = null;
       let held = [];
       while (queue.length) {
-        const [route, body] = queue.shift();
+        const [route, input, done] = queue.shift();
+        const body = done ? input() : input;
+        if (!body) continue; // A queued source was retired.
         // Every post says which views the next events may be from. The server
         // keeps those, and the one it replies with, until the next post. They
         // are the view on the page, since a reply's is rendered only when no
@@ -1352,6 +1399,8 @@
         let cmds = res ? res.commands : [];
         if (res) html = res.html;
         try {
+          if (sources && res) wanted(res.sources, done);
+          if (!res && done) failed();
           if (html !== null && !queue.some(([route]) => route === "/event")) {
             render(html);
             html = null;
@@ -1366,7 +1415,10 @@
           }
           perform(cmds, answer, query);
         } catch (err) {
+          if (sources) failed();
           console.error(err);
+        } finally {
+          done?.();
         }
       }
       busy = false;
@@ -1388,7 +1440,7 @@
       sendQueries();
     };
     const sendQueries = () => {
-      while (sending < 4 && queries.length) {
+      while (sending < (sources ? 2 : 4) && queries.length) {
         sending++;
         post("/perform", { id: queries.shift() }).then(() => {
           sending--;
@@ -1398,22 +1450,8 @@
         });
       }
     };
-    // expired says so atop the page, once, with a link starting over.
-    const expired = () => {
-      if (document.getElementById("dang-expired")) return;
-      const note = document.createElement("div");
-      note.id = "dang-expired";
-      note.setAttribute("role", "alert");
-      note.style.cssText =
-        "position:fixed;top:0;left:0;right:0;z-index:2147483647;padding:.5em 1em;" +
-        "background:#fff3cd;color:#664d03;border-bottom:1px solid #ffe69c;font:14px system-ui,sans-serif";
-      note.textContent = "This page's session has expired. ";
-      const reload = document.createElement("a");
-      reload.href = location.href;
-      reload.textContent = "Reload";
-      note.appendChild(reload);
-      document.body.appendChild(note);
-    };
+    connect((read, done) => push("/deliver", read, done));
+    if (sources) wanted(JSON.parse(app.dataset.sources));
     perform(JSON.parse(app.dataset.commands || "[]"), answer, query);
   }
 

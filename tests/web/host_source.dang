@@ -1,0 +1,80 @@
+import HTML
+import Web
+
+# Play the page. Subscriptions are recomputed after each message, including
+# within a batch. Only the view is made once. Commands all survive in order.
+type Heard {
+  label: String!
+  signal: Signal!
+}
+
+type App implements Subscribing[Heard!] {
+  channel: String! = "A"
+  label: String! = "first"
+  position: String = null
+  log: [String!]! = []
+
+  subscriptions: [Sub[Heard!]!]! {
+    let feed = hostSource("./host/data.mjs", "echo", {{channel}}, resume: position)
+    [feed.map { s => Heard(label, s) }]
+  }
+
+  update(msg: Heard!): App! {
+    case (msg.signal) {
+      e: SourceEvent! => {
+        case (e.data) {
+          "switch" => { channel = "B" }
+          "back" => { channel = "A" }
+          "bad" => { raise "bad message" }
+          else => {
+            position = e.id
+            log += ["${msg.label}:${e.data}"]
+            label = "next"
+            emit saveItem(channel, e.data)
+          }
+        }
+      }
+      else => {}
+    }
+    self
+  }
+
+  view: View[Heard!]! { p(log.join(" ")) }
+}
+
+let first = start(App)
+let events = hostSignals([SourceEvent("a", "1"), SourceEvent("bad", "2"), SourceEvent("c", "3")])
+let got = first.deliver(1, events)
+assert { got.html.contains(">first:a next:c<") }
+assert { got.version == 1 and got.faults.length == 1 }
+assert { got.sent.map { s => s.id } == [2, 3] }
+assert { got.live[0]!.id == 1 and got.live[0]!.subs[0]!.resume == "3" }
+assert { first.live[0]!.subs[0]!.resume == null }
+let swapped = got.deliver(1, hostSignals([SourceEvent("switch", null), SourceEvent("back", null)]))
+assert { swapped.sent.isEmpty and swapped.live[0]!.id == 4 }
+let back = swapped.deliver(4, hostSignals([SourceEvent("back", null)]))
+assert { back.live[0]!.id == 5 and back.deliver(1, events).version == back.version }
+
+# Same arguments in another order, different positions: share, but never
+# advertise either subscriber's cursor as both's.
+type Pair implements Subscribing[Signal!] {
+  n: Int! = 0
+
+  subscriptions: [Sub[Signal!]!]! {
+    [
+      hostSource("./host/data.mjs", "echo", {{a: 1, b: 2}}, resume: "4"),
+      hostSource("./host/data.mjs", "echo", {{b: 2, a: 1}}, resume: "5"),
+    ]
+  }
+
+  update(msg: Signal!): Pair! {
+    n += 1
+    self
+  }
+
+  view: View[Signal!]! { p("${n}") }
+}
+
+let pair = start(Pair)
+assert { pair.live.length == 1 and pair.sources.contains('"resume":null') }
+assert { pair.deliver(1, events).html.contains(">6<") }

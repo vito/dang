@@ -1,0 +1,197 @@
+// Included in commands.js only for programs using hostSource. Connections
+// belong to this page on both hosts. Only the runtime knows the subscribers,
+// their mappings and the position they've actually applied.
+var dangConnect = (handlerFor, reason, deliver, failed) => {
+  const limit = 3, capacity = 256, batchSize = 64, grace = 10000, retry = 250;
+  const all = new Map();
+  let running = 0;
+  let hidden, away = false, asleep = false, closed = false;
+
+  // At most one turn queued or being handled per source. Yield between
+  // batches, including on the compiled host. Never start another attempt
+  // while a batch or even its last loss notification is outstanding.
+  const schedule = (src) => {
+    if (src.taking || asleep || !src.queue.length) return;
+    src.taking = true;
+    src.flush = setTimeout(() => {
+      src.flush = null;
+      const take = () => {
+        if (!all.has(src.id)) return null;
+        const signals = src.queue.splice(0, batchSize);
+        return { id: src.id, signals: JSON.stringify(signals) };
+      };
+      deliver(take, () => {
+        if (!all.has(src.id)) return;
+        src.taking = false;
+        if (src.queue.length < capacity / 2) release(src, true);
+        schedule(src);
+        fill();
+      });
+    }, 0);
+  };
+  const enqueue = (src, signal) => {
+    src.queue.push(signal);
+    schedule(src);
+  };
+  const release = (src, more) => {
+    src.resumeReader?.(more);
+    src.resumeReader = src.room = null;
+  };
+  const stop = (src) => {
+    clearTimeout(src.timer);
+    src.timer = null;
+    const was = src.attempt;
+    src.attempt = null;
+    release(src, false);
+    if (was) {
+      running--;
+      was.abort();
+    }
+  };
+  const discard = (src) => {
+    all.delete(src.id);
+    clearTimeout(src.flush);
+    src.queue.length = 0;
+    stop(src);
+  };
+  const lost = (src, data) => {
+    if (!src.down) enqueue(src, { kind: "lost", data });
+    src.down = true;
+  };
+  const connect = (src) => {
+    const attempt = (src.attempt = new AbortController());
+    running++;
+    const current = () => src.attempt === attempt;
+    const { module, name, args, resume: from } = src.want;
+    src.open = false;
+    const finish = (ended, why) => {
+      if (!current()) return;
+      stop(src);
+      if (ended) {
+        src.ended = true;
+        enqueue(src, { kind: "ended", data: why });
+      } else {
+        lost(src, why);
+        src.timer = setTimeout(() => {
+          src.timer = null;
+          fill();
+        }, Math.min(15000, src.wait * (0.75 + Math.random() / 2)));
+        src.wait = Math.min(15000, 2 * src.wait);
+      }
+      fill();
+    };
+    const opened = () => {
+      if (!current() || src.open) return;
+      src.open = true;
+      src.down = false;
+      enqueue(src, { kind: "opened", from: src.unknown ? null : from });
+      src.unknown = false;
+    };
+    const push = (data, id = null) => {
+      if (!current()) return false;
+      if (!src.open || typeof data !== "string" || (id !== null && typeof id !== "string")) {
+        finish(true, "call opened(), then push text and an optional string id");
+        return false;
+      }
+      if (src.queue.length >= capacity) {
+        // An unpaced reader. Drain and reconnect, but don't loop forever
+        // replaying the same overflowing prefix without making progress.
+        if (src.overflow === from) return failed(), false;
+        src.overflow = from;
+        finish(false, "source queue overflow");
+        return false;
+      }
+      src.wait = retry;
+      enqueue(src, { kind: "event", data, id });
+      if (src.queue.length < capacity / 2) return true;
+      return (src.room ??= new Promise((resolve) => (src.resumeReader = resolve)));
+    };
+    // Run outside reconciliation: even a synchronous throw or push doesn't
+    // reenter the queue or connect something since removed.
+    Promise.resolve().then(async () => {
+      if (!current()) return;
+      try {
+        const handler = handlerFor(module, name);
+        const result = await handler(JSON.parse(args), { from, signal: attempt.signal, opened, push });
+        finish(result === "ended", result === "ended" ? "the source is over" : "the connection closed");
+      } catch (err) {
+        finish(err?.ended === true, reason(err).message);
+      }
+    });
+  };
+  const fill = () => {
+    if (asleep || closed) return;
+    for (const src of all.values()) {
+      if (running >= limit) break;
+      if (!src.attempt && !src.timer && !src.ended && !src.taking && !src.queue.length) connect(src);
+    }
+  };
+  const wanted = (live) => {
+    if (closed) return;
+    const ids = new Set(live.map((w) => w.id));
+    for (const src of all.values()) if (!ids.has(src.id)) discard(src);
+    for (const want of live) {
+      const src = all.get(want.id);
+      if (!src) {
+        all.set(want.id, { id: want.id, want, queue: [], wait: retry });
+        continue;
+      }
+      const uncertain = want.joins !== src.want.joins || (want.conflict && !src.want.conflict);
+      src.want = want;
+      if (uncertain) {
+        // Recheck without churning a shared connection. If still connecting,
+        // invalidate its advertised position, not the actual attempt.
+        if (src.attempt && src.open) enqueue(src, { kind: "opened", from: null });
+        else src.unknown = true;
+      }
+    }
+    fill();
+  };
+
+  const suspend = () => {
+    asleep = true;
+    for (const src of all.values()) {
+      if (src.flush != null) {
+        clearTimeout(src.flush);
+        src.flush = null;
+        src.taking = false;
+      }
+      if (!away && src.attempt) lost(src, "page hidden");
+      stop(src);
+    }
+  };
+  const visibility = () => {
+    clearTimeout(hidden);
+    if (away) return;
+    if (document.visibilityState === "hidden") {
+      hidden = setTimeout(suspend, grace);
+    } else if (asleep) {
+      asleep = false;
+      for (const src of all.values()) schedule(src);
+      fill();
+    }
+  };
+  const hide = (ev) => {
+    if (!ev.persisted) return close();
+    away = true;
+    clearTimeout(hidden);
+    suspend();
+  };
+  const show = () => {
+    away = false;
+    visibility();
+  };
+  const close = () => {
+    closed = true;
+    clearTimeout(hidden);
+    document.removeEventListener("visibilitychange", visibility);
+    window.removeEventListener("pagehide", hide);
+    window.removeEventListener("pageshow", show);
+    for (const src of all.values()) discard(src);
+  };
+  document.addEventListener("visibilitychange", visibility);
+  window.addEventListener("pagehide", hide);
+  window.addEventListener("pageshow", show);
+  visibility();
+  return { wanted, close };
+};

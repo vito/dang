@@ -304,7 +304,16 @@ const parse = (html, root) => {
 };
 
 const root = new Element("html");
+const lifecycle = () => {
+  const listeners = new Map();
+  return {
+    addEventListener: (type, f) => listeners.set(type, f),
+    removeEventListener: (type) => listeners.delete(type),
+    dispatchEvent: (ev) => listeners.get(ev.type)?.(ev),
+  };
+};
 const document = {
+  ...lifecycle(),
   activeElement: null,
   createElement: (tag) => new Element(tag),
   createTextNode: (s) => new Text(s),
@@ -341,6 +350,9 @@ const storage = {};
     console: { log() {}, warn: (...what) => warnings.push(what.map(String).join(" ")), error: report },
     reportError: report,
     performance,
+    ...lifecycle(),
+    AbortController,
+    clearTimeout,
     setTimeout,
     location: { href: base },
     fetch: (url, init) => fetch(new URL(url, base), init),

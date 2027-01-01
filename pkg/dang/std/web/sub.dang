@@ -1,0 +1,183 @@
+# Ongoing sources, connected by the page while wanted. Experimental.
+import HTML
+
+"""
+A component whose state says what to listen to. A parent lists its children's
+subscriptions too, mapping their messages into its own:
+`cards.flatMap { c => c.subscriptions.map { s => s.map { m => At(c.id, m) } } }`.
+"""
+interface Subscribing[m] implements Component[m] {
+  update(msg: m): Component[m]! emits Cmd[m]!
+  view: View[m]!
+  subscriptions: [Sub[m]!]!
+}
+
+"""
+The connection opened from this position. On null (including when another
+subscriber joins), or a position other than yours, check against a snapshot.
+"""
+type SourceOpened {
+  from: String
+}
+
+"""
+An event's text and optional id. Only advance resume once it's applied.
+"""
+type SourceEvent {
+  data: String!
+  id: String
+}
+
+"""
+The host will try again, with the position the app has by then.
+"""
+type SourceLost {
+  reason: String!
+}
+
+"""
+No more attempts while this source stays wanted.
+"""
+type SourceEnded {
+  reason: String!
+}
+
+union Signal = SourceOpened | SourceEvent | SourceLost | SourceEnded
+
+"""
+An ongoing source, and what to make of its signals. Make one with hostSource.
+Two with the same module, name and args share a connection, each getting its
+own message. To have independent connections, distinguish them in args.
+"""
+type Sub[m] {
+  module: String!
+  name: String!
+  args: String! = "{}"
+  resume: String = null
+  &receive(signal: Signal!): m = { s => raise "${module}.${name} has no receiver" }
+
+  # As with Cmd, only Web can bind the call the host will perform.
+  let call: {{module: String!, name: String!, args: String!}} = null
+
+  map[b](&f(msg: m): b): Sub[b]! {
+    let received(signal: Signal!): b { f(receive(signal)) }
+    let s: Sub[b]! = Sub(module, name, args: args, resume: resume)
+    s.call = call
+    s.receive = &received
+    s
+  }
+
+  let key: String! { JSON.encode([module, name, args]) }
+}
+
+"""
+Listen with name, an export of the JavaScript module beside this file (see
+hostCommand). Give it args and, at each attempt, the last applied position,
+resume, or null for unknown. Unlike args, resume isn't part of the identity.
+"""
+hostSource[a](module: String!, name: String!, args: a, resume: String = null): Sub[Signal!]! {
+  let call = {{module: "js:" + module, name, args: JSON.encode(args, sortKeys: true)}}
+  let s: Sub[Signal!]! = Sub(call.module, name, args: call.args, resume: resume)
+  let same(signal: Signal!): Signal! { signal }
+  s.call = call
+  s.receive = &same
+  s
+}
+
+"""
+Signals for a test to hand Runtime.deliver as the page does.
+"""
+hostSignals(signals: [Signal!]!): String! {
+  JSON.encode(
+    signals.map { s =>
+      case (s) {
+        o: SourceOpened! => WireSignal("opened", from: o.from)
+        e: SourceEvent! => WireSignal("event", data: e.data, id: e.id)
+        l: SourceLost! => WireSignal("lost", data: l.reason)
+        e: SourceEnded! => WireSignal("ended", data: e.reason)
+      }
+    },
+  )
+}
+
+type WireSignal {
+  kind: String!
+  from: String = null
+  data: String! = ""
+  id: String = null
+
+  signal: Signal! {
+    case (kind) {
+      "opened" => SourceOpened(from)
+      "event" => SourceEvent(data, id)
+      "lost" => SourceLost(data)
+      "ended" => SourceEnded(data)
+      else => raise "unknown source signal: ${kind}"
+    }
+  }
+}
+
+"""
+A source the runtime wants open. Its id is never another's, even of the same
+source wanted again. The subscriptions are those of the current component.
+"""
+type Live[m] {
+  id: Int!
+  key: String!
+  subs: [Sub[m]!]!
+  # A join must be seen even if another subscriber leaves in the same batch.
+  joins: Int! = 0
+}
+
+type WireSource {
+  id: Int!
+  module: String!
+  name: String!
+  args: String!
+  resume: String
+  shares: Int!
+  joins: Int! @JSON.field(omitEmpty: true) = 0
+  conflict: Boolean! @JSON.field(omitEmpty: true) = false
+}
+
+let wireSource[m](l: Live[m]!): WireSource! {
+  let s = l.subs[0]!
+  let conflict = l.subs.any { o => o.resume != s.resume }
+  let from = if (conflict) { null } else { s.resume }
+  WireSource(l.id, s.module, s.name, s.args, from, l.subs.length, joins: l.joins, conflict: conflict)
+}
+
+# Don't capture the runtime (and through it previous subscriptions) in the
+# blocks that make a component's messages.
+let subscriptionsOf[m](app: Component[m]!): [Sub[m]!]! {
+  case (app) {
+    s: Subscribing[m]! => s.subscriptions
+    else => []
+  }
+}
+
+let wantedBy[m](app: Component[m]!, was: [Live[m]!]!, nextId: Int!): {{live: [Live[m]!]!, nextId: Int!}}! {
+  let live: [Live[m]!]! = []
+  let id = nextId
+  let subs = subscriptionsOf(app)
+  subs.each { s =>
+    let call = s.call
+    if (call == null or s.module != call.module or s.name != call.name or s.args != call.args) {
+      raise "${s.module} is no source: use hostSource to bind the JavaScript the page runs"
+    }
+    let key = s.key
+    if (live.find { l => l.key == key } == null) {
+      let same = subs.filter { o => o.key == key }
+      let open = was.find { l => l.key == key }
+      if (open == null) {
+        live += [Live(id, key, same)]
+        id += 1
+      } else {
+        let joins = open.joins
+        if (same.length > open.subs.length) { joins += 1 }
+        live += [Live(open.id, key, same, joins: joins)]
+      }
+    }
+  }
+  {{live, nextId: id}}
+}
