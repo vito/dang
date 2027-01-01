@@ -54,6 +54,32 @@ func TestDiagnosticsReportTypeErrors(t *testing.T) {
 	require.Equal(t, analysis.Pos{Line: 3, Column: 9 + len("undefined_var")}, diags[1].Range.End)
 }
 
+func TestFocusedMemoCalls(t *testing.T) {
+	for _, tc := range []struct{ body, want string }{
+		{`String! { s }`, "non-null HTML View"},
+		{`View[String!]! { print(s); p(s) }`, "call to print"},
+		{`View[String!]! { p(s) }`, ""},
+	} {
+		for _, focus := range []string{"", "main.dang"} {
+			src := mapFS(map[string]string{
+				"lib.dang":  "import HTML\npanel(s: String!): " + tc.body,
+				"main.dang": "import Web\nlet result = panel(\"hello\") @memoize\n",
+			})
+			a, err := analysis.Analyze(context.Background(), src, ".", analysis.Options{Focus: focus})
+			require.NoError(t, err)
+			diags := a.Diagnostics()
+			if tc.want == "" {
+				require.Empty(t, diags)
+				continue
+			}
+			require.Len(t, diags, 1)
+			require.Equal(t, "main.dang", diags[0].Path)
+			require.Equal(t, 2, diags[0].Range.Start.Line)
+			require.Contains(t, diags[0].Message, tc.want)
+		}
+	}
+}
+
 func TestCallDirectiveQualifier(t *testing.T) {
 	for _, call := range []string{`panel("hello")`, `Row.panel`} {
 		src := mapFS(map[string]string{"main.dang": `import HTML

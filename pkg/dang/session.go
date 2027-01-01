@@ -5,6 +5,7 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"sync"
 
 	"github.com/vito/dang/v2/pkg/hm"
 )
@@ -28,6 +29,11 @@ type sessionState struct {
 	// users maps a top-level name to the functions and types declared by
 	// earlier entries whose code refers to it.
 	users map[string]map[string]bool
+	// Declarations, imports and function writes visible to later @memoize calls.
+	memoForms []Node
+	// Fallback for callers without an import cache: split entries importing
+	// HTML and Web must see the same HTML declarations, just as one file does.
+	std sync.Map
 	// entry is the entry being inferred, if any.
 	entry *sessionEntry
 }
@@ -164,8 +170,33 @@ func (e *sessionEntry) finish() error {
 	return nil
 }
 
+// checkMemo checks the new sites against the entry as a whole, including
+// earlier entries in this frame or a parent (a session fork).
+func (e *sessionEntry) checkMemo(module []*FileBlock, imports, forms []Node) error {
+	sites := memoSites(forms)
+	if len(sites) == 0 {
+		return nil
+	}
+	var scopes []*sessionState
+	if e != nil {
+		for f := e.frame; f != nil; f, _ = envFrame(f.Parent).(*Type) {
+			if f.session != nil {
+				scopes = append(scopes, f.session)
+			}
+		}
+	}
+	var visible []Node
+	for _, st := range slices.Backward(scopes) {
+		visible = append(visible, st.memoForms...)
+	}
+	visible = append(visible, imports...)
+	visible = append(visible, forms...)
+	files := append(slices.Clip(module), &FileBlock{Forms: visible})
+	return checkMemoSites(files, sites)
+}
+
 // record notes what the entry's functions and types use, once it is in.
-func (e *sessionEntry) record(forms []Node) {
+func (e *sessionEntry) record(imports, forms []Node) {
 	if e == nil {
 		return
 	}
@@ -174,10 +205,22 @@ func (e *sessionEntry) record(forms []Node) {
 			delete(users, name)
 		}
 	}
+	e.state.memoForms = append(e.state.memoForms, imports...)
 	for _, form := range forms {
 		user := sessionDeclName(form)
 		if d, ok := form.(*ExtendDecl); ok {
 			user = d.Name.Name
+		}
+		if _, imp := form.(*ImportDecl); imp || user != "" {
+			e.state.memoForms = append(e.state.memoForms, form)
+		} else {
+			// Don't retain every command a visitor runs at the prompt.
+			form.Walk(func(n Node) bool {
+				if r, ok := n.(*Reassignment); ok && r.writeFrame != nil && fnTypeOf(r.Target.GetInferredType()) != nil {
+					e.state.memoForms = append(e.state.memoForms, r)
+				}
+				return true
+			})
 		}
 		if user == "" || !sessionDeclRunsLater(form) {
 			continue

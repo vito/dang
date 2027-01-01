@@ -52,7 +52,7 @@ func inferExpr(ctx context.Context, env hm.Env, expr hm.Expression, inspect bool
 	}
 
 	if file, ok := expr.(*FileBlock); ok {
-		if err := checkMemoCalls([]*FileBlock{file}); err != nil {
+		if err := checkMemoSites([]*FileBlock{file}, nil); err != nil {
 			return nil, err
 		}
 	}
@@ -68,6 +68,12 @@ func inferExpr(ctx context.Context, env hm.Env, expr hm.Expression, inspect bool
 // InferFormsWithPhases, it runs the effect checks that need the whole input
 // inferred first (escaping and `{{ }}` requirements on block parameters).
 func InferTopLevel(ctx context.Context, forms []Node, env hm.Env, fresh hm.Fresher) (hm.Type, error) {
+	return inferTopLevel(ctx, forms, env, fresh, nil, nil)
+}
+
+// A module session has already checked its imports in a file-local scope.
+// Keep them and the module's declarations available to the builder proof.
+func inferTopLevel(ctx context.Context, forms []Node, env hm.Env, fresh hm.Fresher, module []*FileBlock, imports []Node) (hm.Type, error) {
 	// An entry may redefine what earlier ones declared (session.go).
 	entry, err := beginSessionEntry(forms, env)
 	if err != nil {
@@ -75,6 +81,9 @@ func InferTopLevel(ctx context.Context, forms []Node, env hm.Env, fresh hm.Fresh
 	}
 	if entry != nil {
 		defer func() { entry.state.entry = nil }()
+		if ctx.Value(stdModuleCacheKey{}) == nil && dangModuleCacheFromContext(ctx) == nil {
+			ctx = WithStdModuleCache(ctx, &entry.state.std)
+		}
 	}
 	// The last form is the entry's result, which is shown: its value isn't
 	// dropped (must_use.go).
@@ -85,11 +94,14 @@ func InferTopLevel(ctx context.Context, forms []Node, env hm.Env, fresh hm.Fresh
 	if err == nil {
 		err = entry.finish()
 	}
+	if err == nil {
+		err = entry.checkMemo(module, imports, forms)
+	}
 	if err != nil {
 		entry.rollback()
 		return nil, err
 	}
-	entry.record(forms)
+	entry.record(imports, forms)
 	return t, nil
 }
 

@@ -24,6 +24,10 @@ import (
 // so subsequent evaluation reuses the same *ImportDecl nodes whose Infer state
 // (cached schema/client) was populated here.
 func InferDirectoryFiles(ctx context.Context, files []*FileBlock, dirScope TypeScope, fresh hm.Fresher) error {
+	return inferDirectoryFiles(ctx, files, dirScope, fresh, nil)
+}
+
+func inferDirectoryFiles(ctx context.Context, files []*FileBlock, dirScope TypeScope, fresh hm.Fresher, sites []Node) error {
 	overall := &InferenceErrors{}
 	ctx = withTopLevelFrame(withImportCaches(pinTarget(ctx, "")), dirScope)
 	ctx, solver, ownSolver := withEffectSolver(ctx)
@@ -41,7 +45,7 @@ func InferDirectoryFiles(ctx context.Context, files []*FileBlock, dirScope TypeS
 	if overall.HasErrors() {
 		return overall
 	}
-	return checkMemoCalls(files)
+	return checkMemoSites(files, sites)
 }
 
 // fileScope ties a file's rest-of-forms (everything except its imports) to the
@@ -237,6 +241,13 @@ func directoryTypes(scopes []fileScope) []Node {
 // active must be one of files (pointer equality). A nil active runs only the
 // declaration phases (plus variables across all scopes).
 func InferDirectoryFilesFocused(ctx context.Context, files []*FileBlock, active *FileBlock, dirScope TypeScope, fresh hm.Fresher) error {
+	// A marked call needs the bodies of its helpers and writes to their
+	// bindings, even in siblings. Only diagnose marks in the active file.
+	if active != nil {
+		if sites := memoSites(active.Forms); len(sites) != 0 {
+			return inferDirectoryFiles(ctx, files, dirScope, fresh, sites)
+		}
+	}
 	overall := &InferenceErrors{}
 	ctx = withTopLevelFrame(withImportCaches(pinTarget(ctx, "")), dirScope)
 	ctx, solver, ownSolver := withEffectSolver(ctx)

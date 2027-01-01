@@ -16,6 +16,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/vito/dang/v2/pkg/hm"
 	"github.com/vito/dang/v2/pkg/ioctx"
 )
 
@@ -138,6 +139,48 @@ func TestSnippetRuntimeErrorPosition(t *testing.T) {
 	require.Error(t, err)
 	require.Contains(t, err.Error(), "probe.dang:2:")
 	require.Contains(t, err.Error(), `raise "boom"`)
+}
+
+func TestInteractiveMemoCalls(t *testing.T) {
+	ctx := context.Background()
+	env := NewPreludeTypeScope("")
+	check := func(src string) error {
+		t.Helper()
+		parsed, err := ParseWithRecovery("repl", []byte(src))
+		require.NoError(t, err)
+		_, err = InferTopLevel(ctx, parsed.(*FileBlock).Forms, env, hm.NewSimpleFresher())
+		return err
+	}
+	const imports = "import HTML\nimport Web\n"
+	const panel = `panel(s: String!): View[String!]! { p(s) }`
+	const noisy = `panel(s: String!): View[String!]! { print(s); p(s) }`
+	const mark = `panel("hello") @memoize`
+	require.ErrorContains(t, check(imports+`count(s: String!): String! { s }
+count("hello") @memoize`), "non-null HTML View")
+	require.NoError(t, check("import HTML\n"+panel))
+	require.NoError(t, check("import Web"))
+	require.ErrorContains(t, check(noisy+"\n"+mark), "call to print")
+	// The failed redefinition must not replace the builder in the proof.
+	require.NoError(t, check(mark))
+	require.NoError(t, check(noisy))
+	require.ErrorContains(t, check(mark), "call to print")
+	require.NoError(t, check(`safe(s: String!): View[String!]! { p(s) }`))
+	require.NoError(t, check(`safe = &panel`))
+	require.ErrorContains(t, check(`safe("hello") @memoize`), "fixed module function")
+
+	m, err := LoadDir(ctx, writeModule(t, map[string]string{"main.dang": "import HTML\n" + panel}), LoadOptions{})
+	require.NoError(t, err)
+	defer m.Close()
+	s, err := m.NewSession(ctx)
+	require.NoError(t, err)
+	entry, err := s.Check(ctx, "", imports+`other(s: String!): View[String!]! { print(s); p(s) }`)
+	require.NoError(t, err)
+	_, err = entry.Eval(ctx)
+	require.NoError(t, err)
+	_, err = s.Check(ctx, "", mark)
+	require.NoError(t, err)
+	_, err = s.Check(ctx, "", `other("hello") @memoize`)
+	require.ErrorContains(t, err, "call to print")
 }
 
 func TestSessionAccumulatesAndLeavesModuleAlone(t *testing.T) {

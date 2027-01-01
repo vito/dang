@@ -20,19 +20,34 @@ func declarationFrame(frame TypeScope, name string) TypeScope {
 	return frame
 }
 
+func memoSites(forms []Node) []Node {
+	var sites []Node
+	for _, form := range forms {
+		form.Walk(func(n Node) bool {
+			if callDirective(n) != nil {
+				sites = append(sites, n)
+			}
+			return true
+		})
+	}
+	return sites
+}
+
 // Check just the marked calls, after inference: the bodies of helpers may
 // follow their callers. Use the JS backend's index of concrete declarations
 // and stored fields, including file-local imports. No code generation here.
-func checkMemoCalls(files []*FileBlock) error {
+// With explicit sites, check only those (an editor focus or a new session
+// entry) but look for writes and declarations in the whole program.
+func checkMemoSites(files []*FileBlock, sites []Node) error {
 	// An importing file can assign an unqualified imported function. In
 	// the bundle that writes the very binding its declaring module calls.
 	// Recheck imported marks too, now that we can see those assignments.
-	var sites []Node
+	checkAll := sites == nil
 	imports := map[*dangModule]bool{}
 	written := map[effTarget]bool{}
 	var visit func(Node) bool
 	visit = func(n Node) bool {
-		if callDirective(n) != nil {
+		if checkAll && callDirective(n) != nil {
 			sites = append(sites, n)
 		}
 		switch x := n.(type) {
