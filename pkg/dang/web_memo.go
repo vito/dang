@@ -232,8 +232,28 @@ func (p *memoProof) function(file *jsFile, cls *jsClass, name string, f *Functio
 // Positive rules only. In particular, never walk through an unfamiliar
 // expression assuming that evaluating its children is all that it does.
 func (p *memoProof) expr(fn *jsFn, sc *jsScope, n Node) error {
-	n = uncoercedView(n)
 	switch x := n.(type) {
+	case *Grouped:
+		return p.expr(fn, sc, x.Expr)
+	case *TypeHint:
+		return p.expr(fn, sc, x.Expr)
+	case *Coerce:
+		// Unlike planning the shape of a tag, skipping a builder must
+		// account for every conversion it runs. Even when coerceAtRuntime
+		// is false, materializePath can call a scalar's new, including
+		// below any number of list or map boundaries.
+		t := namedType(x.Target)
+		for t != nil && t.isCollection() {
+			elem, _ := collectionElem(t)
+			t = namedType(elem)
+		}
+		if t != nil && t.Kind == ScalarKind && !isPrimitiveScalar(t) {
+			return fmt.Errorf("conversion to %s may run a scalar constructor", t.Named)
+		}
+		if x.ConvertScalars || x.handoff != nil || coerceAtRuntime(x) {
+			return fmt.Errorf("cannot prove conversion to %s is safe to reuse", x.Target)
+		}
+		return p.expr(fn, sc, x.Expr)
 	case *Block:
 		for _, part := range x.Forms {
 			if err := p.expr(fn, sc, part); err != nil {

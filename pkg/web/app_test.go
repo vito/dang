@@ -118,6 +118,21 @@ panel = &other
 print(panel("x") @memoize.render)`, "fixed module function"},
 		"result": {`label(s: String!): String! { s }
 let probe = label("x") @memoize`, "non-null HTML View"},
+		"scalar payload": {`scalar Pick { new(s: String!) { print(s); UUID.v4 } }
+panel(s: String!): View[Pick!]! { button("go", onClick: s :: Pick!) }
+let probe = panel("x") @memoize`, "conversion to Pick"},
+		"scalar return": {`scalar Pick { new(s: String!) { print(s); UUID.v4 } }
+msg(): Pick! { "x" }
+panel(s: String!): View[Pick!]! { button(s, onClick: msg()) }
+let probe = panel("x") @memoize`, "conversion to Pick"},
+		"scalar discarded": {`scalar Pick { new(s: String!) { print(s); UUID.v4 } }
+msg(): Pick! { "x" }
+panel(s: String!): View[String!]! { msg(); button(s, onClick: s) }
+let probe = panel("x") @memoize`, "msg: conversion to Pick"},
+		"scalar list": {`scalar Pick { new(s: String!) { print(s); UUID.v4 } }
+msgs(xs: [[String!]!]!): [[Pick!]!]! { xs :: [[Pick!]!]! }
+panel(s: String!): View[[[Pick!]!]!]! { button(s, onClick: msgs([[s]])) }
+let probe = panel("x") @memoize`, "conversion to Pick"},
 		"effect": {`title(s: String!): String! { print(s); s }
 panel(s: String!): View[String!]! { p(title(s)) }
 let probe = panel("x") @memoize`, "panel: title: cannot prove call to print"},
