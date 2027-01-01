@@ -1,4 +1,4 @@
-Error: an argument is evaluated where the mutation is made, so it can't read GraphQL itself: fetch what it needs first, and chain the mutation on it (see Cmd.andThen)
+Error: an argument is evaluated where the mutation is made, so it can't read GraphQL itself: fetch what it needs first, and chain the mutation on it (see Task.andThen)
   --> web/mutation_block_argument_reads.dang:4:51
      |
    2 | 

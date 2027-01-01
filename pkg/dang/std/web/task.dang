@@ -30,6 +30,11 @@ type Task[a] {
     Task(command.andThen { x => f(x).command })
   }
 
+  """
+  Make a command with separate success and failure messages. Both builders
+  are required. Errors in decoding, map or andThen reach onError; a builder
+  that raises reports an application error to the host instead.
+  """
   attempt[m](&onSuccess(value: a): m, &onError(error: Error!): m): Cmd[m]! {
     result { r =>
       case (r) {
@@ -39,13 +44,19 @@ type Task[a] {
     }
   }
 
+  """
+  Make one message from either outcome: Ok(value) or Err(error).
+  """
   result[m](&to(result: Result[a]!): m): Cmd[m]! {
     # End recovery before calling either kind of application builder.
     let settled: Cmd[Result[a]!]! = command.map { x => Ok(x) }.rescuing { e => Err(e) }
     settled.map { r => to(r) }
   }
 
-  # Perform all the work, including decoding, but dispatch no message.
+  """
+  Perform all the work, including decoding, but dispatch no message.
+  Only failures are reported, to the browser console.
+  """
   discard[m]: Cmd[m]! {
     discarding(command.map { value => true })
   }

@@ -10,14 +10,12 @@ Beneath the app are the requests it took. The editor checks the query
 against `Demo`'s schema, as `dang check` does: misspell a field,
 `users.{{nam}}`, and it says so.
 
-- `Msg` declares two more messages: `Load`, to ask for the list, and
-  `Loaded`, with the names that came. `start(People, init: Load)` sends
-  `Load` first.
-- `query { users.{{name}} }` is a command fetching what its block
-  describes, in one request: the block, a *query block*, sends nothing
-  where it's written (see [#query-blocks]). `update` emits it and returns;
-  `.map` makes the answer a `Loaded` message, which `update` handles like
-  any other.
+- `start(People, init: Load)` sends `Load` first. `Loaded` brings back
+  the names, `Failed` an error message.
+- `query { users.{{name}} }` is a task. Its *query block* describes a
+  request but sends nothing (see [#query-blocks]). `.map` extracts the
+  names. `.attempt` turns the task into a command with both outcomes
+  handled (see [#web-tasks]). `update` emits that command and returns.
 - Using a query as data, say `names = users.{{name}}.map { u => u.name }`,
   is a type error on the web target (see [#graphql-on-the-web-target]).
 

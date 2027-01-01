@@ -59,15 +59,17 @@ Four ideas the rest of the language hangs on:
   describes one as data, for `GraphQL.run`/`GraphQL.send` to send. In a module whose `dang.toml` declares `target = "web"` (a web
   app, or a library for them), a GraphQL expression *describes* a query
   instead: `users.{{name}}` is a `GraphQL.Query[…]`, nothing is sent, and its
-  host fetches it (`emit fetch(users.{{name}}).map { us => … }`). One that
+  host fetches it (`emit fetch(users.{{name}}).result { r => GotUsers(r) }`). One that
   starts at `Mutation` describes a **mutation**, a `GraphQL.Mutation[…]` (a
   different type: never refetched), which the host sends **once** per command
-  (`emit send(Mutation.deleteUser(id: x)).map { ok => … }`). Using one as
+  (`emit send(Mutation.deleteUser(id: x)).result { r => Deleted(r) }`). Using one as
   its data is a type error; a GraphQL object can't be held; `GraphQL.run` and
   `GraphQL.send` are unavailable. Imported modules are checked for the
   importing build's target.
+  Web requests are `Task`s: use `.attempt(onSuccess: Loaded, onError: Failed)`,
+  `.result` or `.discard` to get an emittable `Cmd`.
   A query, mutation or `Cmd` whose value goes nowhere (a statement, a `let`
-  nothing in its block reads, `send(...)` without `emit`) is an error, on
+  nothing in its block reads, `send(...).discard` without `emit`) is an error, on
   every target.
   See `reference/graphql.md`, "The web target".
 - **`#` comments, no `//`**; docstrings are real `"""..."""` strings before a

@@ -63,13 +63,13 @@ follow[m](shown: Address, &moved(address: Address!): m): View[m]! {
 }
 
 """
-The command adding an entry to the browser's history, at to: a query, a fragment
+The task adding an entry to the browser's history, at to: a query, a fragment
 or both, "?step=2#notes", or "?" for neither. It answers with the address then,
 which is when the app should show it. Another message may come first: count from
 what was asked for last, not from what is shown. It scrolls nowhere, whatever the
 fragment.
 
-It is an error, for rescuing, if to isn't of this page (AddressError): link to
+It is an error, for attempt or result, if to isn't of this page (AddressError): link to
 that instead. So is what the browser refuses, as it does many in a few seconds.
 """
 push(to: String!): Task[Address!]! {

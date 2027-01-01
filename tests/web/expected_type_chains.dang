@@ -2,11 +2,9 @@ import HTML
 import Test
 import Web
 
-# What a command is expected to be reaches through its chain: a method
-# returning its receiver's own type (Cmd.rescuing) is expected to be called
-# on that type, so where a Cmd[Msg!] is expected, map makes a Msg! and
-# rescuing's block may make any message, with no `:: Msg!`. Emitted from
-# update (the type its row has) or returned as a declared Cmd[Msg!]!.
+# Where a Cmd[Msg!] is expected, both blocks of attempt can make any
+# member of Msg, even through a method that returns its receiver's type
+# (Cmd.rescuing). Test both a direct emit and a declared return type.
 
 type Load {}
 type Loaded { count: Int! }

@@ -59,8 +59,8 @@ type Steps implements Component[Msg!] {
         if (step == asked) { asked = null }
         problem = ""
         # The new step is above the button that brought it.
-        emit Layout.focusOn("#step").map { s => Done }.attempt(
-          onSuccess: { value => value },
+        emit Layout.focusOn("#step").attempt(
+          onSuccess: { Done },
           onError: { e => Failed(e.message) },
         )
       }

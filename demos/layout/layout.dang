@@ -8,7 +8,7 @@
 #
 # Each command is performed once the page shows the view it was emitted with, or a
 # later one. Name what it is for in the selector (#row-12, never the third row):
-# if that is gone by then, it is an error named NotFoundError, for rescuing, and
+# if that is gone by then, it is an error named NotFoundError, for attempt or result, and
 # nothing else is taken for it. Its answer is of that moment. Give what the app
 # emits a number, and ignore the answer if the app has moved on since.
 import Web
@@ -35,14 +35,14 @@ type Viewport {
 }
 
 """
-The command measuring the first element matching selector.
+The task measuring the first element matching selector.
 """
 measure(selector: String!): Task[Bounds!]! {
   hostCommand("./layout.mjs", "measure", {{selector}}) { r => r :: Bounds! }
 }
 
 """
-The command measuring the window. The visitor may resize or scroll it at any time:
+The task measuring the window. The visitor may resize or scroll it at any time:
 ask when it is needed, rather than keep the answer.
 """
 viewport: Task[Viewport!]! {
@@ -50,7 +50,7 @@ viewport: Task[Viewport!]! {
 }
 
 """
-The command scrolling no further than it takes to have the first element matching
+The task scrolling no further than it takes to have the first element matching
 selector in sight, answering where it is then.
 """
 bringIntoView(selector: String!): Task[Bounds!]! {
@@ -58,8 +58,8 @@ bringIntoView(selector: String!): Task[Bounds!]! {
 }
 
 """
-The command focusing the first element matching selector, answering with selector.
-Unlike Web's focus, it is an error if there is none, or if it can't take the focus
+The task focusing the first element matching selector, answering with selector.
+As with Web's focus, it is an error if there is none, or if it can't take the focus
 (NotFocusableError): it is disabled or hidden, say.
 """
 focusOn(selector: String!): Task[String!]! {
@@ -67,7 +67,7 @@ focusOn(selector: String!): Task[String!]! {
 }
 
 """
-The command waiting for the focus to leave the first element matching selector,
+The task waiting for the focus to leave the first element matching selector,
 and what is in it, by Tab or by a click elsewhere. It answers once, true, and is
 for closing what was opened: emit it with each opening, after what puts the focus
 in. If something else has the focus by then, it has left. Leaving for another

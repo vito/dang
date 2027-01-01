@@ -25,7 +25,7 @@ func TestDiagnosticsOnTheWebTarget(t *testing.T) {
 	require.NoError(t, err)
 	files := map[string]string{
 		"app/main.dang": "import Web\nimport Test\n\nfragment Named on User {{name}}\n\n" +
-			"pub load: Cmd[[Named!]!]! { query { users.{{...Named}} } }\n\nlet app = true\n",
+			"pub load: Task[[Named!]!]! { query { users.{{...Named}} } }\n\nlet app = true\n",
 		"app/names.dang": "import Test\n\npub names = users.{{name}}.map { u => u.name }\n",
 	}
 	imports := []dang.ImportConfig{{Name: "Test", Schema: schema}}

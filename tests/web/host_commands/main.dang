@@ -84,7 +84,7 @@ assert {
   ) == "raised full"
 }
 
-# map, rescuing and andThen keep when it is performed, and each command of a
+# map, attempt and andThen keep when it is performed, and each command of a
 # chain is performed when it says.
 assert {
   Layout.measure("#a").map { b => 1 }.attempt(onSuccess: { value => value }, onError: { e => 0 }).rendered

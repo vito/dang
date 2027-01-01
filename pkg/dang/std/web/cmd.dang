@@ -3,8 +3,8 @@
 """
 Something a component asks its host to do, emitted from update: call the
 export name of the host's module (storage, dom, graphql, ...) with args, a
-JSON object. A command that answers turns its result, JSON text, into a
-message with decode, which the runtime then dispatches.
+JSON object. A command can turn its answer into a message to dispatch,
+send another command, or complete without a message (Task.discard).
 
 Commands are plain data and decode is pure, so a host can perform them where
 it likes: the browser runs a server-side app's commands, and answers. A
@@ -253,13 +253,17 @@ data goes in map, which runs once it arrives.
 """
 mutate[r](&m: GraphQL.Mutation[r]!): Task[r]! { send(m) }
 
-# Storage reads succeed with null when the key is absent, not when denied.
+"""
+Read the stored string. An absent key gives null; denied access fails the task.
+"""
 loadItem(key: String!): Task[String]! {
   let c: Cmd[String]! = Cmd("storage", "load", args: JSON.encode({{key}}))
   Task(c.decoding { r => hostValue(r) :: String })
 }
 
-# The host acknowledges these operations with true, or reports a HostError.
+"""
+Store value under key. The host answers true or reports a HostError.
+"""
 saveItem(key: String!, value: String!): Task[Boolean!]! {
   let c: Cmd[Boolean!]! = Cmd("storage", "save", args: JSON.encode({{
     key,
@@ -268,7 +272,10 @@ saveItem(key: String!, value: String!): Task[Boolean!]! {
   Task(c.decoding { r => hostValue(r) :: Boolean! })
 }
 
-# Focus the first matching element once the view is rendered.
+"""
+Focus the first matching element after rendering. The host answers true
+or reports a HostError if the target is absent or cannot take focus.
+"""
 focus(selector: String!): Task[Boolean!]! {
   let c: Cmd[Boolean!]! = Cmd("dom", "focus", args: JSON.encode({{selector}}), rendered: true)
   Task(c.decoding { r => hostValue(r) :: Boolean! })

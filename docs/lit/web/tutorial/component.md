@@ -25,7 +25,7 @@ renders the state with `HTML`'s elements, one function per tag (see
   `Draft`'s constructor.
 - `update` changes a copy of the state, which it returns as `self`: values
   are immutable (see [#mutation]).
-- `emit focus("input")` asks the host to focus the input. It's a
+- `emit focus("input").discard` asks the host to focus the input after rendering. The app needs no message back. `discard` turns the task into a
   *command*: data the host performs, as it does storage, timers and
   queries (see [#effects]).
 - `app`, Web's `start` running the component, is what a host serves.

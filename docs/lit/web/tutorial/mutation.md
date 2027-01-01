@@ -9,14 +9,13 @@ again, as the requests beneath it show. The server keeps its users while
 you edit the app; Reset starts both over. Its `dang.toml` is the last
 step's.
 
-- `mutate { Mutation.createUser(...).{{id}} }` is a command sending what
+- `mutate { Mutation.createUser(...).{{id}} }` is a task sending what
   its block, a *mutation block*, describes, the input built with
   `CreateUserInput(...)` (see [#mutation-blocks]).
 - `.andThen { created => everyone }` sends the query once the mutation has
-  answered, so it reads what the mutation wrote, and `.rescuing` makes
-  `Failed`, the message `Msg` adds here, of an error in either.
-- `everyone` makes `Loaded`, yet is a `Cmd[Msg!]`: `Cmd` is covariant (see
-  [#declared-variance]).
+  succeeded, so it reads what the mutation wrote. `everyone` is a task
+  giving the names. `.attempt` makes one command for the chain: `Loaded`
+  on success, `Failed` for an error in either step.
 - The host sends each mutation command once, whatever comes back (see
   [#one-request-each]). An error doesn't say that nothing was written: the
   answer may have been lost, or the list may have failed to load.

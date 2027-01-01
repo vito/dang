@@ -317,7 +317,7 @@ them.
 A web app can't wait for a response, so it never runs a query itself: its
 host sends them. In a module declaring `target = "web"` every GraphQL
 expression is a query block, written or not (`users.{{ name }}` there is a
-`GraphQL.Query`, and sends nothing), which Web's `fetch` makes a command
+`GraphQL.Query`, and sends nothing), which Web's `fetch` makes a task
 of, or, when it starts at `Mutation`, a mutation block ([#mutation-blocks]);
 `GraphQL.run` and `GraphQL.send` are unavailable. See
 [#graphql-on-the-web-target].

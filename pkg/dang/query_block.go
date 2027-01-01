@@ -346,9 +346,9 @@ func (b *queryBuilder) build(body Node) (*queryPlan, error) {
 		if ref := graphQLRefIn(v.node); ref != nil && !b.provisional {
 			if b.web {
 				if b.plan.mutation {
-					return nil, queryError(ref, "an argument is evaluated where the mutation is made, so it can't read GraphQL itself: fetch what it needs first, and chain the mutation on it (see Cmd.andThen)")
+					return nil, queryError(ref, "an argument is evaluated where the mutation is made, so it can't read GraphQL itself: fetch what it needs first, and chain the mutation on it (see Task.andThen)")
 				}
-				return nil, queryError(ref, "an argument is evaluated where the query is made, so it can't query GraphQL itself: fetch what it needs first, and chain the query on it (see Cmd.andThen)")
+				return nil, queryError(ref, "an argument is evaluated where the query is made, so it can't query GraphQL itself: fetch what it needs first, and chain the query on it (see Task.andThen)")
 			}
 			if b.plan.mutation {
 				return nil, queryError(ref, "an argument is evaluated where the mutation is made, so it can't read GraphQL itself: fetch what it needs in a query of its own first, and pass the data")

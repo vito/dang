@@ -112,8 +112,8 @@ type Logbook implements Component[Msg!] {
           looking = false
           listing = l.listing
           # The address may name a row, which the browser looked for too early.
-          emit Page.reveal.map { went => Done }.attempt(
-            onSuccess: { value => value },
+          emit Page.reveal.attempt(
+            onSuccess: { Done },
             onError: { e =>
               Missed("The sighting this address names isn't here.")
             },
@@ -230,15 +230,15 @@ type Logbook implements Component[Msg!] {
     let n = sorting
     let query = here.query.merge(["sort": [orders[i]!.id]])
     let to = URL("").withQuery(query).withFragment(address.fragment ?? here.fragment)
-    emit History.replace(to.string).map { a => Sorted(n, a) }.attempt(
-      onSuccess: { value => value },
+    emit History.replace(to.string).attempt(
+      onSuccess: { a => Sorted(n, a) },
       onError: { e =>
         NotSorted(n, e.message)
       },
     )
     if (pinned != null) {
-      emit Layout.bringIntoView("#sighting-${pinned}").map { b => Done }.attempt(
-        onSuccess: { value => value },
+      emit Layout.bringIntoView("#sighting-${pinned}").attempt(
+        onSuccess: { Done },
         onError: { e =>
           Missed("The pinned sighting isn't in this list.")
         },
