@@ -490,6 +490,7 @@ type Test {
       .withExec(["npm", "install", "playwright@" + release])
       .withFile("/usr/local/bin/dang", bin)
       .withDirectory("demos", dang.source.directory("demos"))
+      .withFile("pkg/web/testdata/history/main.dang", dang.source.file("pkg/web/testdata/history/main.dang"))
       .withFile(file, dang.source.file("tests/browser/" + file))
       .withExec(["timeout", "900", "node", "--test", "--test-timeout=120000", file])
   }

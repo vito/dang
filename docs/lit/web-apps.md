@@ -452,6 +452,58 @@ What a key doesn't keep:
   such as Safari. The row with the focus never moves; the others move around it,
   and a frame in one of those loads again.
 
+## Reusing part of a view {#web-memoize}
+
+If a page keeps showing the same long list while a visitor types, mark the
+**call** that builds the list. Leave the editor and the changing end of the
+list outside it. For example, in a component whose messages are strings:
+
+```dang
+import HTML
+import Web
+
+history(lines: [String!]!): View[String!]! {
+  section { lines.map { line => button(line, onClick: line) } }
+}
+
+page(saved: [String!]!, live: [String!]!): View[String!]! {
+  main {[
+    history(saved) @memoize,
+    history(live),
+  ]}
+}
+```
+
+Only the first call asks for reuse. Every button stays in the document, so
+Find and selecting text work across the whole page. Clicking a button still
+sends the message from the view in which it was clicked.
+
+Write `@memoize` (or `@Web.memoize`) after the call on the same line. A
+concrete method works too: `chapter.contents @memoize` if `contents` builds
+the view, not if it just holds one. The result must be a non-null HTML
+`View` or `Element`. The compiler **rejects** a mark it can't check. Start
+with a fixed module function or a method on a concrete type. Pass all its
+data explicitly: strings, numbers, booleans, lists or simple objects with
+stored data fields. The first checker understands literals, parameter and
+field reads, HTML tags with children and message values, list `map` with an
+inline block, and direct helpers it can check the same way. It doesn't
+accept generic builders, parameter defaults, mutable bindings, custom views,
+indirect calls, arbitrary callbacks or reads from JavaScript. Leave the call
+unmarked when it needs more than that.
+
+The receiver and arguments still run every time. While building a new view,
+the compiled page can reuse a successful call from the last render at the
+same site and position with the same inputs. A freshly built list or object
+misses even with equal contents. Keep the list in state; don't rebuild it in
+the argument. As elsewhere in Web, JavaScript must not mutate Dang-owned
+values. The server and standalone scripts run the calls normally.
+
+In the browser console, `dangStats.updates.at(-1).memo` shows `hits` and
+`misses` for the last event. `fitSkips` counts subtrees whose HTML didn't
+need checking again and `patchSkips` those whose nodes didn't need a visit.
+A hit needn't save either visit: a different parent, a form field or an
+outside edit can require work on the page.
+
 ## JavaScript of a library's own {#web-host-commands}
 
 Web can store, focus and tell the time. For what else a page can do, a
