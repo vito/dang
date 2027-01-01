@@ -36,9 +36,11 @@
 
   // The version of the view on the page, which the runtime finds the
   // event's handler in: the element at a path then may not be the one there
-  // now. While a view is being rendered, that is the one before it: rendering
-  // fires events of its own (a field being edited fires change as it is
-  // removed), from the elements of the view it takes away.
+  // now. Rendering itself can fire events. A field being removed still has
+  // the leaving view's path, but a new element can fire as soon as it is
+  // connected, with the incoming view's path. Follow the element with the
+  // handler, not the event target or where a script may have moved it.
+  const incoming = new Set();
   let leaving = null;
   const version = () => leaving ?? Number(app.firstElementChild?.dataset.version || 0);
 
@@ -54,7 +56,7 @@
       if (!el || el === app) return;
       if (type === "submit" || type === "keydown") ev.preventDefault();
       send({
-        version: version(),
+        version: incoming.has(el) ? Number(showing) : version(),
         path: el.dataset.path,
         type,
         value: typeof ev.target.value === "string" ? ev.target.value : "",
@@ -86,8 +88,9 @@
     } finally {
       catchUp();
       const unsure = repeated || astray.length > 0;
-      for (const [el, name, value] of [...astray, ...deliveries]) {
-        if (name !== null) put(el, name, value);
+      for (const [el, name, value] of astray) put(el, name, value);
+      for (const [el, name, value] of deliveries) {
+        if (name !== null) put(el, name, value, true);
         else if (unsure) for (const name of ["data-on", "data-path"]) put(el, name, null);
       }
       astray = [];
@@ -95,7 +98,7 @@
       leaving = null;
       catchUp();
       for (const n of left) if (away(n)) forget(n.parentNode);
-      for (const kept of [placed, made, strays, taken, left]) kept.clear();
+      for (const kept of [placed, made, incoming, strays, taken, left]) kept.clear();
       [last, patching, again, repeated] = [null, [], false, false];
     }
   };
@@ -104,7 +107,9 @@
   const render = (html) => {
     const next = document.createElement("template");
     next.innerHTML = html;
-    rendering(() => match(app, [...next.content.childNodes], []));
+    const nodes = [...next.content.childNodes];
+    showing = nodes.find((n) => n.nodeType === Node.ELEMENT_NODE)?.dataset.version ?? "0";
+    rendering(() => match(app, nodes, []));
   };
 
   // renderView renders the view of the runtime next as it has it, if html, what
@@ -121,8 +126,11 @@
   };
 
   // put sets an attribute, or with null removes it.
-  const put = (el, name, value) => {
+  const put = (el, name, value, delivering = false) => {
     if (el.getAttribute(name) === value) return;
+    // A retained element can fire inside setAttribute too. Once its path
+    // changes, that path is the incoming view's, just as on a new element.
+    if (delivering && name === "data-path" && value !== null) incoming.add(el);
     if (value === null) el.removeAttribute(name);
     else el.setAttribute(name, value);
     note(el, name.toLowerCase());
@@ -1078,10 +1086,22 @@
   // be shown in many places, now and in the views to come, while sharing.
   let sharing = false;
   const inert = document.createElement("template").content.ownerDocument;
+  // Parsed children come with their whole subtree, without a call to fresh
+  // for each handler. Mark them before any connection callbacks can run.
+  const markIncoming = (x) => {
+    if (x.nodeType !== Node.ELEMENT_NODE) return;
+    if (x.hasAttribute("data-path")) incoming.add(x);
+    for (let c = x.firstChild; c; c = c.nextSibling) markIncoming(c);
+  };
   const fresh = (n, path) => {
     if (typeof n === "string") return inert.createTextNode(n);
-    if (n.nodeType !== undefined) return sharing ? n.cloneNode(true) : n;
+    if (n.nodeType !== undefined) {
+      const x = sharing ? n.cloneNode(true) : n;
+      markIncoming(x);
+      return x;
+    }
     const x = inert.createElement(n.tag);
+    if (n.on.length) incoming.add(x);
     // The parser gives an element all it has at once: a field's value is what
     // its bounds, and then its type, make of it, and a video muted is silent.
     let all = attributesOf(n, path);
