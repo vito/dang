@@ -837,6 +837,38 @@ type App implements Component[Msg!] {
 let app = start(App)
 `}
 
+// Back can load version zero for a visitor whose startup command already
+// settled. Neither a duplicate /answer nor a /sync after a repeated /perform
+// produces a new view on the server, but the page still needs the current one.
+func TestClientRestoredStartup(t *testing.T) {
+	storage := with(bigFiles, "app/main.dang", strings.Replace(bigFiles["app/main.dang"], "start(App)", "start(App, init: Load)", 1))
+	for _, tc := range []struct{ name, dir, want string }{
+		{"storage", writeApp(t, storage), "loaded 0"},
+		{"query", appDir("../tutorial/3-mutation"), "John Doe"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if _, err := exec.LookPath("node"); err != nil {
+				t.Skip("node is not installed")
+			}
+			host, err := NewHost(context.Background(), tc.dir, Options{Server: true})
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(host.Close)
+			cached := cachedDocument(host)
+			for range 2 {
+				page := open(t, cached)
+				page.until(tc.want)
+				if version := page.run(`return document.getElementById("app").firstElementChild.dataset.version`); version != "1" {
+					t.Fatalf("version %v, want the original answer, not another dispatch", version)
+				}
+				page.noErrors()
+				page.leave()
+			}
+		})
+	}
+}
+
 // What an app could store it can load, and a field may hold as much: however
 // long it is, nothing of it is lost, and its length costs little time.
 func TestClientBig(t *testing.T) {

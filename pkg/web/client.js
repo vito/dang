@@ -103,14 +103,14 @@
   };
 
   // render renders a view as its HTML, which is all that a server sends of it.
-  const render = (html, bootstrap = false) => {
+  const render = (html, onlyIfNew = false) => {
     const next = document.createElement("template");
     next.innerHTML = html;
     const nodes = [...next.content.childNodes];
     const incomingVersion = nodes.find((n) => n.nodeType === Node.ELEMENT_NODE)?.dataset.version;
-    // The startup source check may bring a newer view on Back. If this
+    // A sync or a duplicate answer can bring a newer view on Back. If this
     // document already shows it, leave uncommitted field edits alone.
-    if (bootstrap && incomingVersion != null && incomingVersion === app.firstElementChild?.dataset.version) return;
+    if (onlyIfNew && incomingVersion != null && incomingVersion === app.firstElementChild?.dataset.version) return;
     showing = incomingVersion ?? "0";
     rendering(() => match(app, nodes, []));
   };
@@ -1426,7 +1426,7 @@
       // (focus), and those that say they wait for their view (Cmd.rendered),
       // that came meanwhile wait for it too, in order; the rest go ahead.
       let html = null;
-      let initialView = false;
+      let onlyIfNew = false;
       let held = [];
       while (queue.length) {
         const [route, input, done] = queue.shift();
@@ -1446,9 +1446,11 @@
         const res = await post(route, { ...body, views }, page + "." + ++posts);
         if (route === "/sync") syncing--;
         let cmds = res ? res.commands : [];
-        if (res && (!res.unchanged || input === bootstrap)) {
+        // Unchanged means the server already sent this view, not that this
+        // document shows it. Don't replace a render waiting on queued events.
+        if (res && (!res.unchanged || html === null)) {
           html = res.html;
-          initialView = input === bootstrap;
+          onlyIfNew = res.unchanged || input === bootstrap;
         }
         try {
           for (const report of res?.reports || []) console.error(report);
@@ -1456,7 +1458,7 @@
           else if (res && sources) failed();
           if (!res && !gone && (done || (sources && route === "/sync"))) failed();
           if (html !== null && !queue.some(([route]) => route === "/event")) {
-            render(html, initialView);
+            render(html, onlyIfNew);
             html = null;
           }
           if (html === null) {
