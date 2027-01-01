@@ -901,8 +901,9 @@ and Back show something else.
 
 `Page.here` reads the address: its parameters, its fragment, and whether the
 visitor is `returning`, by Back, Forward or a reload. Start with it, and ask for
-what the address says once it answers. Here `read` checks the status and
-decodes the listing as in [#web-http]:
+what the address says once it answers. Use `fetching` and `read` from
+[#web-http]. Each nonempty `place` in the address is a filter; with none,
+the service returns all sightings:
 
 ```dang
 union Msg {
@@ -923,8 +924,8 @@ type Search implements Component[Msg!] {
       }
       a: Arrived! => {
         here = a.here
-        let place = a.here.param("place") ?? ""
-        emit HTTP.get("/api/sightings", query: ["place": [place]]).map { res => read(res) }.attempt(
+        let places = (a.here.query["place"] ?? []).map { p => p.trimSpace }.reject { p => p == "" }
+        emit fetching(places).map { res => read(res) }.attempt(
           onSuccess: Listed,
           onError: { e => Failed(e.message) },
         )
