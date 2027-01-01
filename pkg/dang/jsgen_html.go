@@ -40,8 +40,14 @@ import (
 //go:embed js/views.js
 var jsViews string
 
+//go:embed js/memo.js
+var jsMemo string
+
 // htmlPlans are the program's plans so far.
 type htmlPlans struct {
+	memo    bool
+	sites   int
+	methods []string
 	// params are what each tag function's parameters are, by its name.
 	params map[string]map[string]htmlParam
 	// defs define the plans, and names name each by its JS.
@@ -146,6 +152,46 @@ func (g *jsGen) tagParams(d *jsDecl) map[string]htmlParam {
 }
 
 // --- calls ---
+
+// Keep the ordinary argument lowering (including its spills and hidden
+// arguments). For a method the receiver goes first; a fixed adapter per
+// site invokes the concrete method, or reads its getter, on a miss.
+func (g *jsGen) memoCall(fn *jsFn, sc *jsScope, n Node) string {
+	mark := callDirective(n)
+	f := mark.memoBuilder
+	if f == nil {
+		return g.failAt(mark, "unchecked @memoize call")
+	}
+	g.html.sites++
+	site := strconv.Itoa(g.html.sites)
+	invoke := func(build, args string) string {
+		return "$memoCall(" + site + ", " + joinArgs(build, args) + ")"
+	}
+	s, _ := n.(*Select)
+	c, _ := n.(*FunCall)
+	if c != nil {
+		if d := g.calledDecl(fn, sc, c); d != nil && declFunc(d) == f {
+			g.use(d)
+			return invoke(d.js, g.calleeArgs(fn, sc, c, paramNames(f.Inferred), g.typesFor(sc, c, f, nil)))
+		}
+		s, _ = c.Fun.(*Select)
+	}
+	if s != nil {
+		name := s.Field.Name
+		if cls, ok := g.classForType(s.Receiver.GetInferredType()); ok && funcBase(cls.methods[name]) == f {
+			recv := g.spill(fn, g.expr(fn, sc, s.Receiver))
+			body, args := "v"+jsMember(name), ""
+			if !cls.getter(name) {
+				body += "(...a)"
+				args = g.calleeArgs(fn, sc, c, paramNames(f.Inferred), g.typesFor(sc, c, f, nil))
+			}
+			adapter := "$method" + site
+			g.html.methods = append(g.html.methods, "const "+adapter+" = (v, ...a) => "+body+";\n")
+			return invoke(adapter, joinArgs(recv, args))
+		}
+	}
+	return g.failAt(mark, "@memoize requires a direct call to the checked declaration")
+}
 
 // tagCall is a call that can be planned: params are those its arguments are
 // passed for, in order, and is what each parameter is.
@@ -691,6 +737,10 @@ func (g *jsGen) htmlJS() string {
 		views = append(views, "Embedded: "+d.js)
 	}
 	b.WriteString("$rt.views = {" + strings.Join(views, ", ") + "};\n")
+	if g.html.memo {
+		b.WriteString(jsMemo)
+		b.WriteString(strings.Join(g.html.methods, ""))
+	}
 	if len(g.html.defs) > 0 {
 		b.WriteString(jsViews)
 		b.WriteString("const $View = $planned(" + m.decls["Element"].js + ");\n")

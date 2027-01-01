@@ -139,6 +139,56 @@ func (p *clientPage) noErrors() {
 	}
 }
 
+// Event paths in a chapter go through both the row and the embedding that
+// were shown then, even if the current button says exactly the same thing.
+func TestClientHistory(t *testing.T) {
+	src, err := os.ReadFile("testdata/history/main.dang")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Keep the server round trips small. The browser example has 1,000 rows.
+	program := strings.NewReplacer("1, 501", "1, 4", "501, 1001", "4, 7").Replace(string(src))
+	var want []string
+	eager := strings.NewReplacer(" @memoize", "", " @Web.memoize", "").Replace(program)
+	for _, source := range []string{eager, program} {
+		onHosts(t, writeApp(t, map[string]string{"app/main.dang": source}), func(t *testing.T, name string, h http.Handler) {
+			p := open(t, h)
+			var got []string
+			show := func(text string) {
+				t.Helper()
+				p.until(text)
+				got = append(got, p.run(`return html()`).(string))
+			}
+			show("Entry 6.")
+			p.run(`fire("2", "click")`)
+			show("Live 1")
+			p.run(`fire("3", "input", {value: "Edited"})`)
+			show(`value="Edited"`)
+			p.run(`fire("4", "click")`)
+			show("<p>Edited</p>")
+			p.run(`fire("0.0.0.2", "click")`)
+			show("1: Edited")
+			p.run(`fire("0.0.0.2", "click", {version: 0})`)
+			show("0: Entry 1.")
+			p.run(`fire("0.1", "keydown", {key: "Enter"})`)
+			show("1: Page 1")
+			if name == "js" && source == program {
+				// Cold build; a hit while typing; just the edited half misses.
+				counts := p.strings(`return dangStats.updates.slice(0, 3).map(({memo: m}) => [m.hits, m.misses, m.fitSkips, m.patchSkips].join("/"))`)
+				if !slices.Equal(counts, []string{"0/2/0/0", "2/0/2/2", "1/1/1/1"}) {
+					t.Errorf("hits/misses/fit skips/patch skips: %q", counts)
+				}
+			}
+			p.noErrors()
+			if want == nil {
+				want = got
+			} else if !slices.Equal(got, want) {
+				t.Errorf("history differs between hosts: %q vs %q", got, want)
+			}
+		})
+	}
+}
+
 // orderFiles are an app whose Go sends a batch of commands that includes two
 // loads, the first of whose answers sends a batch too. It shows what each
 // load saw, in the order the answers came.

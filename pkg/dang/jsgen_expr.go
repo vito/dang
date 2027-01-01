@@ -195,7 +195,17 @@ func (g *jsGen) exprAuto(fn *jsFn, sc *jsScope, n Node, auto bool) string {
 		}
 		return g.reference(fn, sc, n, v)
 	case *Select:
+		if n.CallDirective != nil {
+			return g.memoCall(fn, sc, n)
+		}
 		v := g.selectExpr(fn, sc, n, auto)
+		// Only the runtime's app.view constructs the displayed tree. In
+		// particular, an embedView inside it belongs to that same frame.
+		if g.html.memo && fn.mod == g.stdModule("Web") && n.Field.Name == "view" {
+			if app, ok := n.Receiver.(*Select); ok && app.Field.Name == "app" {
+				return "$memoView(() => " + v + ")"
+			}
+		}
 		if auto && n.AutoCall && !n.keepCallable {
 			return v
 		}
@@ -203,6 +213,9 @@ func (g *jsGen) exprAuto(fn *jsFn, sc *jsScope, n Node, auto bool) string {
 	case *FunctionRef:
 		return g.exprAuto(fn, sc, n.Expr, false)
 	case *FunCall:
+		if n.CallDirective != nil {
+			return g.memoCall(fn, sc, n)
+		}
 		return g.call(fn, sc, n)
 	case *Index:
 		vals := g.exprs(fn, sc, []Node{n.Receiver, n.Index})

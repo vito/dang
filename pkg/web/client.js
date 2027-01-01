@@ -430,10 +430,23 @@
   let odd = new Set(); // The paths of the elements whose plan can't be used.
   let said = new Map(); // The HTML of an app's own views, by path: each is asked once.
   let looked = new Map(); // What lookAt said of each element, by path.
+
+  // A builder hit only gives us a view. Separately remember where we could
+  // take it as it was, and (in patch) which node actually came to show it.
+  // Neither a different parser context nor an equal-looking tree will do.
+  const memo = window.Dang?.$rt?.memo?.();
+  let cuts = new Map(), previousCuts;
+  let unsafe = 0; // Anything that needs a visit even in the very same view.
+  let revision = 0; // Changes the page made, not the renderer (see heed).
   const lookThrough = (next) => {
+    if (memo) {
+      previousCuts = cuts;
+      cuts = new Map();
+    }
     showing = String(next.version);
     [chain, mixed, before, parsed, odd, said, looked] = [[], new Map(), parsed, new Map(), new Set(), new Map(), new Map()];
     const whole = fits(next.tree, top, "", 0, next);
+    if (!whole) cuts.clear();
     before.clear();
     looked.clear();
     return whole ? null : written(next.tree, "", next);
@@ -455,11 +468,29 @@
   // deep would be a thousand times.
   const lookAt = (v, parent, path, barred, owner) => {
     const was = looked.get(path);
-    if (was !== undefined && was.v === v && was.parent === parent && was.barred === barred) return was.tried;
+    if (was !== undefined && was.v === v && was.parent === parent && was.barred === barred) {
+      unsafe++; // A second look couldn't account for its descendants.
+      return was.tried;
+    }
+    // The root always needs this version's delivery attributes.
+    const keep = memo && path && memo.has(v);
+    const old = keep && previousCuts.get(path);
+    if (old?.v === v && old.parent === parent && old.barred === barred && old.depth === chain.length) {
+      memo.counts.fitSkips++;
+      cuts.set(path, { v, parent, barred, depth: chain.length, reused: true });
+      return FITS;
+    }
+    const start = unsafe, parsedAt = parses;
     let tried = FITS;
     if (!planned(v, parent, path, barred, owner)) {
+      // Plans never make fields. Their values can change without a mutation
+      // record. Custom elements and plans needing a fallback get a visit too.
+      if (memo && (v.$plan || v.tag === "input" || v.tag === "textarea" || v.tag === "select" || v.tag.includes("-"))) unsafe++;
       const r = fit(v, parent, barred);
       tried = r === null ? 0 : look(v, r, path, barred, owner);
+    }
+    if (keep && tried === FITS && start === unsafe && parsedAt === parses) {
+      cuts.set(path, { v, parent, barred, depth: chain.length });
     }
     looked.set(path, { v, parent, barred, tried });
     return tried;
@@ -768,10 +799,14 @@
         i++;
       } else if (leaving !== null && delivery.includes(name)) astray.unshift([r.target, name, r.oldValue]);
       else if (patching.length && ahead(r, name, (gone ??= new Set(records.flatMap((r) => [...r.removedNodes]))))) missed.push(r);
+      if (!ours) revision++;
       if (!ours || name === CHILDREN) others.push(r);
     }
     while (wrote[i]?.[1] === PERHAPS) i++;
-    if (i < wrote.length) others = missed = records;
+    if (i < wrote.length) {
+      revision++;
+      others = missed = records;
+    }
     wrote.length = 0;
     if (patching.length) for (const { target } of missed) miss(target);
     for (const { target, addedNodes } of others) {
@@ -1143,8 +1178,19 @@
   // one of a plan, that is known without a look (see SHOWN).
   const patch = (x, v, path) => {
     const plan = odd.has(path) ? undefined : v.$plan;
-    if (plan !== undefined || wrote.length) catchUp();
+    const cut = memo && cuts.get(path);
+    if (cut || plan !== undefined || wrote.length) catchUp();
     if (patching.some(({ missed }) => missed)) return; // It is to be compared yet.
+    if (cut?.v === v && !again && !repeated && !left.size) {
+      const old = cut.reused && previousCuts.get(path);
+      cut.node = x;
+      cut.container = x.parentNode;
+      cut.revision = revision;
+      if (old && old.node === x && old.container === x.parentNode && old.revision === revision) {
+        memo.counts.patchSkips++;
+        return;
+      }
+    }
     const was = x[SHOWN];
     x[SHOWN] = plan && BUSY;
     const self = { x, planned: plan !== undefined && !again && was?.$plan === plan, missed: false };
@@ -1282,9 +1328,12 @@
         try {
           step(input, timed, done);
         } catch (err) {
+          cuts.clear();
+          memo?.discard();
           if (done) failed();
           reportError(err);
         } finally {
+          previousCuts = null;
           done?.();
         }
       }
@@ -1292,7 +1341,7 @@
     };
     const step = (input, timed, batch) => {
       const t0 = performance.now();
-      const next = input(runtime);
+      const next = memo ? memo.take(input, runtime) : input(runtime);
       if (!next) return; // No view to apply.
       const t1 = performance.now();
       const html = lookThrough(next);
@@ -1301,9 +1350,12 @@
       runtime = next;
       const t2 = performance.now();
       renderView(next, html);
+      memo?.commit();
       const t3 = performance.now();
       if (timed) {
-        stats.updates.push({ fire: t1 - t0, html: t2 - t1, morph: t3 - t2 });
+        const update = { fire: t1 - t0, html: t2 - t1, morph: t3 - t2 };
+        if (memo) update.memo = memo.counts;
+        stats.updates.push(update);
         if (stats.updates.length > 1000) stats.updates.shift();
       }
       perform(commands, answer, query);
