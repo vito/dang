@@ -281,21 +281,26 @@ To take messages declared elsewhere, or that several unions share, name them,
 
 ## The order things happen in {#web-order}
 
-In both modes, a runtime takes one message at a time: a visitor's event, or the
-answer to a command.
+In both modes the runtime takes one input step at a time: a visitor's event,
+the answer to a command, or a batch of [source signals](#web-subscriptions).
 
-- **Commands go in the order they were emitted, all of an update's before the
-  next message.** An answer the browser has at once (`loadItem`'s, `now`'s)
-  waits behind the rest of its batch, and answers are dispatched in the order
-  of their commands. So an update that emits a `loadItem` and then a `saveItem`
-  has saved by the time it hears what was loaded.
+- **A step collects commands in emission order.** For a source batch the
+  runtime first handles all its messages, including every mapping of a shared
+  signal. It then hands the page the commands from all those updates together.
+  The page starts the commands before taking the next input, except for those
+  waiting for a view as described below. An answer the browser has at once
+  (`loadItem`'s, `now`'s) waits behind the other commands of the step. So an
+  update that emits a `loadItem` and then a `saveItem` has saved by the time
+  it hears what was loaded.
 - **A query or a timer holds nothing up.** Events that come while a request is
   on its way are handled, and shown, as they come. The answer is dispatched
   when it arrives, to the component as it is by then: check that it is still
   wanted, if a newer request may have replaced it. With `--server`, a page has
-  at most four requests on their way at once, and later ones wait their turn. The
-  few connections a browser opens to one server (six, over HTTP/1.1) are shared
-  by its tabs, so slow queries in several tabs can hold up their events.
+  at most four GraphQL requests on their way at once. Requests and running
+  feed readers together have five slots, so with three readers only two
+  requests can start. Others wait for a slot to open. The few connections a
+  browser opens to one server (six, over HTTP/1.1) are shared by its tabs,
+  so slow queries in several tabs can hold up their events.
 - **A command on the page's elements waits for its view.** `focus`, and a
   library's own command unless it says otherwise (see [#web-host-commands]), is
   performed once the page shows the view it was emitted with, or a later one.
@@ -577,7 +582,9 @@ reader. Keep writes out of it: the page can run it again.
   visitor input, never evidence that a server authorized anything.
 - `SourceLost` means retry after draining accepted signals, with jittered
   backoff starting around 250 ms and capped at 15 s. `SourceEnded` means
-  no retry until removed and wanted anew. Neither replays commands. A batch
+  no retry until removed and wanted anew. When another subscriber joins a
+  retained ended feed, everyone hears the end again, not an opening. Fetch a
+  snapshot if you need the final state. Neither signal replays commands. A batch
   may skip intermediate views, not commands. A message that raises is logged
   and skipped. Test the runtime without a browser with `r.live` and
   `r.deliver(id, hostSignals([SourceOpened(null)]))`.
@@ -585,11 +592,17 @@ reader. Keep writes out of it: the page can run it again.
   signals together. An overflowing producer is aborted; the page reports
   loss, drains and retries. Repeated overflow from the same position, a
   failed batch post or a batch whose view fails stops live updates with a
-  reload notice. A lost response doesn't prove that a write didn't run.
+  reload notice. With `--server`, after four unanswered delivery attempts
+  the page stops the readers and asks for the result with the same post key.
+  It recovers any commands from the lost reply before continuing with queued
+  input. Reloading before recovery loses that input. A lost response doesn't
+  prove that a write didn't run.
 
 The page closes connections on leaving or after ten seconds hidden. On
-return it connects only wanted sources. An active feed can keep a server
-session alive. Currently three attempts can run per page; others wait for
+return it connects only wanted sources. A newly loaded `--server` document
+asks the server for the current list before connecting, since Back can
+restore old HTML. An active feed can keep a server session alive.
+Currently three attempts can run per page; others wait for
 room. **This isn't an origin limit.** Two visible tabs with three HTTP/1.1
 streams each can exhaust a browser's six connections, blocking ordinary
 requests and even `--server` input. Prefer HTTP/2. On HTTP/1.1 budget across
@@ -720,8 +733,9 @@ long.
 
 The limit is of this library in this page. It doesn't count:
 
-- **GraphQL**, which with `--server` has its own limit of four, and lets later ones
-  wait (see [#web-order]). An app that sends both can fill all six connections.
+- **GraphQL and feed readers**, which with `--server` share five slots (at
+  most four GraphQL requests; see [#web-order]). Using this library too can
+  fill all six connections.
 - **Other tabs**, which share the browser's six, and other JavaScript of the page.
   A request may still wait in the browser for a connection then, on its way as far
   as the app can tell. It is sent when it gets one, though the visitor has stopped
@@ -985,9 +999,11 @@ scroll, the form isn't sent, no character is typed. So:
 the keyboard, which goes above its button where there is no room below, and keeps
 the pinned row in sight when it sorts the list.
 
-What a command answers, it answers once. For what goes on, a window being resized, a
-pointer moving, a selection changing, there is no source yet: ask again when it
-matters, as the menu does each time it opens, and leave the rest to CSS.
+A command answers once. Layout has no built-in subscriptions for a window
+being resized, a pointer moving or a selection changing. Ask again when it
+matters, as the menu does each time it opens, or use CSS. For continuing
+updates, a library can use `hostSource` to install a listener that stops
+on abort (see [#web-subscriptions]).
 
 All of this works in both modes of `dang serve`, and in what `dang build --target web`
 writes, whose `commands.js` has these libraries' JavaScript.
