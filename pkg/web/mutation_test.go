@@ -58,7 +58,7 @@ func mutationCommands(log []string) []string {
 
 // A mutation command (Web's send, and mutate) is performed by the host,
 // from where the runtime is, and its response makes the message: a GraphQL
-// error comes back as one too, through rescuing. Each command emitted is
+// error comes back as one too, through attempt. Each command emitted is
 // exactly one mutation request, on the server and compiled to JS alike:
 // the users the app counts after each say the same.
 func TestMutation(t *testing.T) {
@@ -241,6 +241,35 @@ func TestMutationPerformedOnce(t *testing.T) {
 	}
 	_, res, _ = post("/sync", struct{}{})
 	contains(t, res.HTML, `<li>added Ada as User:4: 4 users</li>`)
+}
+
+// A discarded mutation can finish between page posts. Keep its report
+// until the page asks, even when another finishes before the next sync.
+func TestDiscardedMutation(t *testing.T) {
+	_, requests, post := mutationServer(t)
+	for i := range 2 {
+		code, r, msg := post("/event", wireEvent{Version: i, Path: "3", Type: "click"})
+		if code != http.StatusOK {
+			t.Fatalf("click: %d %s", code, msg)
+		}
+		contains(t, commandsJSON(t, r), `"module":"graphql","name":"mutation"`)
+	}
+	for _, id := range []int{2, 1, 2, 1} {
+		if code, _, msg := post("/perform", wirePerform{ID: id}); code != http.StatusNoContent {
+			t.Fatalf("perform: %d %s", code, msg)
+		}
+	}
+	if got := requests.sentMutations(); !slices.Equal(got, []string{deleteUserMutation, deleteUserMutation}) {
+		t.Fatalf("sent %v, want one mutation per click", got)
+	}
+	const report = "discarded task failed: graphql.mutation"
+	for _, want := range [][]string{{report, report}, nil} {
+		_, r, _ := post("/sync", struct{}{})
+		contains(t, r.HTML, `data-version="2"`, `<ul></ul>`)
+		if !r.Unchanged || len(r.Commands) != 0 || !slices.Equal(r.Reports, want) {
+			t.Fatalf("sync: %+v, want only reports %v", r, want)
+		}
+	}
 }
 
 // A mutation whose answer the runtime couldn't take (here the server's

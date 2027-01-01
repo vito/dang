@@ -259,17 +259,19 @@ type Runtime[m] {
   let finish(work: Cmd[Boolean!]!, result: String!): Runtime[m]! {
     sent = []
     completion = ""
-    if (work.chained) {
-      follow(discarding(work.next(result)))
-    } else {
-      work.respond(result)
-      self
-    } rescue {
+    let following = advanceIgnored(work, result) rescue {
       e: Error! => {
         completion = "discarded task failed: ${work.module}.${work.name}"
-        self
+        return self
       }
     }
+    if (following == null) { self } else { follow(discarding(following)) }
+  }
+
+  let advanceIgnored(work: Cmd[Boolean!]!, result: String!): Cmd[Boolean!] {
+    if (work.chained) { return work.next(result) }
+    work.respond(result)
+    null
   }
 
   """

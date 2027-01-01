@@ -138,7 +138,8 @@ func TestWebDemos(t *testing.T) {
 	}
 	for _, dir := range dirs {
 		t.Run(filepath.Base(dir), func(t *testing.T) {
-			if _, err := dang.RunDir(context.Background(), dir, false); err != nil {
+			var printed bytes.Buffer
+			if _, err := dang.RunDir(ioctx.StdoutToContext(context.Background(), &printed), dir, false); err != nil {
 				t.Error(err)
 			}
 			node, err := exec.LookPath("node")
@@ -153,8 +154,16 @@ func TestWebDemos(t *testing.T) {
 			if err := os.WriteFile(bundle, []byte(js), 0o644); err != nil {
 				t.Fatal(err)
 			}
-			if out, err := exec.Command(node, bundle).CombinedOutput(); err != nil {
-				t.Errorf("node: %v\n%s", err, out)
+			out, err := exec.Command(node, bundle).CombinedOutput()
+			if err != nil {
+				t.Fatalf("node: %v\n%s", err, out)
+			}
+			if filepath.Base(dir) == "task" {
+				// Count calls even when the builder raises the same error twice.
+				const once = "onSuccess\nonError\nto Ok\nto Err\nto chain\nto chain\n"
+				if printed.String() != once || string(out) != once {
+					t.Errorf("terminal calls: interpreter %q, JS %q, want %q", printed.String(), out, once)
+				}
 			}
 		})
 	}

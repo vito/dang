@@ -56,7 +56,40 @@ let escaped(mode: Int!): String! {
   "not raised"
 }
 
-assert { escaped(5) == "parent" }
+assert { escaped(4) == "parent" }
+
+# Neither the application nor its parent sees a discarded result. A failure
+# frees the pending id just like a success, even between two host calls.
+type Ignore implements Component[String!] {
+  update(msg: String!): Ignore! {
+    if (msg != "begin") { raise "unexpected message" }
+    let child: Cmd[Int!]! = fetchUser.andThen { user =>
+      saveItem("name", user.name)
+    }.discard
+    emit child.map { n => raise "unexpected parent map" }
+    self
+  }
+
+  view: View[String!]! { p("unchanged") }
+}
+
+let ignoring = start(Ignore, init: "begin")
+let writing = ignoring.answer(1, success)
+assert { writing.pending.map { p => p.id } == [2] and writing.version == 0 }
+assert { writing.sent[0]!.cmd.args == '{"key":"name","value":"Ada"}' }
+let saved = writing.answer(2, hostReply(true))
+assert { saved.completion == "" and saved.pending.isEmpty and saved.sent.isEmpty and saved.version == 0 }
+[
+  ignoring.answer(1, failure),
+  ignoring.answer(1, hostReply(Response(200, "", "{"))),
+  ignoring.answer(1, hostReply(Response(500, "", "private"))),
+  writing.answer(2, hostFailure("private")),
+  writing.answer(2, hostReply(42)),
+].each { finished =>
+  assert { finished.pending.isEmpty and finished.sent.isEmpty and finished.version == 0 }
+  assert { finished.completion!.hasPrefix("discarded task failed:") and !finished.completion!.contains("private") }
+  assert { finished.answer(1, failure).completion == "" and finished.answer(2, failure).completion == "" }
+}
 
 # Preserve existing direct commands; only two send messages.
 type Begin {}

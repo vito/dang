@@ -36,7 +36,7 @@ func TestTaskChain(t *testing.T) {
 	if !slices.Equal(r.performed, []int{1, 1}) || r.requests.total() != 2 {
 		t.Errorf("requests per command: %v, total %d", r.performed, r.requests.total())
 	}
-	contains(t, r.view(), `<ul><li>chain: John Doe</li></ul>`)
+	contains(t, r.view(), `data-version="2"`, `<ul><li>chain: John Doe</li></ul>`)
 }
 
 // A GraphQL expression in a web app is the query it describes: the command

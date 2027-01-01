@@ -190,7 +190,7 @@ func TestCommands(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	view, cmds := post("/answer", wireAnswer{ID: 1, Result: `{"value":`+string(stored)+`}`})
+	view, cmds := post("/answer", wireAnswer{ID: 1, Result: `{"value":` + string(stored) + `}`})
 	contains(t, view, `data-version="1"`, `>stored</label>`, `<span>1 item left</span>`)
 	if cmds != "[]" {
 		t.Errorf("loading sent commands: %s", cmds)
@@ -437,6 +437,76 @@ func TestQueryAnswersRefused(t *testing.T) {
 	}
 }
 
+// Unlike a notification, discarded work needs an answer at every stage.
+// Inspect the actual visitor too: no visible message would also be consistent
+// with simply dropping the answer and leaking the command.
+func TestVisitorDiscard(t *testing.T) {
+	dir := writeApp(t, map[string]string{"app/main.dang": `import HTML
+import Web
+
+type App implements Component[String!] {
+  update(msg: String!): App! {
+    if (msg != "start") { raise "unexpected message" }
+    emit focus("#target").andThen { ok => saveItem("key", "private") }.discard
+    emit saveItem("other", "private").discard
+    self
+  }
+  view: View[String!]! { input(id: "target") }
+}
+let app = start(App, init: "start")
+`})
+	ctx := context.Background()
+	mod, err := dang.LoadDir(ctx, dir, dang.LoadOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(mod.Close)
+	v, err := newVisitor(ctx, mod)
+	if err != nil {
+		t.Fatal(err)
+	}
+	initial := v.take()
+	answer := func(key string, id int, result, pending string) *response {
+		t.Helper()
+		r, err := v.answer(ctx, mod, key, wireAnswer{ID: id, Result: result})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !r.Unchanged || r.HTML != initial.HTML {
+			t.Fatal("rendered on discard")
+		}
+		v.mu.Lock()
+		defer v.mu.Unlock()
+		ids, _, err := v.evalLocked(ctx, mod, call{src: "JSON.encode(app.pending.map { p => p.id })"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := ids.(dang.StringValue).Val; got != pending {
+			t.Fatalf("pending %s, want %s", got, pending)
+		}
+		return r
+	}
+	const ok = `{"value":true}`
+	const denied = `{"error":{"name":"QuotaExceededError","message":"private"}}`
+	first := answer("a", 1, ok, "[2,3]")
+	contains(t, commandsJSON(t, *first), `"id":3,"module":"storage","name":"save"`)
+	if len(first.Reports) != 0 || len(first.Commands) != 1 {
+		t.Fatal("unexpected first completion")
+	}
+	if again := answer("a", 1, ok, "[2,3]"); again != first {
+		t.Fatal("lost reply was not replayed")
+	}
+	if r := answer("b", 2, ok, "[3]"); len(r.Reports) != 0 || len(r.Commands) != 0 {
+		t.Fatal("unexpected success report")
+	}
+	if r := answer("c", 3, denied, "[]"); !slices.Equal(r.Reports, []string{"discarded task failed: storage.save"}) || len(r.Commands) != 0 {
+		t.Fatal("expected one sanitized report")
+	}
+	if r := answer("d", 3, denied, "[]"); len(r.Reports) != 0 || len(r.Commands) != 0 {
+		t.Fatal("duplicate report")
+	}
+}
+
 // A visitor holds no more for having sent many messages, whatever commands
 // they emit: neither a view, nor what a command's block sees, outlives its use.
 func TestVisitorMemory(t *testing.T) {
@@ -485,7 +555,7 @@ let app = start(App, init: Load)
 			if err := json.Unmarshal(res.Commands[0], &cmd); err != nil {
 				t.Fatal(err)
 			}
-			return answerCall(wireAnswer{ID: cmd.ID, Result: "null"})
+			return answerCall(wireAnswer{ID: cmd.ID, Result: `{"value":null}`})
 		}},
 	} {
 		t.Run(test.name, func(t *testing.T) {
@@ -515,6 +585,21 @@ let app = start(App, init: Load)
 				res, err = v.handle(ctx, mod, "", test.next(version, res).keeping(wireViews{[]int{version}}))
 				if err != nil {
 					t.Fatal(err)
+				}
+				// The counters save after every click. As on the page, consume
+				// the acknowledgement before testing what the visitor retains.
+				if test.name == "events" {
+					var cmd wireCommand
+					if err := json.Unmarshal(res.Commands[0], &cmd); err != nil {
+						t.Fatal(err)
+					}
+					res, err = v.answer(ctx, mod, "", wireAnswer{ID: cmd.ID, Result: `{"value":true}`})
+					if err != nil {
+						t.Fatal(err)
+					}
+					if !res.Unchanged || len(res.Reports) != 0 {
+						t.Fatal("unexpected save outcome")
+					}
 				}
 			}
 			contains(t, res.HTML, `data-version="300"`)

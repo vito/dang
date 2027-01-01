@@ -1,7 +1,7 @@
-4 inference errors:
+6 inference errors:
 
 Error 1:
-6 inference errors:
+7 inference errors:
 
 Error 1:
 Error: function requires a block argument
@@ -63,21 +63,34 @@ Error: cannot use (name: String!): Loaded! as (result: Result[String!]!): Loaded
   19 |     emit work.result { r => 42 }
   20 |     emit work.result(to: Loaded)
                                 ^^^^^^
-  21 |     emit work.command
-  22 |     self
+  21 |     emit work.result
+  22 |     emit saveItem("key", "value")
      |
 
 
 Error 6:
-Error: "command" is a private member of Task and cannot be accessed from another module
+Error: function requires a block argument
   --> web/task_rejected.dang:21:10
      |
   19 |     emit work.result { r => 42 }
   20 |     emit work.result(to: Loaded)
-  21 |     emit work.command
+  21 |     emit work.result
+                ^^^^^^^^^^^
+  22 |     emit saveItem("key", "value")
+  23 |     emit focus("#target").map { ok => Loaded("focused") }
+     |
+
+
+Error 7:
+Error: "command" is a private member of Task and cannot be accessed from another module
+  --> web/task_rejected.dang:24:10
+     |
+  22 |     emit saveItem("key", "value")
+  23 |     emit focus("#target").map { ok => Loaded("focused") }
+  24 |     emit work.command
                 ^^^^^^^^^^^^
-  22 |     self
-  23 |   }
+  25 |     self
+  26 |   }
      |
 
 
@@ -116,5 +129,31 @@ Error: this emits Cmd[Int!], but App.update (as Component[Msg!].update) may only
   19 |     emit work.result { r => 42 }
            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
   20 |     emit work.result(to: Loaded)
-  21 |     emit work.command
+  21 |     emit work.result
+     |
+
+
+Error 5:
+Error: this emits Task[Boolean!], but App.update (as Component[Msg!].update) may only emit Cmd[Msg!]: handle it (`(emit …) handle { x: Task[Boolean!]! => … }`), or declare it
+  --> web/task_rejected.dang:22:5
+     |
+  20 |     emit work.result(to: Loaded)
+  21 |     emit work.result
+  22 |     emit saveItem("key", "value")
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  23 |     emit focus("#target").map { ok => Loaded("focused") }
+  24 |     emit work.command
+     |
+
+
+Error 6:
+Error: this emits Task[Loaded!], but App.update (as Component[Msg!].update) may only emit Cmd[Msg!]: handle it (`(emit …) handle { x: Task[Loaded!]! => … }`), or declare it
+  --> web/task_rejected.dang:23:5
+     |
+  21 |     emit work.result
+  22 |     emit saveItem("key", "value")
+  23 |     emit focus("#target").map { ok => Loaded("focused") }
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  24 |     emit work.command
+  25 |     self
      |

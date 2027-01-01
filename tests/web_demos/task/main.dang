@@ -1,6 +1,5 @@
 import HTML
 import HTTP
-
 import Web
 
 type User { name: String! }

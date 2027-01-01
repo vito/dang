@@ -323,9 +323,35 @@ before(async () => {
 import HTTP
 import Web
 
+let work(name: String!): Task[Boolean!]! {
+  case (name) {
+    "focus" => focus("#target")
+    "missing" => focus("#missing")
+    "save" => saveItem("draft", "private value")
+    "denied" => saveItem("denied", "private value")
+    "read" => loadItem("absent").map { value => value == null }
+    "blocked" => loadItem("blocked").map { value => value == null }
+    "chain" => HTTP.get("/api/user").andThen { res =>
+      if (res.status != 200) { raise "first stage" }
+      saveItem("stage", res.body).map { saved => raise "private value" }
+    }
+    else => raise "unknown task"
+  }
+}
+
+let failed(e: Error!): String! {
+  case (e) {
+    h: HostError! => h.name
+    else => e.message
+  }
+}
+
 type App implements Component[String!] {
   loading: Boolean! = false
   clicks: Int! = 0
+  answers: Int! = 0
+  answer: String! = ""
+  started: Boolean! = false
   update(msg: String!): App! {
     case (msg) {
       "load" => {
@@ -333,17 +359,48 @@ type App implements Component[String!] {
         emit HTTP.get("/api/user").map { res =>
           if (res.status != 200) { raise "bad status" }
           res.body
-        }.attempt(onSuccess: { s => "done" }, onError: { e => "failed" })
+        }.attempt(onSuccess: { s => "done" }, onError: &failed)
       }
       "click" => { clicks += 1 }
-      else => { loading = false }
+      "500" => { emit HTTP.get("/api/user").discard }
+      "builder" => {
+        emit HTTP.get("/api/user").map { res =>
+          if (res.status != 200) { raise "status" }
+          res.body
+        }.result { r =>
+          case (r) {
+            ok: Ok[String!]! => raise "broken Ok builder"
+            err: Err! => raise "broken Err builder"
+          }
+        }
+      }
+      else => {
+        let parts = msg.split(":")
+        if (parts.length == 2) {
+          started = true
+          let task = work(parts[1]!)
+          if (parts[0] == "handle") {
+            emit task.attempt(onSuccess: { ok => if (ok) { "ok" } else { "unexpected" } }, onError: &failed)
+          } else {
+            let child: Cmd[Int!]! = task.discard
+            emit child.map { n => raise "parent mapper ran" }
+            emit saveItem("later", "performed").discard
+          }
+        } else {
+          loading = false
+          answers += 1
+          answer = msg
+        }
+      }
     }
     self
   }
   view: View[String!]! {
     div {[
       button("load", onClick: "load"), button("click", onClick: "click"),
-      p("loading=\${loading} clicks=\${clicks}", class: "state"),
+      input(id: "action", onChange: { v => v }),
+      if (started) { input(id: "target", value: "") } else { p("waiting") },
+      p("loading=\${loading} clicks=\${clicks} answers=\${answers} \${answer}", class: "state"),
     ]}
   }
 }
@@ -430,11 +487,97 @@ for (const mode of ["static", "own", "js", "server"]) {
     const page = await open(t, it);
     it.reading.push(({ reply }) => reply([500, "oops"]));
     await press(page, "load");
-    await says(page, "state", "loading=false clicks=0");
+    await says(page, "state", "loading=false clicks=0 answers=1 bad status");
     await press(page, "click");
-    await says(page, "state", "loading=false clicks=1");
+    await says(page, "state", "loading=false clicks=1 answers=1 bad status");
     assert.deepEqual(page.errors, []);
     assert.deepEqual(page.asked, ["GET"]);
+  });
+
+  const act = (page, action) => page.locator("#action").evaluate((el, action) => {
+    el.value = action;
+    el.dispatchEvent(new Event("change", { bubbles: true }));
+  }, action);
+
+  test(`handled and discarded tasks, ${mode}`, async (t) => {
+    const it = at.spinner[mode];
+    const page = await open(t, it);
+    await page.evaluate(() => {
+      const read = Storage.prototype.getItem;
+      Storage.prototype.getItem = function (key) {
+        if (key === "blocked") throw new DOMException("denied", "SecurityError");
+        return read.call(this, key);
+      };
+      const write = Storage.prototype.setItem;
+      window.writes = [];
+      Storage.prototype.setItem = function (key, value) {
+        writes.push(key);
+        if (key === "denied") throw new DOMException(value, "QuotaExceededError");
+        write.call(this, key, value);
+        // A spurious render on completion would erase this uncommitted edit.
+        if (key === "later") document.querySelector("#target").value = "editing";
+      };
+    });
+    const tasks = { focus: "ok", missing: "NotFoundError", read: "ok", blocked: "SecurityError", save: "ok", denied: "QuotaExceededError" };
+    const failures = { missing: "dom.focus", blocked: "storage.load", denied: "storage.save", chain: "storage.save" };
+    let answers = 0;
+    for (const [name, outcome] of Object.entries(tasks)) {
+      await act(page, "handle:" + name);
+      await says(page, "state", `answers=${++answers} ${outcome}`);
+      if (name === "focus") assert.equal(await page.evaluate(() => document.activeElement.id), "target");
+      if (name === "save") assert.equal(await page.evaluate(() => localStorage.draft), "private value");
+    }
+    assert.deepEqual(page.errors, []);
+    const version = () => page.locator("[data-version]").first().getAttribute("data-version");
+    assert.equal(Number(await version()), 2 * answers);
+    it.reading.push(({ reply }) => reply([200, "private body"]));
+    for (const name of [...Object.keys(tasks), "chain"]) {
+      const before = Number(await version());
+      await page.locator("#action").focus();
+      await act(page, "discard:" + name);
+      await page.waitForFunction((v) => Number(document.querySelector("[data-version]").dataset.version) > v, before);
+      await settle(page);
+      assert.equal(await version(), String(before + 1));
+      assert.equal(await page.locator("#target").inputValue(), "editing");
+      if (name === "focus") assert.equal(await page.evaluate(() => document.activeElement.id), "target");
+      const op = failures[name];
+      assert.deepEqual(page.errors.splice(0), op ? [`discarded task failed: ${op}`] : []);
+    }
+    assert.deepEqual(await page.evaluate(() => writes), [
+      "draft", "denied", // handled
+      "later", "later", "later", "later", // discarded focus and read
+      "draft", "later", "denied", "later", // discarded saves
+      "later", "stage", // discarded chain
+    ]);
+    assert.equal(await page.evaluate(() => localStorage.stage), "private body");
+    assert.deepEqual(page.asked, ["GET"]);
+    await says(page, "state", `answers=${answers} QuotaExceededError`);
+  });
+
+  test(`discard a response; report broken result builders once, ${mode}`, async (t) => {
+    const it = at.spinner[mode];
+    const page = await open(t, it);
+    it.reading.push(({ reply }) => reply([500, "oops"]));
+    await act(page, "500");
+    await until(() => it.reads().length === 1, "discarded GET");
+    await settle(page);
+    assert.deepEqual(page.errors, []);
+    it.reading.push(({ reply }) => reply([500, "private body"]));
+    await act(page, "discard:chain");
+    await until(() => page.errors.length, "reported first stage failure");
+    assert.deepEqual(page.errors.splice(0), ["discarded task failed: js:HTTP/http.mjs.get"]);
+    assert.equal(await page.evaluate(() => localStorage.getItem("stage")), null);
+    for (const [code, outcome] of [[200, "Ok"], [500, "Err"]]) {
+      it.reading.push(({ reply }) => reply([code, "answer"]));
+      await act(page, "builder");
+      await until(() => page.errors.length, "reported builder error");
+      await settle(page);
+      assert.equal(page.errors.length, 1);
+      assert.match(page.errors.pop(), new RegExp(`broken ${outcome} builder`));
+    }
+    await press(page, "click");
+    await says(page, "state", "clicks=1 answers=0");
+    assert.deepEqual(page.asked, ["GET", "GET", "GET", "GET"]);
   });
 
   describe(`sightings, ${mode}`, () => {

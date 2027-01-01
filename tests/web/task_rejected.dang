@@ -18,6 +18,9 @@ type App implements Component[Msg!] {
     emit work.attempt(onSuccess: { s => 42 }, onError: Failed)
     emit work.result { r => 42 }
     emit work.result(to: Loaded)
+    emit work.result
+    emit saveItem("key", "value")
+    emit focus("#target").map { ok => Loaded("focused") }
     emit work.command
     self
   }

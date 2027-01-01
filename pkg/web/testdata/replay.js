@@ -66,7 +66,6 @@ const step = () => {
           return r.answer(cmd.id, text);
         });
         break;
-
       default:
         throw new Error("unknown command " + JSON.stringify(cmd));
     }

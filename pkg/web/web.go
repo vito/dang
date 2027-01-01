@@ -34,7 +34,8 @@
 // in either mode: on the server, the host forwards them in the page
 // (data-commands) and in each response (beside the view, see response), and
 // the client posts each answer to /answer, which dispatches it as
-// `app.answer(id, result)`. A query is sent from where the runtime is: on
+// `app.answer(id, result)`. Discarded tasks take answers too, but do not
+// dispatch a message or render. A query is sent from where the runtime is: on
 // the server, the client posts its id to /perform, which sends the request
 // the runtime holds for it (`app.request(id)`) with the app's imports'
 // credentials and answers it with the response.
