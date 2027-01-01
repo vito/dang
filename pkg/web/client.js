@@ -68,7 +68,11 @@
   // view to the next: set once the rest of the view is there, so that until
   // then they are all the leaving view's, as version is.
   const delivery = ["data-version", "data-on", "data-path"];
+  // The last said of an element holds. One that takes no events says so too, by no
+  // name: an earlier comparison may have had it be another that does, or a script
+  // have changed what it had. It is only looked at if there was either.
   let deliveries = [];
+  const silence = (el) => deliveries.push([el, null, null]);
   // What a script that ran meanwhile changed of those, as it was, the last first:
   // where events go is the view's to say, of an element that is the same in it too.
   let astray = [];
@@ -81,14 +85,18 @@
       change();
     } finally {
       catchUp();
-      for (const [el, name, value] of [...astray, ...deliveries]) put(el, name, value);
+      const unsure = repeated || astray.length > 0;
+      for (const [el, name, value] of [...astray, ...deliveries]) {
+        if (name !== null) put(el, name, value);
+        else if (unsure) for (const name of ["data-on", "data-path"]) put(el, name, null);
+      }
       astray = [];
       deliveries = [];
       leaving = null;
       catchUp();
       placed.clear();
       made.clear();
-      [last, patching, again] = [null, [], false];
+      [last, patching, again, repeated] = [null, [], false, false];
     }
   };
 
@@ -690,6 +698,7 @@
     let i = 0;
     let others = [];
     let missed = [];
+    let gone = null;
     for (const r of records) {
       const name = r.type === "attributes" ? r.attributeName.toLowerCase() : r.type === "characterData" ? null : CHILDREN;
       const ours = r.target === wrote[i] && name === wrote[i + 1];
@@ -697,7 +706,7 @@
         last = [r.target, name];
         i += 2;
       } else if (leaving !== null && delivery.includes(name)) astray.unshift([r.target, name, r.oldValue]);
-      else if (patching.length && ahead(r, name)) missed.push(r);
+      else if (patching.length && ahead(r, name, (gone ??= new Set(records.flatMap((r) => [...r.removedNodes]))))) missed.push(r);
       if (!ours || name === CHILDREN) others.push(r);
     }
     if (i < wrote.length) others = missed = records;
@@ -727,14 +736,27 @@
   // what it has the one written say instead.
   let patching = []; // [{x, planned, missed}]
   let again = false; // Whether one is being compared for that: so is all it holds.
-  const ahead = (r, name) => {
+  let repeated = false; // Whether one was, in this rendering.
+  // Whether record r, of name, is of what comes after that which was last written;
+  // gone is all that was taken from its place meanwhile.
+  const ahead = (r, name, gone) => {
     if (last === null) return true;
     const [n, was] = last;
-    // The children that one came or went among are gone through as they are by then.
+    // The children that one came or went among are gone through after that, but for
+    // those with keys, which are before any is put in its place: what an element that
+    // comes among them does to the others stays until the next view.
     if (was === CHILDREN && n.contains(r.target)) return false;
-    for (const gone of r.removedNodes) if (gone.contains(n)) return false;
+    // Nor is the one written put back for having gone elsewhere.
+    for (const moved of [...r.removedNodes, ...r.addedNodes]) if (moved.contains(n)) return false;
     if (r.target === n && r.type === "attributes") return name !== was && r.oldValue !== null;
-    // No order is known of what is out of the page by now.
+    // No order is known of what is out of the page by now, nor what it was of two
+    // once either was taken from where it was.
+    const [a, b] = [n, r.target].map((n) => {
+      const within = [];
+      if (gone.size) for (; n !== null; n = n.parentNode) if (gone.has(n)) within.push(n);
+      return within;
+    });
+    if (a.length !== b.length || a.some((n, i) => n !== b[i])) return true;
     return r.target === n || (n.compareDocumentPosition(r.target) & (Node.DOCUMENT_POSITION_FOLLOWING | Node.DOCUMENT_POSITION_DISCONNECTED)) !== 0;
   };
   const miss = (target) => {
@@ -999,7 +1021,7 @@
     if (wrote.length) catchUp();
     if (self.missed) {
       // Once: in order, and by no plan, it misses nothing more.
-      [again, self.planned, self.missed] = [true, false, false];
+      [again, repeated, self.planned, self.missed] = [true, true, false, false];
       compare(x, v, path);
       again = false;
       if (wrote.length) catchUp();
@@ -1032,6 +1054,7 @@
       same = is === value || is === clean(value);
       has++;
     }
+    if (!v.on.length) silence(x);
     if (same && v.on.length) has += deliver(x, "data-on", tokens(v.on)) + deliver(x, "data-path", path);
     if (same && path === "") has += deliver(x, "data-version", showing);
     if (same && x.attributes.length === has) return null;
@@ -1419,12 +1442,17 @@
       return;
     }
     x[SHOWN] = undefined; // It shows what was parsed.
-    if (sharing && plainly.has(y) && x.isEqualNode(y)) return;
+    if (sharing && plainly.has(y) && x.isEqualNode(y)) {
+      // Unless more may be said yet of where events go, in it too.
+      catchUp();
+      if (!again && astray.length === 0) return;
+    }
     if (x.nodeType === Node.TEXT_NODE) {
       if (x.nodeValue !== y.nodeValue) say(x, y.nodeValue);
       return;
     }
     if (x.nodeType !== Node.ELEMENT_NODE) return;
+    if (!y.hasAttribute("data-on")) silence(x);
     for (const name of new Set([...x.attributes, ...y.attributes].map((a) => a.name))) {
       const value = y.getAttribute(name);
       if (delivery.includes(name)) deliveries.push([x, name, value]);

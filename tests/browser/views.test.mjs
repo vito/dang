@@ -138,6 +138,7 @@ type App implements Component[Msg!] {
         "texts" => texts
         "bare" => bare
         "ranks" => ranks
+        "handed" => handed
         "levels" => section(id: "scene") { [levels(state.n)] }
         "thread" => ul(id: "scene") { [thread(state.n)] }
         else => div(id: "tree") { state.tree.map { n => made(n) } }
@@ -208,6 +209,18 @@ type App implements Component[Msg!] {
         ul(id: "rows") { ["a", "b"].map { i => li(key: i, id: "row-" + i) {[b(i)]} } },
       ] + more
     }
+  }
+
+  # Buttons that come to take a click, or leave it to what they are in.
+  let handed: View[Msg!]! {
+    let one: View[Msg!]! = case (state.label) {
+      "markup" => raw("<button id=\\"one\\">one</button>")
+      else => button("one", id: "one", onClick: if (state.send) { Pick(1) } else { null })
+    }
+    section(id: "scene", onClick: Pick(9)) {[
+      Element("x-mark", attrs: [Attr("n", toString(state.n))]),
+      div {[one, button("two", id: "two", onClick: if (state.flag) { Pick(2) } else { null })]},
+    ]}
   }
 
   # One in each of n elements in one another, with what is the same after it.
@@ -845,6 +858,71 @@ for (const name of (process.env.BROWSERS ?? "chromium,firefox,webkit").split(","
             }
             assert.deepEqual(page.errors, []);
           });
+        }
+
+        // That an element takes no events is said of it too: it may be the one that was
+        // to take another's, or have had what a script took away.
+        const strip = () => ["data-on", "data-path"].forEach((name) => document.getElementById("one").removeAttribute(name));
+        for (const [what, { was, change, hears, picks }] of Object.entries({
+          "takes away the one before one that comes to take a click": { was: { send: false, flag: false }, change: { flag: true }, hears: () => document.getElementById("one").remove(), picks: [9, 2] },
+          "takes away one that takes it, as the next comes to": { was: { send: true, flag: false }, change: { send: false, flag: true }, hears: () => document.getElementById("one").remove(), picks: [9, 2] },
+          "has one take none, as the view does": { was: { send: true, flag: true }, change: { send: false }, hears: () => document.getElementById("one").removeAttribute("data-on"), picks: [9, 2] },
+          "has one take none, that is to be markup": { was: { send: true, flag: true }, change: { label: "markup" }, hears: strip, picks: [9, 2] },
+          "has one take none, that takes it yet": { was: { send: true, flag: false }, change: {}, hears: strip, picks: [1, 9] },
+          "has one that takes none take it": { was: { send: false, flag: true }, change: {}, hears: () => Object.assign(document.getElementById("one").dataset, document.getElementById("two").dataset), picks: [9, 2] },
+        })) {
+          test(`an element that, told of a change, ${what}: clicks go where the view says`, async (t) => {
+            const page = await open(t, mode);
+            await shown(page, { scene: "handed", label: "button", n: 0, ...was }, {}, {});
+            const wrong = await page.evaluate(`(async () => {
+              heard = () => { heard = () => {}; (${hears})(); };
+              await show(${JSON.stringify({ n: 1, ...change })});
+              return wrong();
+            })()`);
+            assert.equal(wrong, null);
+            for (const [i, id] of ["one", "two"].entries()) {
+              await page.evaluate(() => (document.getElementById("picked").textContent = ""));
+              await page.locator("#" + id).click();
+              await page.locator("#picked", { hasText: new RegExp(`^${picks[i]}$`) }).waitFor();
+            }
+            assert.deepEqual(page.errors, []);
+          });
+        }
+
+        // Where things are once it is done says nothing of what came after what then.
+        for (const [what, moves] of Object.entries({
+          "goes to the end of the view": (el) => document.getElementById("scene").append(el),
+          "goes elsewhere on the page": (el) => document.body.append(el),
+          "has what holds it go to the end": (el) => document.getElementById("scene").append(el.parentNode),
+          "has that go to the start": () => document.getElementById("scene").prepend(document.getElementById("after")),
+        })) {
+          for (const first of [true, false]) {
+            test(`an element that, told of a change, writes after it and ${what}, ${first ? "first" : "last"}: that is right in the same view`, async (t) => {
+              const page = await open(t, mode);
+              await shown(page, { scene: "amid", n: 0 }, {}, {});
+              const got = await page.evaluate(`(async () => {
+                const ids = ["early", "after", "pick", "field"];
+                const were = ids.map((id) => document.getElementById(id));
+                document.getElementById("field").focus();
+                heard = (el) => {
+                  heard = () => {};
+                  if (${first}) (${moves})(el);
+                  document.getElementById("after").title = "theirs";
+                  document.getElementById("after").firstChild.nodeValue = "theirs";
+                  // Alone where it is what moves: this one would have that right too.
+                  if (${what !== "has that go to the start"}) document.getElementById("pick").disabled = true;
+                  if (!${first}) (${moves})(el);
+                };
+                await show({ n: 1 });
+                const [after, pick] = ["after", "pick"].map((id) => document.getElementById(id));
+                const now = [after.title, after.firstChild.nodeValue, pick.disabled, document.activeElement.id, ids.filter((id, i) => document.getElementById(id) !== were[i])];
+                await show();
+                return [now, wrong()];
+              })()`);
+              assert.deepEqual(got, [["fixed", "later", false, "field", []], null]);
+              assert.deepEqual(page.errors, []);
+            });
+          }
         }
 
         // Having that right is no reason for those beside one that took itself away to
