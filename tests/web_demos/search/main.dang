@@ -15,8 +15,11 @@ let done = early.answer(2, found)
 assert { !done.html.contains("disabled") and done.html.contains("7 found") }
 assert { done.html.contains("posts unavailable") and done.html.contains("greeting unavailable") }
 
-# A later page failure doesn't replace the search's own error, either.
-let failed = pending.answer(2, '{"data":null,"errors":[{"message":"search unavailable"}]}').answer(3, noPosts)
+# A later page failure doesn't replace the search total or its own error.
+let late = pending.answer(2, found).answer(3, noPosts)
+assert { late.html.contains("7 found") and late.html.contains("posts unavailable") }
+let noSearch = '{"data":null,"errors":[{"message":"search unavailable"}]}'
+let failed = pending.answer(2, noSearch).answer(3, noPosts)
 assert { failed.html.contains("search unavailable") and failed.html.contains("posts unavailable") }
 let lastPage = '{"data":{"f0":{"posts":[],"pageInfo":{"hasNextPage":false,"endCursor":null}}}}'
 let retried = failed.dispatch(FinderApp.More).answer(4, lastPage)
