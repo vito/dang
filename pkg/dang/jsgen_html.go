@@ -170,9 +170,12 @@ func (g *jsGen) memoCall(fn *jsFn, sc *jsScope, n Node) string {
 	s, _ := n.(*Select)
 	c, _ := n.(*FunCall)
 	if c != nil {
-		if d := g.calledDecl(fn, sc, c); d != nil && declFunc(d) == f {
+		// Compare the declaration itself. An unrelated local assignment
+		// can still select the ordinary function-value calling convention.
+		if d := g.calledDecl(fn, sc, c); d != nil && d.kind == jsDeclFunc && funcBase(d.node.(*FieldDecl).funDecl()) == f {
 			g.use(d)
-			return invoke(d.js, g.calleeArgs(fn, sc, c, paramNames(f.Inferred), g.typesFor(sc, c, f, nil)))
+			ft := jsFnType(c.Fun.GetInferredType())
+			return invoke(d.js, g.calleeArgs(fn, sc, c, paramNames(ft), g.typesFor(sc, c, declFunc(d), ft)))
 		}
 		s, _ = c.Fun.(*Select)
 	}

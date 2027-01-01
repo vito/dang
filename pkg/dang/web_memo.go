@@ -6,6 +6,20 @@ import (
 	"github.com/vito/dang/v2/pkg/hm"
 )
 
+// An unqualified import aliases the exporting module's binding in JS.
+// Resolve that indirection, but not a copy made with let f = &helper.
+func declarationFrame(frame TypeScope, name string) TypeScope {
+	if frame != nil {
+		if origin, ok := frame.LocalValueOrigin(name); ok && origin.IsUnqualifiedImport() && len(origin.ImportNames) == 1 {
+			module, _ := frame.LocalNamedType(origin.ImportNames[0])
+			if declared := importedModuleDeclarations(module); declared != nil {
+				return declared
+			}
+		}
+	}
+	return frame
+}
+
 // Check just the marked calls, after inference: the bodies of helpers may
 // follow their callers. Use the JS backend's index of concrete declarations
 // and stored fields, including file-local imports. No code generation here.
@@ -15,7 +29,7 @@ func checkMemoCalls(files []*FileBlock) error {
 	// Recheck imported marks too, now that we can see those assignments.
 	var sites []Node
 	imports := map[*dangModule]bool{}
-	written := map[*Effect]bool{}
+	written := map[effTarget]bool{}
 	var visit func(Node) bool
 	visit = func(n Node) bool {
 		if callDirective(n) != nil {
@@ -31,9 +45,7 @@ func checkMemoCalls(files []*FileBlock) error {
 			}
 		case *Reassignment:
 			if s, ok := x.Target.(*Symbol); ok {
-				if e := effectOf(s.GetInferredType()); e != nil {
-					written[e] = true
-				}
+				written[effTarget{x.writeFrame, s.Name}] = true
 			}
 		}
 		return true
@@ -56,29 +68,31 @@ func checkMemoCalls(files []*FileBlock) error {
 		htmlLib:   html,
 		view:      html.decls["View"].node.(*InterfaceDecl).Inferred,
 		element:   html.decls["Element"].node.(*ObjectDecl).Inferred,
-		functions: map[*Effect]*jsDecl{},
+		functions: map[effTarget]*jsDecl{},
 		seen:      map[*FunctionBase]bool{},
 		dataTypes: map[*Type]bool{},
 	}
 	for _, m := range g.modules {
+		// The emitter's moduleAssigns also includes locals. For this
+		// proof declFunc must exclude only writes to the actual slot.
+		m.assigned = map[string]bool{}
 		for _, d := range m.order {
 			if d.kind != jsDeclFunc {
 				continue
 			}
 			f := declFunc(d)
-			if f == nil || f.effects == nil {
+			if f == nil || f.declFrame == nil {
 				continue
 			}
-			// The signature carries its declaration's token through
-			// instantiation. Its effect *summary* proves nothing here.
-			if written[f.effects.latent] {
+			slot := effTarget{f.declFrame, d.name}
+			if written[slot] {
 				if m == html {
 					return NewInferError(fmt.Errorf("@memoize cannot rely on HTML: %s is reassigned", d.name), callDirective(sites[0]))
 				}
 				m.assigned[d.name] = true
 				continue
 			}
-			p.functions[f.effects.latent] = d
+			p.functions[slot] = d
 		}
 	}
 	for _, n := range sites {
@@ -103,7 +117,7 @@ type memoProof struct {
 	*jsGen
 	htmlLib       *jsModule
 	view, element *Type
-	functions     map[*Effect]*jsDecl
+	functions     map[effTarget]*jsDecl
 	// In each traversal, false while checking, true when proved.
 	seen      map[*FunctionBase]bool
 	dataTypes map[*Type]bool
@@ -126,21 +140,16 @@ func (p *memoProof) site(n Node) error {
 			return fmt.Errorf("expected a direct call without a block")
 		}
 		argc = len(c.Args)
-		if d := p.functions[effectOf(c.Fun.GetInferredType())]; d != nil {
-			// A function value can carry the same signature. Check its
-			// binding too; lowering requires this very declaration again.
-			var name string
-			switch fun := c.Fun.(type) {
-			case *Symbol:
-				name = fun.Name
-			case *Select:
-				if scope, ok := baseType(fun.Receiver.GetInferredType()).(TypeScope); ok && importedModuleDeclarations(scope) != nil {
-					name = fun.Field.Name
-				}
+		var slot effTarget
+		switch fun := c.Fun.(type) {
+		case *Symbol:
+			slot = effTarget{c.CallDirective.memoFrame, fun.Name}
+		case *Select:
+			if scope, ok := baseType(fun.Receiver.GetInferredType()).(TypeScope); ok {
+				slot = effTarget{importedModuleDeclarations(scope), fun.Field.Name}
 			}
-			if name != d.name {
-				return fmt.Errorf("call %s directly, not through a function value", d.name)
-			}
+		}
+		if d := p.functions[slot]; d != nil {
 			if err := p.function(d.file, nil, d.name, declFunc(d), argc); err != nil {
 				return err
 			}
@@ -164,7 +173,7 @@ func (p *memoProof) site(n Node) error {
 			}
 		}
 	}
-	return fmt.Errorf("expected a fixed module function or a method on concrete immutable data")
+	return fmt.Errorf("expected a fixed module function called directly or a method on concrete immutable data")
 }
 
 // The only values that can be supplied to the builder. No stored blocks,

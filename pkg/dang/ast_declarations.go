@@ -54,6 +54,7 @@ type FunctionBase struct {
 	owners map[hm.TypeVariable]*rigidOwner
 
 	InferredScope TypeScope
+	declFrame     TypeScope // enclosing frame, before binding parameters
 
 	// ExpectedReturnType is set by checkArgumentType for bidirectional type inference
 	ExpectedReturnType hm.Type
@@ -521,6 +522,7 @@ func (f *FunctionBase) inferFunctionType(ctx context.Context, env hm.Env, fresh 
 		ctx = withoutTypeBody(ctx)
 	}
 	// Clone environment for closure semantics
+	f.declFrame = envFrame(env)
 	newEnv := env.Clone()
 	f.declared = nil
 	f.enclosingVars = weakScope(ctx)
@@ -913,6 +915,7 @@ type Reassignment struct {
 	// targetType is set during inference to the static type of the target,
 	// which a list built by `+=` records its element type from.
 	targetType hm.Type
+	writeFrame TypeScope // the binding written by a direct assignment
 
 	// addendAs is set where `+=` made the functions of the list added the
 	// target's function type (see BinaryOperator.rightAs).
@@ -966,6 +969,9 @@ func (r *Reassignment) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) 
 		targetType, err := inferNodeWithoutAutoCall(targetCtx, env, fresh, r.Target)
 		if err != nil {
 			return nil, err
+		}
+		if sym, ok := r.Target.(*Symbol); ok {
+			r.writeFrame = declarationFrame(resolveBinding(env, sym.Name), sym.Name)
 		}
 		if err := r.checkReadOnlyFieldWrite(); err != nil {
 			return nil, err
@@ -2053,6 +2059,7 @@ type DirectiveApplication struct {
 	Args        []Keyed[Node]
 	IsPrefix    bool // True if directive appeared before the name (prefix position)
 	OnCall      bool
+	memoFrame   TypeScope     // binding of an unqualified callee
 	memoBuilder *FunctionBase // exact declaration proved safe at this call
 	Loc         *SourceLocation
 

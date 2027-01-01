@@ -126,6 +126,7 @@ func (c *FunCall) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.T
 			}
 			if sym, ok := c.Fun.(*Symbol); ok {
 				frame := resolveBinding(env, sym.Name)
+				d.memoFrame = declarationFrame(frame, sym.Name)
 				if frame != nil && !isTopLevelFrame(frame, topLevelFrameFrom(ctx)) && !localValueBindingIsUnqualifiedImport(frame, sym.Name) {
 					return nil, NewInferError(fmt.Errorf("@memoize requires a direct module call or an explicit method receiver"), d)
 				}

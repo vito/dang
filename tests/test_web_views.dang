@@ -85,7 +85,28 @@ type Entry {
   pick(label: String!): Element[String!]! { button(label, onClick: title) }
 }
 
-caption(entry: Entry!): Element[String!]! { p(entry.title) }
+caption(entry: Entry!): Element[String!]! { p(heading(entry)) }
+
+heading(entry: Entry!): String! { entry.title }
+
+# Writes to copies and unrelated names don't replace either function.
+type Article {
+  heading: String!
+
+  rename(s: String!): Article! { heading = s; self }
+}
+
+alternate(entry: Entry!): Element[String!]! { p("other") }
+
+copies(entry: Entry!): String! {
+  let f = &caption
+  f = &alternate
+  let caption = "before"
+  caption = f(entry).render
+  caption
+}
+
+assert { copies(Entry("copy")) == "<p>other</p>" }
 
 choice(label: String!, value: String!): View[String!]! { button(label, onClick: value) }
 

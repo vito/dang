@@ -180,7 +180,7 @@ let probe = panel(["x"]) @memoize`, "call to print"},
 func TestCheckMemoImport(t *testing.T) {
 	// The builder itself stays fixed, but a call inside it would now
 	// print. Checking only the module containing the mark would miss it.
-	dir := writeApp(t, map[string]string{
+	files := map[string]string{
 		"app/dang.toml": "[imports.Lib]\npath = \"../lib\"\n",
 		"lib/main.dang": `import HTML
 import Web
@@ -199,11 +199,23 @@ type App implements Component[String!] {
   view: View[String!]! { Lib.show("x") }
 }
 let app = start(App)
-display = &other
 `,
-	})
-	for _, run := range commands {
+	}
+	app := files["app/main.dang"]
+	dir := writeApp(t, with(files, "app/main.dang", app+`display = &other`))
+	copyDir := writeApp(t, with(files, "app/main.dang", app+`
+let display = &Lib.display
+display = &other
+let leaf = &text
+leaf = &text
+let a = panel("a") @memoize
+let b = Lib.panel("b") @memoize
+`))
+	for name, run := range commands {
 		refuses(t, run(t, dir), "@memoize", "display")
+		if err := run(t, copyDir); err != nil {
+			t.Errorf("%s rejected writes to copies: %v", name, err)
+		}
 	}
 }
 
