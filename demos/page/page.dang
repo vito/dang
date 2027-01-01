@@ -38,9 +38,9 @@ here: Task[Here!]! {
 }
 
 """
-The task going to what the address's fragment names, once the page shows the
-view it was emitted with: for what came too late for the browser to. Emit it with
-each view that may be the first to have it. It answers whether it went there.
+The task going to what the address's fragment names, if it arrived too late for
+the browser. Emit the command from reveal.attempt or reveal.result with each
+view that may be the first to have it. It answers whether it went there.
 
 It goes once a page load, after here. It doesn't if there is no fragment, on Back,
 Forward or a reload, whose position is the browser's, or if the page was scrolled

@@ -69,9 +69,9 @@ focusOn(selector: String!): Task[String!]! {
 """
 The task waiting for the focus to leave the first element matching selector,
 and what is in it, by Tab or by a click elsewhere. It answers once, true, and is
-for closing what was opened: emit it with each opening, after what puts the focus
-in. If something else has the focus by then, it has left. Leaving for another
-window isn't leaving it.
+for closing what was opened: emit the command from attempt or result with each
+opening, after what puts the focus in. If something else has the focus by then,
+it has left. Leaving for another window isn't leaving it.
 
 An element has one waiting at a time: another answers the one before, false. It
 goes with the page, or with the element, unanswered. With dang serve --server, an

@@ -901,23 +901,41 @@ and Back show something else.
 
 `Page.here` reads the address: its parameters, its fragment, and whether the
 visitor is `returning`, by Back, Forward or a reload. Start with it, and ask for
-what the address says once it answers:
+what the address says once it answers. Here `read` checks the status and
+decodes the listing as in [#web-http]:
 
 ```dang
+union Msg {
+  Start
+  Arrived { here: Here! }
+  Listed { listing: Listing! }
+  Failed { message: String! }
+}
+
 type Search implements Component[Msg!] {
   here: Here = null
+  status: String! = "Looking…"
 
   update(msg: Msg!): Search! {
     case (msg) {
-      s: Start! => { emit Page.here.map { h => Arrived(h) } }
+      s: Start! => {
+        emit Page.here.attempt(onSuccess: Arrived, onError: { e => Failed(e.message) })
+      }
       a: Arrived! => {
         here = a.here
-        emit HTTP.get("/api/sightings", query: ["place": [a.here.param("place") ?? ""]]).map { … }
+        let place = a.here.param("place") ?? ""
+        emit HTTP.get("/api/sightings", query: ["place": [place]]).map { res => read(res) }.attempt(
+          onSuccess: Listed,
+          onError: { e => Failed(e.message) },
+        )
       }
-      # …
+      l: Listed! => { status = "${l.listing.sightings.length} found" }
+      f: Failed! => { status = f.message }
     }
     self
   }
+
+  view: View[Msg!]! { p(status, role: "status") }
 }
 
 let app = start(Search, init: Start)
@@ -928,9 +946,10 @@ the app reads them on the page that loads. What is typed and not sent is in no
 address, and goes when the page is left.
 
 **A fragment names what isn't there yet,** when a list comes after the page has
-loaded: the browser looked for it, and gave up. Emit `Page.reveal` with the view
-that has the list. It goes there once a load, unless the visitor has scrolled by
-then, or is returning. If nothing has that id it is an error to rescue: say so.
+loaded: the browser looked for it, and gave up. Emit `Page.reveal.attempt(...)`
+with the view that has the list. It goes there once a load, unless the visitor
+has scrolled by then, or is returning. If nothing has that id, tell the visitor:
+handle the failure in `onError`, or with `Err` if using `Page.reveal.result`.
 
 **On Back, a browser returns to where the visitor was as the page loads,** with the
 list still to come. If the page is short then, that is at its top. So give the list
@@ -1005,9 +1024,9 @@ type Steps implements Component[Msg!] {
 let app = start(Steps, init: Start)
 ```
 
-- **Show what the page says, never what was asked for.** The address is changed when
-  `push` answers, and may not be: it is an error to rescue if it is of another page,
-  or another path of this one, which `push` can't go to, or if the browser refuses.
+- **Show what the page says, never what was asked for.** The address changes when
+  `push` succeeds. Handle failure in `onError` or `Err`: `push` can't go to another
+  page or path, and the browser can refuse a change.
 - **A second click can come before `push` answers,** with `--server`. Counted from
   what is shown, it asks for the same address again, and then one Back does nothing.
   Count from what was asked for last, as `demos/web/steps` does, or ignore it.
@@ -1021,8 +1040,8 @@ let app = start(Steps, init: Start)
   shows the view that was left, and loses it if the one there is then is shorter:
   in every browser with `--server`, and in some compiled to JS. Where the position
   matters, use a link that loads the page.
-- **`push` scrolls nowhere,** whatever the fragment. Emit `Layout.bringIntoView` once
-  it answers.
+- **`push` scrolls nowhere,** whatever the fragment. Once it succeeds, emit a
+  command such as `Layout.bringIntoView("#notes").attempt(...)`.
 - **Emit `begin` from the first message only,** which a page that is gone back to
   sends again.
 - **Two entries with one address are the same to the app.** Put in the address what
@@ -1045,8 +1064,8 @@ the view may be another.
   was opened.
 
 **Name an element by what it is,** `#row-12`, never by where: if it is gone, that is
-a `NotFoundError` to rescue, and no other is taken for it. **Number what you ask
-for,** and ignore an answer to a question the app is no longer asking, such as
+a `NotFoundError` for `onError` or `Err`, and no other is taken for it. **Number
+what you ask for,** and ignore an answer to a question the app is no longer asking, such as
 where a menu fits that has been closed. No element is ever an answer: the app gets
 numbers and text.
 
@@ -1257,7 +1276,7 @@ let renaming(id: ID!): Cmd[Msg!]! {
   send(rename(id, "Grace")).map { u => u!.name }.attempt(onSuccess: Renamed, onError: { e => Failed(e.message) })
 }
 
-# The same, with the block written: Web's mutate sends what its block describes.
+# The same, with the block written: mutate makes a task of what its block describes.
 let removing(id: ID!): Cmd[Msg!]! {
   mutate { Mutation.deleteUser(id: id) }.attempt(onSuccess: { gone => Removed(id) }, onError: { e => Failed(e.message) })
 }
@@ -1279,7 +1298,7 @@ a property of the hosts, which the app can't lose:
 - a runtime hands its host each command once, with the step that emitted it, and the page performs it once: re-rendering a view performs nothing
 - compiled to JS, the page posts the request to the proxy in one `fetch`, never tried again. A browser may post it again by itself, where it finds the connection cut; the post is keyed by the command, and the proxy answers one made again as the first, sending nothing. Two commands are two requests, alike as they may be: `--graphql-ttl` keeps no mutation's response. A page that goes away leaves its mutation to finish. Relaying one makes it forget what it keeps of that import's queries, so a query chained on a mutation reads what it wrote
 - with `--server`, the client posts the command's id and the server sends the request the runtime holds for it. Asked for the same id again (by a page whose connection was cut before the reply, or one restored from the browser's cache), the server sends nothing: the command is answered already, or its request went and its answer failed, which is an error. A request that went has its answer dispatched even if the page left meanwhile, so the visitor's runtime knows what came of it. A client can't answer a mutation itself
-- nothing in Web sends a request again, and nothing that refetches could be given a mutation: `fetch` takes no `Mutation`, and only `fetch` and `send` make a GraphQL command. The runtime refuses a `graphql` command built by hand (`Cmd("graphql", "query", args: m.request)`), the same on both hosts, and a host sends the request `fetch` or `send` put in a command, whatever its `args` say
+- nothing in Web sends a request again, and nothing that refetches could be given a mutation: `fetch` takes no `Mutation`, and only tasks from `fetch` and `send` carry a valid GraphQL command. The runtime refuses a `graphql` command built by hand (`Cmd("graphql", "query", args: m.request)`), the same on both hosts, and a host sends the request `fetch` or `send` put in a command, whatever its `args` say
 - no host retries a failed request. The only re-sending underneath is HTTP's own, of a request the import provably never received
 
 What it does **not** cover:
