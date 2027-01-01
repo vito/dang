@@ -16,7 +16,7 @@ interface Component[m] {
   """
   The component after msg. Whatever else msg calls for (storing something,
   focusing an input, ...) it emits as commands for the host to perform; a
-  command's answer comes back as another message.
+  command can turn its answer into another message.
   """
   update(msg: m): Component[m]! emits Cmd[m]!
 
@@ -173,6 +173,7 @@ type Runtime[m] {
     checked: Boolean!,
     key: String!,
   ): Runtime[m]! {
+    completion = null
     let e = Event(type, value: value, checked: checked, key: key)
     let h = if (seen == null) { null } else { handlerIn(seen, parsePath(path), e) }
     if (h == null) {
@@ -218,27 +219,55 @@ type Runtime[m] {
   nothing.
   """
   answer(id: Int!, result: String!): Runtime[m]! {
+    completion = null
     let s = pending.find { s => s.id == id }
     if (s == null) {
+      completion = ""
       # The last step's commands were performed already.
       sent = []
       self
     } else {
       pending = pending.reject { p => p.id == id }
       let c = s.cmd
+      let work = c.ignored
+      if (work != null) { return finish(work, result) }
       if (c.chained) {
         # The answer makes the next command (see Cmd.andThen), sent as if
         # update had emitted it; the view stays as it is.
         let following = c.next(result) rescue {
           e: Error! => return dispatch(c.fail(e))
         }
-        let s = Sent(nextId, hosted(following))
-        sent = [s]
-        if (s.cmd.answers) { pending += [s] }
-        nextId += 1
-        self
+        follow(following)
       } else {
         dispatch(c.respond(result))
+      }
+    }
+  }
+
+  let follow(following: Cmd[m]!): Runtime[m]! {
+    let s = Sent(nextId, hosted(following))
+    sent = [s]
+    if (s.cmd.answers) { pending += [s] }
+    nextId += 1
+    self
+  }
+
+  # A completion without a message: empty for success, otherwise a console
+  # report. Don't log arguments or error text: either can contain private data.
+  completion: String = null
+
+  let finish(work: Cmd[Boolean!]!, result: String!): Runtime[m]! {
+    sent = []
+    completion = ""
+    if (work.chained) {
+      follow(discarding(work.next(result)))
+    } else {
+      work.respond(result)
+      self
+    } rescue {
+      e: Error! => {
+        completion = "discarded task failed: ${work.module}.${work.name}"
+        self
       }
     }
   }
@@ -280,6 +309,7 @@ type Runtime[m] {
   """
   step(msg: m): Runtime[m]! {
     sent = []
+    completion = null
     faults = []
     let next = advance(msg)
     next.tree = next.app.view
@@ -317,6 +347,7 @@ type Runtime[m] {
   deliver(id: Int!, signals: String!): Runtime[m]! {
     let got: [WireSignal!]! = JSON.decode(signals)
     sent = []
+    completion = null
     faults = []
     let r = self
     let handled = false

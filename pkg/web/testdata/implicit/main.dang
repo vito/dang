@@ -8,9 +8,11 @@ import Web
 type Implicit {}
 type Explicit {}
 type Version {}
+type Follow {}
+type Failed { error: Error! }
 type Named { by: String!; name: String! }
 type Versioned { version: String! }
-union Msg = Implicit | Explicit | Version | Named | Versioned
+union Msg = Implicit | Explicit | Version | Named | Versioned | Follow | Failed
 
 type Pair implements Component[Msg!] {
   lines: [String!]! = []
@@ -18,16 +20,28 @@ type Pair implements Component[Msg!] {
   update(msg: Msg!): Pair! {
     case (msg) {
       i: Implicit! => {
-        emit fetch(primaryUser.{{name}}).map { u => Named("implicit", u.name) }
+        emit fetch(primaryUser.{{name}}).attempt(
+          onSuccess: { u => Named("implicit", u.name) },
+          onError: Failed,
+        )
       }
       e: Explicit! => {
-        emit query { primaryUser.{{name}} }.map { u => Named("explicit", u.name) }
+        emit query { primaryUser.{{name}} }.attempt(
+          onSuccess: { u => Named("explicit", u.name) },
+          onError: Failed,
+        )
       }
       v: Version! => {
         # Held, then fetched: a leaf, with no block anywhere.
         let q = serverInfo.version
-        emit fetch(q).map { version => Versioned(version) }
+        emit fetch(q).attempt(onSuccess: Versioned, onError: Failed)
       }
+      f: Follow! => {
+        emit Web.fetch(primaryUser.{{id}}).andThen { u =>
+          Web.fetch(user(id: u.id).{{name}})
+        }.map { u => u!.name }.attempt(onSuccess: { n => Named("chain", n) }, onError: Failed)
+      }
+      f: Failed! => { lines += [f.error.message] }
       n: Named! => { lines += ["${n.by}: ${n.name}"] }
       d: Versioned! => { lines += ["version ${d.version}"] }
     }
@@ -39,6 +53,7 @@ type Pair implements Component[Msg!] {
       button("Implicit", onClick: Implicit),
       button("Explicit", onClick: Explicit),
       button("Version", onClick: Version),
+      button("Follow", onClick: Follow),
       ul { lines.map { l => li(l) } },
     ]}
   }

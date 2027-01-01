@@ -584,12 +584,12 @@ func useIt(ctx context.Context, kind string, n SourceLocatable) string {
 		return "it only describes what to do: match which it is with `case`, and `emit` the command, or fetch or send the request"
 	}
 	if isWebTarget(ctx) {
-		describes, web, perform := "it only describes a request", "match which it is with `case`, and `emit fetch(...)` the query, or `emit send(...)` the mutation", "perform"
+		describes, web, perform := "it only describes a request", "match which it is with `case`, and `emit fetch(...).result { r => ... }` the query, or `emit send(...).result { r => ... }` the mutation", "perform"
 		switch kind {
 		case "query":
-			describes, web, perform = "a query only describes a read", "fetch it, `emit fetch(...).map { data => ... }`", "fetch"
+			describes, web, perform = "a query only describes a read", "fetch it, `emit fetch(...).attempt(onSuccess: ..., onError: ...)`", "fetch"
 		case "mutation":
-			describes, web, perform = "a mutation only describes a change", "send it, `emit send(...).map { data => ... }`", "send"
+			describes, web, perform = "a mutation only describes a change", "send it, `emit send(...).attempt(onSuccess: ..., onError: ...)`", "send"
 		}
 		switch a := adviceFor(ctx, n); {
 		case a.config != "":

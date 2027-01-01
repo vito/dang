@@ -19,13 +19,13 @@ func TestPitfalls(t *testing.T) {
 	// A file importing no Web is told to hand a query or a mutation on, for
 	// the host to send; one importing Web, to emit it with Web's fetch or
 	// send.
-	const queryAsData = "  hint: on the web target this is a query, not its data: nothing is sent until a host fetches it, so return the query or pass it on, and compute with its data where it is fetched (a web app imports Web and emits `fetch(...)`)\n" +
+	const queryAsData = "  hint: on the web target this is a query, not its data: nothing is sent until a host fetches it, so return the query or pass it on, and compute with its data where it is fetched (a web app imports Web and emits `fetch(...).result { r => ... }`)\n" +
 		"  docs: https://danglang.org/web-apps#graphql-on-the-web-target\n"
-	const mutationAsData = "  hint: on the web target this is a mutation, not its data: nothing is sent until a host performs it, once, so return the mutation or pass it on, and use its data where it is sent (a web app imports Web and emits `send(...)`)\n" +
+	const mutationAsData = "  hint: on the web target this is a mutation, not its data: nothing is sent until a host performs it, once, so return the mutation or pass it on, and use its data where it is sent (a web app imports Web and emits `send(...).result { r => ... }`)\n" +
 		"  docs: https://danglang.org/web-apps#web-mutations\n"
-	const queryAsDataWithWeb = "  hint: on the web target this is a query, not its data: nothing is sent until a host fetches it, e.g. `emit fetch(...).map { data => ... }`\n" +
+	const queryAsDataWithWeb = "  hint: on the web target this is a query, not its data: nothing is sent until a host fetches it, e.g. `emit fetch(...).attempt(onSuccess: ..., onError: ...)`\n" +
 		"  docs: https://danglang.org/web-apps#graphql-on-the-web-target\n"
-	const mutationAsDataWithWeb = "  hint: on the web target this is a mutation, not its data: nothing is sent until a host performs it, once, e.g. `emit send(...).map { data => ... }`\n" +
+	const mutationAsDataWithWeb = "  hint: on the web target this is a mutation, not its data: nothing is sent until a host performs it, once, e.g. `emit send(...).attempt(onSuccess: ..., onError: ...)`\n" +
 		"  docs: https://danglang.org/web-apps#web-mutations\n"
 	const heldMutation = "  hint: select the data where the mutation is called, `Mutation.f(...).{{ ... }}` or `.id`, or describe it and send it once, `GraphQL.send(GraphQL.mutation { ... })`\n" +
 		"  docs: https://danglang.org/interop#graphql-mutations\n"

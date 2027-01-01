@@ -14,7 +14,7 @@ type Entry {
 union Msg {
   Choose { topic: String! }
   Heard { topic: String!; signal: Signal! }
-  Snapshot { topic: String!; epoch: Int!; entry: Entry! }
+  Snapshot { topic: String!; epoch: Int!; outcome: Result[Entry!]! }
 }
 
 type Feed {
@@ -32,8 +32,8 @@ type Feed {
 
   refresh: Feed! emits Cmd[Msg!]! {
     emit hostCommand("./feed.mjs", "snapshot", {{topic}}, rendered: false) { r =>
-      Snapshot(topic, epoch, r :: Entry!)
-    }
+      r :: Entry!
+    }.result { r => Snapshot(topic, epoch, r) }
     self
   }
 
@@ -77,7 +77,13 @@ type Feed {
           }
         }
       }
-      s: Snapshot! => if (s.topic == topic and s.epoch == epoch) { apply(s.entry) } else { self }
+      s: Snapshot! => {
+        if (s.topic != topic or s.epoch != epoch) { return self }
+        case (s.outcome) {
+          ok: Ok[Entry!]! => apply(ok.value)
+          err: Err! => { status = err.error.message; self }
+        }
+      }
       else => self
     }
   }

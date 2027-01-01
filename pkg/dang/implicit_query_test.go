@@ -109,7 +109,7 @@ var ansiCodes = regexp.MustCompile("\x1b\\[[0-9;]*m")
 
 // queryAsDataHint is the hint of a file that imports no Web, as a library
 // doesn't (see webAdvice).
-const queryAsDataHint = "hint: on the web target this is a query, not its data: nothing is sent until a host fetches it, so return the query or pass it on, and compute with its data where it is fetched (a web app imports Web and emits `fetch(...)`)"
+const queryAsDataHint = "hint: on the web target this is a query, not its data: nothing is sent until a host fetches it, so return the query or pass it on, and compute with its data where it is fetched (a web app imports Web and emits `fetch(...).result { r => ... }`)"
 
 // On the web target a GraphQL expression outside a query block is one: the
 // same Query as the block with the same body, of the same type, in both
@@ -288,7 +288,7 @@ print(GraphQL.run(userQuery("ann"))!.status)
 func TestTargetIsDeclared(t *testing.T) {
 	const reads = "users.{{name}}.map { u => u.name }.join(\", \")"
 	for name, script := range map[string]string{
-		"a script importing Web": "import HTML\nimport Web\nimport Test\n\nlet c = saveItem(\"k\", \"v\") :: Cmd[String!]!\nprint(" + reads + ")\n",
+		"a script importing Web": "import HTML\nimport Web\nimport Test\n\nlet c = saveItem(\"k\", \"v\").discard :: Cmd[String!]!\nprint(" + reads + ")\n",
 		"a binding named app":    "import Test\n\nlet app = true\nprint(" + reads + ")\n",
 		"a function named app":   "import Test\n\npub app: String! {\n  " + reads + "\n}\n\nprint(app)\n",
 		"a library's reads":      "import Users\n\nprint(listUsers.join(\", \"))\n",
@@ -491,7 +491,7 @@ func TestStdModulesHaveOneTarget(t *testing.T) {
 
 	endpoint, _ := usersServer(t)
 	script := "import HTML\nimport Web\nimport Test\n\nlet c = fetch(GraphQL.query { users.{{name}} })\nprint(users.{{name}}.length)\n"
-	app := "import HTML\nimport Web\nimport Test\n\npub update(msg: String!): String! emits Cmd[String!]! {\n  emit fetch(users.{{name}}).map { us => us[0]!.name }\n  msg\n}\n"
+	app := "import HTML\nimport Web\nimport Test\n\npub update(msg: String!): String! emits Cmd[String!]! {\n  emit fetch(users.{{name}}).map { us => us[0]!.name }.attempt(onSuccess: { s => s }, onError: { e => e.message })\n  msg\n}\n"
 	ctx := WithStdModuleCache(context.Background(), &sync.Map{})
 	for range 2 {
 		var out bytes.Buffer

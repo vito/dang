@@ -3,6 +3,9 @@ import Web
 
 # A command bound to a local nothing reads.
 update(msg: String!): String! emits Cmd[String!]! {
-  let c = fetch(users.{{name}}).map { us => us[0]!.name }
+  let c = fetch(users.{{name}}).map { us => us[0]!.name }.attempt(
+    onSuccess: { s => s },
+    onError: { e => e.message },
+  )
   msg
 }

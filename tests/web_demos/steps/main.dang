@@ -7,9 +7,9 @@ import Web
 # tests/browser/page.test.mjs has it for real.
 
 # None waits for a view: the address is there without one.
-let pushed = History.push("?step=2")
+let pushed = History.push("?step=2").result { r => r }
 assert { pushed.name == "push" and !pushed.rendered and pushed.args == '{"to":"?step=2"}' }
-assert { !History.replace("?").rendered }
+assert { !History.replace("?").result { r => r }.rendered }
 
 let address(text: String!, step: String): String! {
   let query: Map[[String!]!]! = if (step == null) { [:] } else { ["step": [step]] }

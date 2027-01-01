@@ -16,32 +16,32 @@ import (
 func TestWebInputs(t *testing.T) {
 	for name, tc := range map[string]struct{ update, want string }{
 		"input constructor in a mutation": {
-			update: `emit send(Mutation.createUser(input: CreateUserInput(name: msg, email: msg)).{{id}}).map { u => msg }`,
+			update: `emit send(Mutation.createUser(input: CreateUserInput(name: msg, email: msg)).{{id}}).map { u => msg }.attempt(onSuccess: { s => s }, onError: { e => e.message })`,
 		},
 		"input constructor in a query": {
-			update: `emit fetch(sortedUsers(sort: UserSort(field: NAME, direction: ASC)).{{name}}).map { us => msg }`,
+			update: `emit fetch(sortedUsers(sort: UserSort(field: NAME, direction: ASC)).{{name}}).map { us => msg }.attempt(onSuccess: { s => s }, onError: { e => e.message })`,
 		},
 		"qualified input constructor": {
-			update: `emit send(Mutation.updateUser(id: msg :: ID!, input: Test.UpdateUserInput(name: msg)).{{name}}).map { u => msg }`,
+			update: `emit send(Mutation.updateUser(id: msg :: ID!, input: Test.UpdateUserInput(name: msg)).{{name}}).map { u => msg }.attempt(onSuccess: { s => s }, onError: { e => e.message })`,
 		},
 		"bare enums in an input record": {
-			update: `emit fetch(sortedUsers(sort: {{field: NAME, direction: ASC}}).{{name}}).map { us => msg }`,
+			update: `emit fetch(sortedUsers(sort: {{field: NAME, direction: ASC}}).{{name}}).map { us => msg }.attempt(onSuccess: { s => s }, onError: { e => e.message })`,
 		},
 		"input record, bare nulls": {
-			update: `emit send(Mutation.updateUser(id: msg :: ID!, input: {{name: msg, email: null, age: null}}).{{name}}).map { u => msg }`,
+			update: `emit send(Mutation.updateUser(id: msg :: ID!, input: {{name: msg, email: null, age: null}}).{{name}}).map { u => msg }.attempt(onSuccess: { s => s }, onError: { e => e.message })`,
 		},
 		"input record, literal for nullable": {
-			update: `emit send(Mutation.createUser(input: {{name: msg, email: msg, age: 3}}).{{id}}).map { u => msg }`,
+			update: `emit send(Mutation.createUser(input: {{name: msg, email: msg, age: 3}}).{{id}}).map { u => msg }.attempt(onSuccess: { s => s }, onError: { e => e.message })`,
 		},
 		"input record, partial": {
-			update: `emit send(Mutation.updateUser(id: msg :: ID!, input: {{name: msg}}).{{name}}).map { u => msg }`,
+			update: `emit send(Mutation.updateUser(id: msg :: ID!, input: {{name: msg}}).{{name}}).map { u => msg }.attempt(onSuccess: { s => s }, onError: { e => e.message })`,
 		},
 		"input record, a required field left out": {
-			update: `emit send(Mutation.createUser(input: {{name: msg}}).{{id}}).map { u => msg }`,
+			update: `emit send(Mutation.createUser(input: {{name: msg}}).{{id}}).map { u => msg }.attempt(onSuccess: { s => s }, onError: { e => e.message })`,
 			want:   `missing field "email", which Test.CreateUserInput requires`,
 		},
 		"input record, a field of another type": {
-			update: `emit send(Mutation.createUser(input: {{name: msg, email: msg, age: msg}}).{{id}}).map { u => msg }`,
+			update: `emit send(Mutation.createUser(input: {{name: msg, email: msg, age: msg}}).{{id}}).map { u => msg }.attempt(onSuccess: { s => s }, onError: { e => e.message })`,
 			want:   `field "age": cannot use String! as Int`,
 		},
 	} {

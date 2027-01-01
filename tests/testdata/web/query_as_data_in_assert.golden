@@ -11,7 +11,7 @@ Error: block argument body has type GraphQL.Query[Boolean!]! but expected type B
    9 | assert { Test.isAdmin }
   10 | assert { admin }
      |
-     = hint: on the web target this is a query, not its data: nothing is sent until a host fetches it, so return the query or pass it on, and compute with its data where it is fetched (a web app imports Web and emits `fetch(...)`)
+     = hint: on the web target this is a query, not its data: nothing is sent until a host fetches it, so return the query or pass it on, and compute with its data where it is fetched (a web app imports Web and emits `fetch(...).result { r => ... }`)
      = docs: https://danglang.org/web-apps#graphql-on-the-web-target
 
 
@@ -26,7 +26,7 @@ Error: block argument body has type GraphQL.Query[Boolean!]! but expected type B
   10 | assert { admin }
   11 | assert { isAdmin == true }
      |
-     = hint: on the web target this is a query, not its data: nothing is sent until a host fetches it, so return the query or pass it on, and compute with its data where it is fetched (a web app imports Web and emits `fetch(...)`)
+     = hint: on the web target this is a query, not its data: nothing is sent until a host fetches it, so return the query or pass it on, and compute with its data where it is fetched (a web app imports Web and emits `fetch(...).result { r => ... }`)
      = docs: https://danglang.org/web-apps#graphql-on-the-web-target
 
 
@@ -41,7 +41,7 @@ Error: block argument body has type GraphQL.Query[Boolean!]! but expected type B
   11 | assert { isAdmin == true }
   12 | check { isAdmin }
      |
-     = hint: on the web target this is a query, not its data: nothing is sent until a host fetches it, so return the query or pass it on, and compute with its data where it is fetched (a web app imports Web and emits `fetch(...)`)
+     = hint: on the web target this is a query, not its data: nothing is sent until a host fetches it, so return the query or pass it on, and compute with its data where it is fetched (a web app imports Web and emits `fetch(...).result { r => ... }`)
      = docs: https://danglang.org/web-apps#graphql-on-the-web-target
 
 
@@ -56,7 +56,7 @@ Error: cannot compare GraphQL.Query[Boolean!]! with Boolean!: they are unrelated
   12 | check { isAdmin }
   13 | check { admin }
      |
-     = hint: on the web target this is a query, not its data: nothing is sent until a host fetches it, so return the query or pass it on, and compute with its data where it is fetched (a web app imports Web and emits `fetch(...)`)
+     = hint: on the web target this is a query, not its data: nothing is sent until a host fetches it, so return the query or pass it on, and compute with its data where it is fetched (a web app imports Web and emits `fetch(...).result { r => ... }`)
      = docs: https://danglang.org/web-apps#graphql-on-the-web-target
 
 
@@ -71,7 +71,7 @@ Error: block argument body has type GraphQL.Query[Boolean!]! but expected type B
   13 | check { admin }
   14 | assert {
      |
-     = hint: on the web target this is a query, not its data: nothing is sent until a host fetches it, so return the query or pass it on, and compute with its data where it is fetched (a web app imports Web and emits `fetch(...)`)
+     = hint: on the web target this is a query, not its data: nothing is sent until a host fetches it, so return the query or pass it on, and compute with its data where it is fetched (a web app imports Web and emits `fetch(...).result { r => ... }`)
      = docs: https://danglang.org/web-apps#graphql-on-the-web-target
 
 
@@ -86,7 +86,7 @@ Error: block argument body has type GraphQL.Query[Boolean!]! but expected type B
   14 | assert {
   15 |   if (admin.api == "Test") { continue isAdmin }
      |
-     = hint: on the web target this is a query, not its data: nothing is sent until a host fetches it, so return the query or pass it on, and compute with its data where it is fetched (a web app imports Web and emits `fetch(...)`)
+     = hint: on the web target this is a query, not its data: nothing is sent until a host fetches it, so return the query or pass it on, and compute with its data where it is fetched (a web app imports Web and emits `fetch(...).result { r => ... }`)
      = docs: https://danglang.org/web-apps#graphql-on-the-web-target
 
 
@@ -101,7 +101,7 @@ Error: continue type mismatch: expected Boolean!, inferred GraphQL.Query[Boolean
   16 |   true
   17 | }
      |
-     = hint: on the web target this is a query, not its data: nothing is sent until a host fetches it, so return the query or pass it on, and compute with its data where it is fetched (a web app imports Web and emits `fetch(...)`)
+     = hint: on the web target this is a query, not its data: nothing is sent until a host fetches it, so return the query or pass it on, and compute with its data where it is fetched (a web app imports Web and emits `fetch(...).result { r => ... }`)
      = docs: https://danglang.org/web-apps#graphql-on-the-web-target
 
 
@@ -116,7 +116,7 @@ Error: continue type mismatch: expected Boolean!, inferred GraphQL.Query[Boolean
   20 |   true
   21 | }
      |
-     = hint: on the web target this is a query, not its data: nothing is sent until a host fetches it, so return the query or pass it on, and compute with its data where it is fetched (a web app imports Web and emits `fetch(...)`)
+     = hint: on the web target this is a query, not its data: nothing is sent until a host fetches it, so return the query or pass it on, and compute with its data where it is fetched (a web app imports Web and emits `fetch(...).result { r => ... }`)
      = docs: https://danglang.org/web-apps#graphql-on-the-web-target
 
 
@@ -131,7 +131,7 @@ Error: block argument body has type [GraphQL.Query[Boolean!]!]! but expected typ
   23 | assert { [admin] }
   24 | 
      |
-     = hint: on the web target this is a query, not its data: nothing is sent until a host fetches it, so return the query or pass it on, and compute with its data where it is fetched (a web app imports Web and emits `fetch(...)`)
+     = hint: on the web target this is a query, not its data: nothing is sent until a host fetches it, so return the query or pass it on, and compute with its data where it is fetched (a web app imports Web and emits `fetch(...).result { r => ... }`)
      = docs: https://danglang.org/web-apps#graphql-on-the-web-target
 
 
@@ -145,5 +145,5 @@ Error: block argument body has type [GraphQL.Query[Boolean!]!]! but expected typ
               ^^^^^^^^^^^
   24 | 
      |
-     = hint: on the web target this is a query, not its data: nothing is sent until a host fetches it, so return the query or pass it on, and compute with its data where it is fetched (a web app imports Web and emits `fetch(...)`)
+     = hint: on the web target this is a query, not its data: nothing is sent until a host fetches it, so return the query or pass it on, and compute with its data where it is fetched (a web app imports Web and emits `fetch(...).result { r => ... }`)
      = docs: https://danglang.org/web-apps#graphql-on-the-web-target

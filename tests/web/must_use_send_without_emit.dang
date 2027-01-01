@@ -3,6 +3,6 @@ import Web
 
 # Web's send without emit: a command does nothing until it is emitted.
 update(msg: String!): String! emits Cmd[String!]! {
-  send(Mutation.addUser(name: msg).{{name}})
+  send(Mutation.addUser(name: msg).{{name}}).discard
   msg
 }

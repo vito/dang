@@ -1,0 +1,5 @@
+dang = "2.5"
+target = "web"
+
+[imports.HTTP]
+path = "../../../demos/http"

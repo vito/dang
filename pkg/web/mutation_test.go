@@ -244,7 +244,7 @@ func TestMutationPerformedOnce(t *testing.T) {
 }
 
 // A mutation whose answer the runtime couldn't take (here the server's
-// error, which nothing rescues, is the host's) was sent all the same: its
+// error is raised by the terminal builder) was sent all the same: its
 // command stays unanswered, and performing it again sends nothing.
 func TestMutationNotSentAgainAfterFailedAnswer(t *testing.T) {
 	_, requests, post := mutationServer(t)
@@ -513,7 +513,7 @@ func TestHostsAgreeOnMutations(t *testing.T) {
 		want   []string
 	}{
 		"sent": {
-			update: "emit send(" + adds + ").map { u => u.name }",
+			update: "emit send(" + adds + ").map { u => u.name }.attempt(onSuccess: { s => s }, onError: { e => e.message })",
 		},
 		"as its data": {
 			update: "names = [" + adds + ".name]",
@@ -524,13 +524,13 @@ func TestHostsAgreeOnMutations(t *testing.T) {
 			},
 		},
 		"fetched": {
-			update: "emit fetch(" + adds + ").map { u => u.name }",
+			update: "emit fetch(" + adds + ").map { u => u.name }.attempt(onSuccess: { s => s }, onError: { e => e.message })",
 			want: []string{
 				"cannot use GraphQL.Mutation[{name: String!}!]! as GraphQL.Query[r]!: a mutation is not a query, which may be sent again (refetched, cached): a mutation is sent once, by GraphQL.send or a host",
 			},
 		},
 		"in a query block": {
-			update: "emit query { " + adds + " }.map { u => u.name }",
+			update: "emit query { " + adds + " }.map { u => u.name }.attempt(onSuccess: { s => s }, onError: { e => e.message })",
 			want: []string{
 				"a query block only queries: a mutation is described in a mutation block (GraphQL.mutation { ... }, or Web's mutate { ... }), which is sent once",
 			},
@@ -568,7 +568,7 @@ func TestHostsAgreeOnMutations(t *testing.T) {
 func TestSiteRefusesMutations(t *testing.T) {
 	for dir, want := range map[string]string{
 		appDir(mutationApp): "the app queries and mutates Test",
-		hostApp(t, "target = \"web\"\n", `emit send(Mutation.deleteUser(id: msg :: ID!)).map { gone => msg }`): "the app mutates Test",
+		hostApp(t, "target = \"web\"\n", `emit send(Mutation.deleteUser(id: msg :: ID!)).map { gone => msg }.attempt(onSuccess: { s => s }, onError: { e => e.message })`): "the app mutates Test",
 	} {
 		_, err := SiteFiles(context.Background(), dir, dang.JSOptions{})
 		if err == nil || !strings.Contains(err.Error(), want) {

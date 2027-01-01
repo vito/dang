@@ -291,7 +291,7 @@ Error: hostCommand: host/data.mjs doesn't export ecko: it exports echo
   --> web/host_command_modules.dang:60:43
      |
   58 | 
-  59 | selectedMissingExport: Cmd[Int!]! {
+  59 | selectedMissingExport: Task[Int!]! {
   60 |   Web.{{c: hostCommand("./host/data.mjs", "ecko", {{}}, decode: { r => r :: Int! })}}.c
                                                  ^^^^^^
   61 | }

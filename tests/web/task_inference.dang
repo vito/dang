@@ -1,0 +1,11 @@
+import Web
+
+type Loaded { name: String! }
+type Failed { error: Error! }
+union Msg = Loaded | Failed
+
+let work = Task(after(1, "name"))
+let inferred = work.attempt(onSuccess: Loaded, onError: Failed)
+let annotated: Cmd[Msg!]! = work.attempt(onSuccess: { s => Loaded(s) }, onError: { e => Failed(e) })
+let untyped = work.attempt(onSuccess: { s => Loaded(s) }, onError: { e => Failed(e) })
+print([inferred.name, annotated.name, untyped.name])

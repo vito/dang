@@ -37,7 +37,7 @@ type Viewport {
 """
 The command measuring the first element matching selector.
 """
-measure(selector: String!): Cmd[Bounds!]! {
+measure(selector: String!): Task[Bounds!]! {
   hostCommand("./layout.mjs", "measure", {{selector}}) { r => r :: Bounds! }
 }
 
@@ -45,7 +45,7 @@ measure(selector: String!): Cmd[Bounds!]! {
 The command measuring the window. The visitor may resize or scroll it at any time:
 ask when it is needed, rather than keep the answer.
 """
-viewport: Cmd[Viewport!]! {
+viewport: Task[Viewport!]! {
   hostCommand("./layout.mjs", "viewport", {{}}) { r => r :: Viewport! }
 }
 
@@ -53,7 +53,7 @@ viewport: Cmd[Viewport!]! {
 The command scrolling no further than it takes to have the first element matching
 selector in sight, answering where it is then.
 """
-bringIntoView(selector: String!): Cmd[Bounds!]! {
+bringIntoView(selector: String!): Task[Bounds!]! {
   hostCommand("./layout.mjs", "bringIntoView", {{selector}}) { r => r :: Bounds! }
 }
 
@@ -62,7 +62,7 @@ The command focusing the first element matching selector, answering with selecto
 Unlike Web's focus, it is an error if there is none, or if it can't take the focus
 (NotFocusableError): it is disabled or hidden, say.
 """
-focusOn(selector: String!): Cmd[String!]! {
+focusOn(selector: String!): Task[String!]! {
   hostCommand("./layout.mjs", "focusOn", {{selector}}) { r => r :: String! }
 }
 
@@ -78,6 +78,6 @@ goes with the page, or with the element, unanswered. With dang serve --server, a
 app whose page is left and gone back to still has open what it was to close: close
 that when History's follow says where the page is, say.
 """
-focusLeaves(selector: String!): Cmd[Boolean!]! {
+focusLeaves(selector: String!): Task[Boolean!]! {
   hostCommand("./layout.mjs", "focusLeaves", {{selector}}) { r => r :: Boolean! }
 }

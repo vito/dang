@@ -1,4 +1,4 @@
-Warning: this rescue can never fire: on the web target this only describes a query — nothing is sent inside the rescue; it fails where a host fetches it, and its command's .rescuing handles that: `emit fetch(...).map { data => ... }.rescuing { err => ... }`
+Warning: this rescue can never fire: on the web target this only describes a query — nothing is sent inside the rescue; it fails where a host fetches it, and its task's .attempt handles that: `emit fetch(...).attempt(onSuccess: ..., onError: ...)`
   --> web/rescue_never_fires_with_web.dang:10:14
      |
    8 | # The warning says how a file with Web handles the failure, as the second does.
@@ -6,15 +6,15 @@ Warning: this rescue can never fire: on the web target this only describes a que
   10 |   emit fetch(serverName rescue {
                     ^^^^^^^^^^^^^^^^^^^
   11 |     e: Error! => raise e
-  12 |   }).map { n => Loaded(n) }
+  12 |   }).map { n => Loaded(n) }.attempt(onSuccess: { m => m }, onError: { e => Failed(e.message) })
      |
-Warning: this rescue can never fire: on the web target this only describes a mutation — nothing is sent inside the rescue; it fails where a host performs it, and its command's .rescuing handles that: `emit send(...).map { data => ... }.rescuing { err => ... }`
-  --> web/rescue_never_fires_with_web.dang:18:13
+Warning: this rescue can never fire: on the web target this only describes a mutation — nothing is sent inside the rescue; it fails where a host performs it, and its task's .attempt handles that: `emit send(...).attempt(onSuccess: ..., onError: ...)`
+  --> web/rescue_never_fires_with_web.dang:21:13
      |
-  16 | 
-  17 | change: String! emits Cmd[Msg!]! {
-  18 |   emit send(Mutation.removeUser(name: "a") rescue {
+  19 | 
+  20 | change: String! emits Cmd[Msg!]! {
+  21 |   emit send(Mutation.removeUser(name: "a") rescue {
                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-  19 |     e: Error! => raise e
-  20 |   }).map { ok => Loaded("a") }
+  22 |     e: Error! => raise e
+  23 |   }).map { ok => Loaded("a") }.attempt(onSuccess: { m => m }, onError: { e => Failed(e.message) })
      |

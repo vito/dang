@@ -121,8 +121,8 @@ type App implements Component[Msg!] {
   update(msg: Msg!): App! {
     case (msg) {
       s: Start! => { emit History.begin }
-      g: Go! => { emit History.push(g.to).map { a => Went(a) }.rescuing { e => Failed(e.message) } }
-      s: Swap! => { emit History.replace(s.to).map { a => Went(a) }.rescuing { e => Failed(e.message) } }
+      g: Go! => { emit History.push(g.to).attempt(onSuccess: Went, onError: { e => Failed(e.message) }) }
+      s: Swap! => { emit History.replace(s.to).attempt(onSuccess: Went, onError: { e => Failed(e.message) }) }
       w: Went! => {
         address = w.address
         went += 1
@@ -205,7 +205,7 @@ type App implements Component[Msg!] {
       }
       r: Race! => {
         box = true
-        emit Layout.viewport.map { v => Drop }
+        emit Layout.viewport.attempt(onSuccess: { v => Drop }, onError: { e => Drop })
         return ask(Layout.viewport.andThen { v => Layout.measure("#box") }.map { b => size(b) })
       }
       s: Said! => { log += [if (s.n == n) { s.what } else { "late: \${s.what}" }] }
@@ -214,15 +214,15 @@ type App implements Component[Msg!] {
     self
   }
 
-  let ask(cmd: Cmd[String!]!): App! emits Cmd[Msg!]! {
+  let ask(cmd: Task[String!]!): App! emits Cmd[Msg!]! {
     n += 1
     let m = n
-    emit cmd.map { what => Said(m, what) }.rescuing { e =>
+    emit cmd.map { what => Said(m, what) }.attempt(onSuccess: { value => value }, onError: { e =>
       case (e) {
         h: HostError! => Failed(m, h.name)
         else => Failed(m, e.message)
       }
-    }
+    })
     self
   }
 

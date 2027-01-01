@@ -70,7 +70,7 @@ func init() {
 
 // appResult is the object a dangApp* function returns.
 func appResult(u web.Update, log string) map[string]any {
-	return map[string]any{"ok": true, "html": u.HTML, "commands": u.Commands, "log": log}
+	return map[string]any{"ok": true, "html": u.HTML, "commands": u.Commands, "unchanged": u.Unchanged, "reports": u.Reports, "log": log}
 }
 
 func appFailure(err error, stage, log string) map[string]any {

@@ -1396,7 +1396,7 @@
           showErrors();
         }
         if (res.commands === undefined) return { status: 204, body: null };
-        return { status: 200, body: JSON.stringify({ html: res.html, commands: JSON.parse(res.commands) }) };
+        return { status: 200, body: JSON.stringify({ html: res.html, commands: JSON.parse(res.commands), unchanged: res.unchanged, reports: JSON.parse(res.reports) }) };
       }
       appError = "Runtime error: " + res.error;
       showErrors();

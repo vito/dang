@@ -227,9 +227,9 @@ func (p *queryPlan) failsAtHost() string {
 	if p.advice.config != "" {
 		return p.advice.asScript("GraphQL only describes a " + what)
 	}
-	msg := fmt.Sprintf("on the web target this only describes a %s — nothing is sent inside the rescue; it fails where a host %s it, and its command's .rescuing handles that", what, done)
+	msg := fmt.Sprintf("on the web target this only describes a %s — nothing is sent inside the rescue; it fails where a host %s it, and its task's .attempt handles that", what, done)
 	if p.advice.web {
-		return msg + fmt.Sprintf(": `emit %s(...).map { data => ... }.rescuing { err => ... }`", perform)
+		return msg + fmt.Sprintf(": `emit %s(...).attempt(onSuccess: ..., onError: ...)`", perform)
 	}
 	return msg + webAside(perform)
 }

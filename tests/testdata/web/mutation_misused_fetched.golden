@@ -3,8 +3,8 @@ Error: cannot use GraphQL.Mutation[{name: String!}!]! as GraphQL.Query[r]!: a mu
      |
    5 | # send a query again can be handed one: fetch refuses a mutation.
    6 | update(msg: String!): String! emits Cmd[String!]! {
-   7 |   emit fetch(Mutation.addUser(name: msg).{{name}}).map { u => u.name }
+   7 |   emit fetch(Mutation.addUser(name: msg).{{name}}).map { u => u.name }.attempt(
                                                 ^^^^^^^^
-   8 |   msg
-   9 | }
+   8 |     onSuccess: { s => s },
+   9 |     onError: { e => e.message },
      |

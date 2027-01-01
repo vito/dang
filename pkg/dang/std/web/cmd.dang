@@ -22,6 +22,11 @@ type Cmd[m] {
   name: String!
   args: String! = "{}"
 
+  # A discarded task still needs each answer, but never produces an m.
+  # Keep its continuation separate from the message path, even through a
+  # parent's map. The Boolean just witnesses successful completion.
+  let ignored: Cmd[Boolean!] = null
+
   # What a query command (see fetch) or a mutation command (see send) sends:
   # the request, and whether it mutates. Private to Web, so that only fetch
   # and send make one: the runtime has its host send this request, whatever
@@ -30,7 +35,7 @@ type Cmd[m] {
   let mutates: Boolean! = false
 
   """
-  Whether the host answers, and decode makes a message of its result.
+  Whether the runtime waits for the host to answer.
   """
   answers: Boolean! = false
 
@@ -89,24 +94,13 @@ type Cmd[m] {
 
   """
   The command making f of an error its answer raises, a failed query's,
-  instead of raising it: `query { ... }.map { r => Loaded(r) }.rescuing { e
-  => Failed(e.message) }`. For a chained command, that is an error of any
+  instead of raising it. For a chained command, that is an error of any
   command in the chain. As with rescue, f gets what the command it is called
   on raises: not an error a rescuing before it (or one within the chain) made
   a message of, nor one that a map after it raises.
   """
   rescuing(&f(error: Error!): m): Cmd[m]! {
-    let c: Cmd[m]! = Cmd(
-      module,
-      name,
-      args: args,
-      answers: answers,
-      chained: chained,
-      rendered: rendered,
-    )
-    c.request = request
-    c.mutates = mutates
-    c.call = call
+    let c: Cmd[m]! = envelope
     if (chained) {
       let rescued(result: String!): Cmd[m]! { next(result).rescuing { e => f(e) } }
       let failed(error: Error!): m {
@@ -140,21 +134,10 @@ type Cmd[m] {
   """
   The command sending f of the message this one sends: how a parent forwards
   a child's commands as its own,
-  `child.update(msg) handle { c: Cmd! => emit c.map { m => At(i, m) } }`, and
-  how a query's result becomes a message.
+  `child.update(msg) handle { c: Cmd! => emit c.map { m => At(i, m) } }`.
   """
   map[b](&f(msg: m): b): Cmd[b]! {
-    let c: Cmd[b]! = Cmd(
-      module,
-      name,
-      args: args,
-      answers: answers,
-      chained: chained,
-      rendered: rendered,
-    )
-    c.request = request
-    c.mutates = mutates
-    c.call = call
+    let c: Cmd[b]! = envelope
     if (chained) {
       let mapped(result: String!): Cmd[b]! { next(result).map { x => f(x) } }
       let failed(error: Error!): b { f(fail(error)) }
@@ -167,33 +150,37 @@ type Cmd[m] {
     c
   }
 
-  """
-  The command performing this one, then the one f makes of its message:
-  `query { viewer.{{login}} }.andThen { v => query { user(login:
-  v.login).{{ ... }} } }`. The runtime sends the second once the host answers
-  the first; an error answering the first goes to the chain's rescuing
-  (`a.andThen { ... }.rescuing { ... }`). A chained command chains on: f
-  follows the last command of the chain.
-
-  It raises for a command nothing answers (saveItem, focus), which f would
-  never follow. Commands are performed in the order they are emitted, so emit
-  the next one after it instead.
-  """
-  andThen[b](&f(msg: m): Cmd[b]!): Cmd[b]! {
-    if (!answers) {
-      raise "${module}.${name} has no answer, so andThen can't follow it: commands are performed in order, so emit the next one after it"
-    }
+  let envelope[b]: Cmd[b]! {
     let c: Cmd[b]! = Cmd(
       module,
       name,
       args: args,
-      answers: true,
-      chained: true,
+      answers: answers,
+      chained: chained,
       rendered: rendered,
     )
     c.request = request
     c.mutates = mutates
     c.call = call
+    c.ignored = ignored
+    c
+  }
+
+  """
+  The command performing this one, then the one f makes of its message:
+  the runtime sends the second once the host answers the first. Use
+  Task.andThen for dependent requests before choosing their message.
+
+  It raises for a command that gives no message, which f would
+  never follow. Commands are performed in the order they are emitted, so emit
+  the next one after it instead.
+  """
+  andThen[b](&f(msg: m): Cmd[b]!): Cmd[b]! {
+    if (!answers or ignored != null) {
+      raise "${module}.${name} has no answer, so andThen can't follow it: commands are performed in order, so emit the next one after it"
+    }
+    let c: Cmd[b]! = envelope
+    c.chained = true
     if (chained) {
       # An error the chain rescues is its message, which f follows too.
       let further(result: String!): Cmd[b]! {
@@ -212,18 +199,18 @@ type Cmd[m] {
 }
 
 """
-The command fetching q, a GraphQL query of one of the app's imports, which
-answers with its data (a Cmd[r], whose map makes the message). In a web app
+The task fetching q, a GraphQL query of one of the app's imports, which
+answers with its data (a Task[r]). In a web app
 (target = "web") a GraphQL expression is such a query, which nothing sends
-until it is fetched: `fetch(users.{{name}}).map { us => Loaded(us) }`. The host
+until it is fetched: `fetch(users.{{name}}).attempt(onSuccess: Loaded, onError: Failed)`. The host
 performs it as it does any command: it sends q's request to the import, a
 browser through its host (which holds the credentials), and answers with
-the response. A GraphQL error in it raises, as decode does (see rescuing).
+the response. A GraphQL error in it raises, as decode does (see Task.attempt).
 """
-fetch[r](q: GraphQL.Query[r]!): Cmd[r]! {
+fetch[r](q: GraphQL.Query[r]!): Task[r]! {
   let c: Cmd[r]! = Cmd("graphql", "query", args: q.request).decoding { res => q.decode(res) }
   c.request = q.request
-  c
+  Task(c)
 }
 
 """
@@ -232,15 +219,15 @@ Fetches the query its block describes, a query block (see GraphQL.Query):
 Loaded(r.info.version) }`. The block selects, every root field in one
 request; what to make of the data goes in map, which runs once it arrives.
 """
-query[r](&q: GraphQL.Query[r]!): Cmd[r]! { fetch(q) }
+query[r](&q: GraphQL.Query[r]!): Task[r]! { fetch(q) }
 
 """
-The command sending m, a GraphQL mutation of one of the app's imports, which
-answers with its data (a Cmd[r], whose map makes the message), as fetch does
+The task sending m, a GraphQL mutation of one of the app's imports, which
+answers with its data (a Task[r]), as fetch does
 a query's. In a web app (target = "web") a GraphQL expression that starts at
 an import's Mutation is such a mutation, which changes nothing until it is
 sent: `send(Mutation.addUser(name: n).{{id}}).map { u => Added(u.id) }`. A
-GraphQL error in the response raises, as decode does (see rescuing).
+GraphQL error in the response raises, as decode does (see Task.attempt).
 
 The host sends an emitted command's request once: it never sends it again,
 whatever its answer, and neither does anything of Web's (fetch takes no
@@ -250,11 +237,11 @@ any failure to reach the import, and the mutation may have run. Emitting the
 command again, as a button clicked twice does, sends it again: have update
 ignore the message while one is pending.
 """
-send[r](m: GraphQL.Mutation[r]!): Cmd[r]! {
+send[r](m: GraphQL.Mutation[r]!): Task[r]! {
   let c: Cmd[r]! = Cmd("graphql", "mutation", args: m.request).decoding { res => m.decode(res) }
   c.request = m.request
   c.mutates = true
-  c
+  Task(c)
 }
 
 """
@@ -264,29 +251,25 @@ Added(u.id) }`. The block selects from the import's Mutation, a record's
 fields in one request, which the server runs in order; what to make of the
 data goes in map, which runs once it arrives.
 """
-mutate[r](&m: GraphQL.Mutation[r]!): Cmd[r]! { send(m) }
+mutate[r](&m: GraphQL.Mutation[r]!): Task[r]! { send(m) }
 
-"""
-Reads the string stored under key, in the host's storage (localStorage in a
-browser): f makes the message from it, null if nothing is stored.
-"""
-loadItem[m](key: String!, &f(value: String): m): Cmd[m]! {
-  Cmd("storage", "load", args: JSON.encode({{key}})).decoding { r =>
-    let value: String = JSON.decode(r)
-    f(value)
-  }
+# Storage reads succeed with null when the key is absent, not when denied.
+loadItem(key: String!): Task[String]! {
+  let c: Cmd[String]! = Cmd("storage", "load", args: JSON.encode({{key}}))
+  Task(c.decoding { r => hostValue(r) :: String })
 }
 
-"""
-Stores value under key, in the host's storage.
-"""
-saveItem[m](key: String!, value: String!): Cmd[m]! {
-  Cmd("storage", "save", args: JSON.encode({{key, value}}))
+# The host acknowledges these operations with true, or reports a HostError.
+saveItem(key: String!, value: String!): Task[Boolean!]! {
+  let c: Cmd[Boolean!]! = Cmd("storage", "save", args: JSON.encode({{
+    key,
+    value
+  }}))
+  Task(c.decoding { r => hostValue(r) :: Boolean! })
 }
 
-"""
-Focuses the first element matching selector, once the view is rendered.
-"""
-focus[m](selector: String!): Cmd[m]! {
-  Cmd("dom", "focus", args: JSON.encode({{selector}}))
+# Focus the first matching element once the view is rendered.
+focus(selector: String!): Task[Boolean!]! {
+  let c: Cmd[Boolean!]! = Cmd("dom", "focus", args: JSON.encode({{selector}}), rendered: true)
+  Task(c.decoding { r => hostValue(r) :: Boolean! })
 }

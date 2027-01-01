@@ -21,7 +21,7 @@ type People implements Component[Msg!] {
           draft = ""
         }
         # Put the cursor back in the input, for the next name.
-        emit focus("input")
+        emit focus("input").discard
       }
     }
     self

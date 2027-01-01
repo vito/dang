@@ -3,8 +3,8 @@ Error: cannot use GraphQL.Query[[{name: String!}!]!]! as GraphQL.Mutation[r]!: a
      |
    4 | # send refuses a query.
    5 | update(msg: String!): String! emits Cmd[String!]! {
-   6 |   emit send(users.{{name}}).map { us => us[0]!.name }
+   6 |   emit send(users.{{name}}).map { us => us[0]!.name }.attempt(
                          ^^^^^^^^
-   7 |   msg
-   8 | }
+   7 |     onSuccess: { s => s },
+   8 |     onError: { e => e.message },
      |

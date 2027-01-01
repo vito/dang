@@ -29,8 +29,8 @@ let both = Web.{{
   asked: hostCommand("./host/data.mjs", "echo", {{n: 2}}, decode: { r => r :: Int! })
 }}
 assert { at(both.hostNotify) == 'js:./host/data.mjs echo {"n":1}' }
-assert { at(both.asked) == 'js:./host/data.mjs echo {"n":2}' }
-assert { both.asked.respond(hostReply(3)) == 3 }
+assert { at(both.asked.discard) == 'js:./host/data.mjs echo {"n":2}' }
+assert { both.asked.attempt(onSuccess: { n => n }, onError: { e => 0 }).respond(hostReply(3)) == 3 }
 
 # In a block, a default, a field and an argument of another.
 let made: [Cmd[Int!]!]! = [1, 2].map { n =>
@@ -45,7 +45,11 @@ type Holder { cmd: Cmd[Int!]! = hostNotify("./host/data.mjs", "echo", {{}}) }
 assert { Holder.cmd.name == "echo" }
 
 # What a library gives an app is a function of its own, which is any function.
-let echo(n: Int!): Cmd[Int!]! { hostCommand("./host/data.mjs", "echo", {{n}}) { r => (r :: {{n: Int!}}!).n } }
+let echo(n: Int!): Task[Int!]! { hostCommand("./host/data.mjs", "echo", {{n}}) { r => (r :: {{n: Int!}}!).n } }
 
 let echoing = &echo
-assert { echoing(3).respond(hostReply({{n: 4}})) == 4 }
+assert {
+  echoing(3).attempt(onSuccess: { n => n }, onError: { e => 0 }).respond(hostReply({{
+    n: 4
+  }})) == 4
+}

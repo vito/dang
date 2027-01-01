@@ -42,7 +42,7 @@ type Measure implements Component[Msg!] {
     Layout
       .measure("#box")
       .map { b => Measured(letters, b) }
-      .rescuing { e => Failed(e.message) }
+      .attempt(onSuccess: { value => value }, onError: { e => Failed(e.message) })
   }
 
   view: View[Msg!]! {

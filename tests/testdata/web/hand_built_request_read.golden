@@ -3,8 +3,8 @@ Error: "request" is a private member of Cmd and cannot be accessed from another 
      |
    4 | # Nor read it.
    5 | update(msg: String!): [String!]! {
-   6 |   [fetch(serverName).request ?? ""]
-          ^^^^^^^^^^^^^^^^^^^^^^^^^
+   6 |   [fetch(serverName).attempt(onSuccess: { s => s }, onError: { e => e.message }).request ?? ""]
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
    7 | }
    8 | 
      |

@@ -7,7 +7,7 @@ type Bounds {
   height: Float!
 }
 
-measure(selector: String!): Cmd[Bounds!]! {
+measure(selector: String!): Task[Bounds!]! {
   hostCommand("./layout.mjs", "measure", {{selector}}) { r => r :: Bounds! }
 }
 
@@ -15,7 +15,7 @@ measure(selector: String!): Cmd[Bounds!]! {
 How many times value was written, counting this one: it doesn't look at the
 page.
 """
-write(value: String!): Cmd[Int!]! {
+write(value: String!): Task[Int!]! {
   hostCommand("./layout.mjs", "write", {{value}}, rendered: false) { r => r :: Int! }
 }
 

@@ -191,7 +191,7 @@ type Adder implements Component[Msg!] {
       a: Add! => {
         emit mutate {
           Mutation.createUser(input: CreateUserInput(name: "${name}", email: "x@example.com")).{{name}}
-        }.map { u => Added(u.name) }
+        }.attempt(onSuccess: { u => Added(u.name) }, onError: { e => raise e })
       }
       a: Added! => { added = "added " + a.id }
     }
@@ -364,8 +364,8 @@ type Saver implements Component[Msg!] {
 
   update(msg: Msg!): Saver! {
     case (msg) {
-      s: Save! => { emit saveItem("text", ${JSON.stringify(stored)}) }
-      l: Load! => { emit loadItem("text") { v => Loaded(v ?? "nothing") } }
+      s: Save! => { emit saveItem("text", ${JSON.stringify(stored)}).discard }
+      l: Load! => { emit loadItem("text").attempt(onSuccess: { v => Loaded(v ?? "nothing") }, onError: { e => raise e }) }
       l: Loaded! => { text = l.text }
     }
     self
@@ -472,8 +472,8 @@ test("an app takes the focus only while the reader is in it", async () => {
   // It focuses its input as it starts, and again a while later.
   const source = edited(await a.editor.inputValue(), [
     ["  Add\n}\n", "  Add\n  Later\n}\n"],
-    ['emit focus("input")\n', 'emit focus("input")\n        emit after(400, Later)\n'],
-    ["a: Add! =>", 'l: Later! => { emit focus("input") }\n      a: Add! =>'],
+    ['emit focus("input").discard\n', 'emit focus("input").discard\n        emit after(400, Later)\n'],
+    ["a: Add! =>", 'l: Later! => { emit focus("input").discard }\n      a: Add! =>'],
     ["start(People)", "start(People, init: Add)"],
     ['placeholder: "Name"', 'placeholder: "Name", autofocus: true'],
   ]);

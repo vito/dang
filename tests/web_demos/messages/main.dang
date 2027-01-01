@@ -18,8 +18,8 @@ let sends(r: Runtime[TodoApp.Msg!]!): [String!]! { r.sent.map { s => s.cmd.name 
 let begun = start(TodoApp.Todos, init: TodoApp.Load)
 assert { sends(begun) == ["load"] }
 let stored = '[{"id":7,"title":"owl","done":false}]'
-assert { begun.sent[0]!.cmd.respond(JSON.encode(stored)) == TodoApp.Loaded(stored) }
-let loaded = begun.answer(1, JSON.encode(stored))
+assert { begun.sent[0]!.cmd.respond(hostReply(stored)) == TodoApp.Loaded(stored) }
+let loaded = begun.answer(1, hostReply(stored))
 assert { loaded.html.contains("owl") and loaded.sent.isEmpty }
 
 # What changes them does, whichever message it is, and nothing else.
@@ -42,7 +42,7 @@ assert { sends(added.dispatch(TodoApp.Add)) == ["focus"] }
 # answers, each to the counter that asked.
 let counting = start(CountersApp.Counters, init: CountersApp.Start)
 assert { counting.sent.map { s => s.cmd.args } == ['{"key":"counter:apples"}', '{"key":"counter:pears"}'] }
-let answered: CountersApp.Msg! = counting.sent[1]!.cmd.respond('"41"')
+let answered: CountersApp.Msg! = counting.sent[1]!.cmd.respond(hostReply("41"))
 assert { answered == CountersApp.At(1, CountersApp.Loaded(41)) }
 assert { toString(answered) == "At(index: 1, msg: Loaded(count: 41))" }
 let restored = counting.dispatch(answered)

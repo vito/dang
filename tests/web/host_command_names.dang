@@ -6,11 +6,11 @@ import Web
 let file = "./host/data.mjs"
 let export = "echo"
 
-moduleComputed: Cmd[Int!]! { hostCommand(file, "echo", {{}}) { r => r :: Int! } }
+moduleComputed: Task[Int!]! { hostCommand(file, "echo", {{}}) { r => r :: Int! } }
 
-nameComputed: Cmd[Int!]! { hostCommand("./host/data.mjs", export, {{}}) { r => r :: Int! } }
+nameComputed: Task[Int!]! { hostCommand("./host/data.mjs", export, {{}}) { r => r :: Int! } }
 
-interpolated: Cmd[Int!]! { hostCommand("./host/${export}.mjs", "echo", {{}}) { r => r :: Int! } }
+interpolated: Task[Int!]! { hostCommand("./host/${export}.mjs", "echo", {{}}) { r => r :: Int! } }
 
 passed(name: String!): Cmd[Int!]! { hostNotify("./host/data.mjs", name, {{}}) }
 

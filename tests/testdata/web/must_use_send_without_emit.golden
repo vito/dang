@@ -3,8 +3,8 @@ Error: this command is never performed: its value is dropped here; a command doe
      |
    4 | # Web's send without emit: a command does nothing until it is emitted.
    5 | update(msg: String!): String! emits Cmd[String!]! {
-   6 |   send(Mutation.addUser(name: msg).{{name}})
-         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   6 |   send(Mutation.addUser(name: msg).{{name}}).discard
+         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
    7 |   msg
    8 | }
      |

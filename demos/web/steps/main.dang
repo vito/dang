@@ -59,7 +59,10 @@ type Steps implements Component[Msg!] {
         if (step == asked) { asked = null }
         problem = ""
         # The new step is above the button that brought it.
-        emit Layout.focusOn("#step").map { s => Done }.rescuing { e => Failed(e.message) }
+        emit Layout.focusOn("#step").map { s => Done }.attempt(
+          onSuccess: { value => value },
+          onError: { e => Failed(e.message) },
+        )
       }
       m: Moved! => {
         address = m.address
@@ -106,8 +109,8 @@ type Steps implements Component[Msg!] {
   }
 }
 
-let going(change: Cmd[Address!]!): Cmd[Msg!]! {
-  change.map { a => Went(a) }.rescuing { e => Failed(e.message) }
+let going(change: Task[Address!]!): Cmd[Msg!]! {
+  change.attempt(onSuccess: Went, onError: { e => Failed(e.message) })
 }
 
 """

@@ -65,7 +65,7 @@ type Finder implements Component[Msg!] {
             }
             Loaded(greet(r.greeting), r.greeting.info.users, team)
           }
-        }
+        }.attempt(onSuccess: { value => value }, onError: { e => Failed(e.message) })
       }
       l: Loaded! => {
         greeting = l.greeting
@@ -96,7 +96,7 @@ type Finder implements Component[Msg!] {
               }
             },
           )
-        }.rescuing { e => Failed(e.message) }
+        }.attempt(onSuccess: { value => value }, onError: { e => Failed(e.message) })
       }
       f: Found! => {
         busy = false
@@ -111,10 +111,10 @@ type Finder implements Component[Msg!] {
       }
       b: Break! => {
         busy = true
-        # The second query fails: the chain's rescuing makes the message.
+        # The second query fails: the chain's error handler makes the message.
         emit query { secondaryUser.{{id}} }.andThen { u =>
           query { user(id: u.id).{{alwaysFails}} }.map { r => Found(0, []) }
-        }.rescuing { e => Failed(e.message) }
+        }.attempt(onSuccess: { value => value }, onError: { e => Failed(e.message) })
       }
       f: Failed! => {
         busy = false
@@ -133,7 +133,7 @@ type Finder implements Component[Msg!] {
       }}
     }.map { r =>
       Page(r.posts.map { p => p.title }, r.pageInfo.endCursor, r.pageInfo.hasNextPage)
-    }
+    }.attempt(onSuccess: { value => value }, onError: { e => Failed(e.message) })
   }
 
   view: View[Msg!]! {

@@ -72,7 +72,7 @@ func TestBuildJSRefusesHostCommands(t *testing.T) {
 	for name, call := range map[string]string{
 		"called":              `hostNotify("./x.mjs", "go", {{}})`,
 		"selected":            `Web.{{c: hostNotify("./x.mjs", "go", {{}}, rendered: false)}}.c`,
-		"selected, answering": `Web.{{hostCommand("./x.mjs", "go", {{}}, decode: { r => 1 })}}.hostCommand`,
+		"selected, answering": `Web.{{hostCommand("./x.mjs", "go", {{}}, decode: { r => 1 })}}.hostCommand.discard`,
 	} {
 		t.Run(name, func(t *testing.T) {
 			dir := t.TempDir()

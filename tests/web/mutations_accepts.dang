@@ -6,23 +6,32 @@ import Web
 # returned by a function, rescued, or chained with a query either way round.
 
 expression(msg: String!): String! emits Cmd[String!]! {
-  emit send(Mutation.addUser(name: msg).{{name}}).map { u => u.name }
+  emit send(Mutation.addUser(name: msg).{{name}}).map { u => u.name }.attempt(
+    onSuccess: { s => s },
+    onError: { e => e.message },
+  )
   msg
 }
 
 qualified(msg: String!): String! emits Cmd[String!]! {
-  emit send(Test.Mutation.addUser(name: msg).name).map { name => name }
+  emit send(Test.Mutation.addUser(name: msg).name).map { name => name }.attempt(
+    onSuccess: { s => s },
+    onError: { e => e.message },
+  )
   msg
 }
 
 block(msg: String!): String! emits Cmd[String!]! {
-  emit mutate { Mutation.addUser(name: msg).{{name}} }.map { u => u.name }
+  emit mutate { Mutation.addUser(name: msg).{{name}} }.map { u => u.name }.attempt(
+    onSuccess: { s => s },
+    onError: { e => e.message },
+  )
   msg
 }
 
 held(msg: String!): String! emits Cmd[String!]! {
   let m = Mutation.addUser(name: msg).{{name}}
-  emit send(m).map { u => u.name }
+  emit send(m).map { u => u.name }.attempt(onSuccess: { s => s }, onError: { e => e.message })
   msg
 }
 
@@ -31,25 +40,28 @@ let adding(name: String!): GraphQL.Mutation[{{name: String!}}!]! {
 }
 
 ofAFunction(msg: String!): String! emits Cmd[String!]! {
-  emit send(adding(msg)).map { u => u.name }
+  emit send(adding(msg)).map { u => u.name }.attempt(onSuccess: { s => s }, onError: { e => e.message })
   msg
 }
 
 rescued(msg: String!): String! emits Cmd[String!]! {
-  emit send(Mutation.addUser(name: msg).{{name}}).map { u => u.name }.rescuing { e => e.message }
+  emit send(Mutation.addUser(name: msg).{{name}}).map { u => u.name }.attempt(
+    onSuccess: { value => value },
+    onError: { e => e.message },
+  )
   msg
 }
 
 chainedOnAQuery(msg: String!): String! emits Cmd[String!]! {
   emit fetch(user(name: msg).{{name}}).andThen { u =>
     send(Mutation.addUser(name: u!.name).{{name}})
-  }.map { u => u.name }
+  }.attempt(onSuccess: { u => u.name }, onError: { e => e.message })
   msg
 }
 
 aQueryChainedOnIt(msg: String!): String! emits Cmd[String!]! {
   emit send(Mutation.addUser(name: msg).{{name}}).andThen { u =>
     fetch(users.{{name}})
-  }.map { us => us[0]!.name }
+  }.map { us => us[0]!.name }.attempt(onSuccess: { s => s }, onError: { e => e.message })
   msg
 }

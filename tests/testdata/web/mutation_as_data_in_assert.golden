@@ -11,7 +11,7 @@ Error: block argument body has type GraphQL.Mutation[Boolean!]! but expected typ
    9 | assert { gone }
   10 | check { Mutation.removeUser(name: "ann") }
      |
-     = hint: on the web target this is a mutation, not its data: nothing is sent until a host performs it, once, so return the mutation or pass it on, and use its data where it is sent (a web app imports Web and emits `send(...)`)
+     = hint: on the web target this is a mutation, not its data: nothing is sent until a host performs it, once, so return the mutation or pass it on, and use its data where it is sent (a web app imports Web and emits `send(...).result { r => ... }`)
      = docs: https://danglang.org/web-apps#web-mutations
 
 
@@ -26,7 +26,7 @@ Error: block argument body has type GraphQL.Mutation[Boolean!]! but expected typ
   10 | check { Mutation.removeUser(name: "ann") }
   11 | check { gone }
      |
-     = hint: on the web target this is a mutation, not its data: nothing is sent until a host performs it, once, so return the mutation or pass it on, and use its data where it is sent (a web app imports Web and emits `send(...)`)
+     = hint: on the web target this is a mutation, not its data: nothing is sent until a host performs it, once, so return the mutation or pass it on, and use its data where it is sent (a web app imports Web and emits `send(...).result { r => ... }`)
      = docs: https://danglang.org/web-apps#web-mutations
 
 
@@ -41,7 +41,7 @@ Error: block argument body has type GraphQL.Mutation[Boolean!]! but expected typ
   11 | check { gone }
   12 | assert {
      |
-     = hint: on the web target this is a mutation, not its data: nothing is sent until a host performs it, once, so return the mutation or pass it on, and use its data where it is sent (a web app imports Web and emits `send(...)`)
+     = hint: on the web target this is a mutation, not its data: nothing is sent until a host performs it, once, so return the mutation or pass it on, and use its data where it is sent (a web app imports Web and emits `send(...).result { r => ... }`)
      = docs: https://danglang.org/web-apps#web-mutations
 
 
@@ -56,7 +56,7 @@ Error: block argument body has type GraphQL.Mutation[Boolean!]! but expected typ
   12 | assert {
   13 |   if (gone.api == "Test") { continue Mutation.removeUser(name: "ann") }
      |
-     = hint: on the web target this is a mutation, not its data: nothing is sent until a host performs it, once, so return the mutation or pass it on, and use its data where it is sent (a web app imports Web and emits `send(...)`)
+     = hint: on the web target this is a mutation, not its data: nothing is sent until a host performs it, once, so return the mutation or pass it on, and use its data where it is sent (a web app imports Web and emits `send(...).result { r => ... }`)
      = docs: https://danglang.org/web-apps#web-mutations
 
 
@@ -71,7 +71,7 @@ Error: continue type mismatch: expected Boolean!, inferred GraphQL.Mutation[Bool
   14 |   true
   15 | }
      |
-     = hint: on the web target this is a mutation, not its data: nothing is sent until a host performs it, once, so return the mutation or pass it on, and use its data where it is sent (a web app imports Web and emits `send(...)`)
+     = hint: on the web target this is a mutation, not its data: nothing is sent until a host performs it, once, so return the mutation or pass it on, and use its data where it is sent (a web app imports Web and emits `send(...).result { r => ... }`)
      = docs: https://danglang.org/web-apps#web-mutations
 
 
@@ -86,7 +86,7 @@ Error: continue type mismatch: expected Boolean!, inferred GraphQL.Mutation[Bool
   18 |   true
   19 | }
      |
-     = hint: on the web target this is a mutation, not its data: nothing is sent until a host performs it, once, so return the mutation or pass it on, and use its data where it is sent (a web app imports Web and emits `send(...)`)
+     = hint: on the web target this is a mutation, not its data: nothing is sent until a host performs it, once, so return the mutation or pass it on, and use its data where it is sent (a web app imports Web and emits `send(...).result { r => ... }`)
      = docs: https://danglang.org/web-apps#web-mutations
 
 
@@ -101,7 +101,7 @@ Error: block argument body has type [GraphQL.Mutation[Boolean!]!]! but expected 
   21 | assert { [gone] }
   22 | 
      |
-     = hint: on the web target this is a mutation, not its data: nothing is sent until a host performs it, once, so return the mutation or pass it on, and use its data where it is sent (a web app imports Web and emits `send(...)`)
+     = hint: on the web target this is a mutation, not its data: nothing is sent until a host performs it, once, so return the mutation or pass it on, and use its data where it is sent (a web app imports Web and emits `send(...).result { r => ... }`)
      = docs: https://danglang.org/web-apps#web-mutations
 
 
@@ -115,5 +115,5 @@ Error: block argument body has type [GraphQL.Mutation[Boolean!]!]! but expected 
               ^^^^^^^^^^
   22 | 
      |
-     = hint: on the web target this is a mutation, not its data: nothing is sent until a host performs it, once, so return the mutation or pass it on, and use its data where it is sent (a web app imports Web and emits `send(...)`)
+     = hint: on the web target this is a mutation, not its data: nothing is sent until a host performs it, once, so return the mutation or pass it on, and use its data where it is sent (a web app imports Web and emits `send(...).result { r => ... }`)
      = docs: https://danglang.org/web-apps#web-mutations

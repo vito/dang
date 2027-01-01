@@ -120,8 +120,10 @@ type Visit struct {
 // it sent since the last one, a JSON array, for the client to perform: what
 // the server answers an event, an answer and a sync with (see response).
 type Update struct {
-	HTML     string
-	Commands string
+	Unchanged bool   // Keep the current DOM; this reply has no new view.
+	Reports   string // JSON array of discarded task errors, or null.
+	HTML      string
+	Commands  string
 }
 
 // Event is a DOM event as client.js posts it: the version of the view it
@@ -202,5 +204,6 @@ func update(res *response, err error) (Update, error) {
 	if err != nil {
 		return Update{}, err
 	}
-	return Update{HTML: res.HTML, Commands: string(cmds)}, nil
+	reports, err := json.Marshal(res.Reports)
+	return Update{HTML: res.HTML, Commands: string(cmds), Unchanged: res.Unchanged, Reports: string(reports)}, err
 }

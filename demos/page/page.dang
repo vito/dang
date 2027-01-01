@@ -33,7 +33,7 @@ type Here {
 """
 The command reading the address, for an app to start with. It changes nothing.
 """
-here: Cmd[Here!]! {
+here: Task[Here!]! {
   hostCommand("./page.mjs", "here", {{}}, rendered: false) { r => r :: Here! }
 }
 
@@ -48,6 +48,6 @@ since here. If nothing has that id, that is an error, for rescuing.
 
 It only scrolls: CSS's :target doesn't match, and the focus stays where it is.
 """
-reveal: Cmd[Boolean!]! {
+reveal: Task[Boolean!]! {
   hostCommand("./page.mjs", "reveal", {{}}) { r => r :: Boolean! }
 }

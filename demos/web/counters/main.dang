@@ -19,9 +19,9 @@ type Counter implements Component[CounterMsg!] {
       i: Increment! => { count += 1 }
       d: Decrement! => { count -= 1 }
       l: Load! => {
-        emit loadItem("counter:${label}") { saved =>
-          Loaded(if (saved == null) { 0 } else { saved.toInt })
-        }
+        emit loadItem("counter:${label}").map { saved =>
+          if (saved == null) { 0 } else { saved.toInt }
+        }.attempt(onSuccess: Loaded, onError: { e => Loaded(0) })
         return self
       }
       l: Loaded! => {
@@ -29,7 +29,7 @@ type Counter implements Component[CounterMsg!] {
         return self
       }
     }
-    emit saveItem("counter:${label}", toString(count))
+    emit saveItem("counter:${label}", toString(count)).discard
     self
   }
 

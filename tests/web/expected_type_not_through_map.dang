@@ -9,6 +9,6 @@ union Msg = Loaded | Failed
 # another type, so the chain before it is what it is, and rescuing's block
 # makes a Failed! where the query's data was expected.
 update: Int! emits Cmd[Msg!]! {
-  emit fetch(users.{{name}}).rescuing { e => Failed(e.message) }.map { us => Loaded(1) }
+  emit fetch(users.{{name}}).attempt(onSuccess: { us => us }, onError: { e => raise e }).rescuing { e => Failed(e.message) }.map { us => Loaded(1) }
   1
 }

@@ -4,7 +4,7 @@
 """
 Why a host command (see hostCommand) failed: what its handler threw or
 rejected with, that what it answered isn't data, or that the page has no such
-handler. rescuing makes a message of it.
+handler. Task.attempt makes a message of it.
 """
 type HostError implements Error {
   message: String!
@@ -16,16 +16,16 @@ type HostError implements Error {
 }
 
 """
-The command calling name, an export of a JavaScript module the library ships
+The task calling name, an export of a JavaScript module the library ships
 beside its Dang, with args. What the export returns, or the promise it returns
 resolves to, is data, and decode gives it a type:
 
-    pub measure(selector: String!): Cmd[Bounds!]! {
+    pub measure(selector: String!): Task[Bounds!]! {
       hostCommand("./layout.mjs", "measure", {{selector}}) { r => r :: Bounds! }
     }
 
 An export that throws, or whose promise rejects, answers with a HostError (see
-rescuing). It answers once, with JSON's values: null, booleans, finite numbers,
+Task.attempt). It answers once, with JSON's values: null, booleans, finite numbers,
 strings, arrays and plain objects of them. args goes to it as JSON too.
 
 module and name are string literals, module a file in the directory of the
@@ -50,16 +50,18 @@ hostCommand[a, b](
   args: a,
   rendered: Boolean! = true,
   &decode(answer: Decoded): b,
-): Cmd[b]! {
+): Task[b]! {
   let call = {{module: "js:" + module, name, args: JSON.encode(args)}}
   let c: Cmd[b]! = Cmd(call.module, name, args: call.args, rendered: rendered)
   c.call = call
-  c.decoding { r =>
-    let reply: {{value: Decoded, error: HostError}}! = JSON.decode(r)
-    let failed = reply.error
-    if (failed != null) { raise failed }
-    decode(reply.value)
-  }
+  Task(c.decoding { r => decode(hostValue(r)) })
+}
+
+let hostValue(r: String!): Decoded {
+  let reply: {{value: Decoded, error: HostError}}! = JSON.decode(r)
+  let failed = reply.error
+  if (failed != null) { raise failed }
+  reply.value
 }
 
 """

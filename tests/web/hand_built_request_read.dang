@@ -3,5 +3,5 @@ import Web
 
 # Nor read it.
 update(msg: String!): [String!]! {
-  [fetch(serverName).request ?? ""]
+  [fetch(serverName).attempt(onSuccess: { s => s }, onError: { e => e.message }).request ?? ""]
 }

@@ -190,7 +190,7 @@ func TestCommands(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	view, cmds := post("/answer", wireAnswer{ID: 1, Result: string(stored)})
+	view, cmds := post("/answer", wireAnswer{ID: 1, Result: `{"value":`+string(stored)+`}`})
 	contains(t, view, `data-version="1"`, `>stored</label>`, `<span>1 item left</span>`)
 	if cmds != "[]" {
 		t.Errorf("loading sent commands: %s", cmds)
@@ -206,7 +206,7 @@ func TestCommands(t *testing.T) {
 	view, cmds = post("/event", wireEvent{Version: 2, Path: "1", Type: "submit"})
 	contains(t, view, `>new</label>`, `<span>2 items left</span>`)
 	contains(t, cmds,
-		`{"id":2,"module":"dom","name":"focus","args":"{\"selector\":\".new-todo\"}"}`,
+		`{"id":2,"module":"dom","name":"focus","args":"{\"selector\":\".new-todo\"}","rendered":true}`,
 		`"module":"storage","name":"save","args":"{\"key\":\"todos\",\"value\":\"[{\\\"id\\\":3,\\\"title\\\":\\\"stored\\\",\\\"done\\\":false},{\\\"id\\\":4,\\\"title\\\":\\\"new\\\",\\\"done\\\":false}]\"}"`,
 	)
 
@@ -452,10 +452,10 @@ type App implements Component[Msg!] {
 
   update(msg: Msg!): App! {
     case (msg) {
-      l: Load! => { emit loadItem("K") { v => Loaded(v) } }
+      l: Load! => { emit loadItem("K").attempt(onSuccess: { v => Loaded(v) }, onError: { e => raise e }) }
       l: Loaded! => {
         loaded += 1
-        emit loadItem("K") { v => Loaded(v) }.map { m => m }
+        emit loadItem("K").attempt(onSuccess: { v => Loaded(v) }, onError: { e => raise e }).map { m => m }
       }
     }
     self

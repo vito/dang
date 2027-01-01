@@ -154,17 +154,17 @@ type App implements Component[Msg!] {
   update(msg: Msg!): App! {
     case (msg) {
       g: Go! => {
-        emit loadItem("K") { v => Got("first", v) }
-        emit saveItem("K", "sibling")
-        emit loadItem("K") { v => Got("second", v) }
-        emit focus(".go")
-        emit saveItem("after", "all")
+        emit loadItem("K").attempt(onSuccess: { v => Got("first", v) }, onError: { e => raise e })
+        emit saveItem("K", "sibling").discard
+        emit loadItem("K").attempt(onSuccess: { v => Got("second", v) }, onError: { e => raise e })
+        emit focus(".go").discard
+        emit saveItem("after", "all").discard
       }
       g: Got! => {
         seen += ["${g.load}=${g.value}"]
         if (g.load == "first") {
-          emit saveItem("K", "nested")
-          emit loadItem("K") { v => Got("third", v) }
+          emit saveItem("K", "nested").discard
+          emit loadItem("K").attempt(onSuccess: { v => Got("third", v) }, onError: { e => raise e })
         }
       }
     }
@@ -217,7 +217,7 @@ func TestClientCommandFails(t *testing.T) {
 			localStorage.setItem = (k, v) => { if (v === "sibling") throw new Error("full"); set(k, v); };
 			fire("0", "click")`)
 		page.until("first=null second=null third=nested")
-		if got := page.strings("return errors"); len(got) != 1 || !strings.Contains(got[0], "full") {
+		if got := page.strings("return errors"); len(got) != 1 || !strings.Contains(got[0], "discarded task failed: storage.save") {
 			t.Errorf("reported %q, want the failure", got)
 		}
 	})
@@ -240,8 +240,8 @@ type App implements Component[Msg!] {
     case (msg) {
       e: Edit! => {
         editing = true
-        emit focus(".edit")
-        emit saveItem("editing", "yes")
+        emit focus(".edit").discard
+        emit saveItem("editing", "yes").discard
       }
       c: Count! => { count += 1 }
     }
@@ -384,13 +384,13 @@ type App implements Component[Msg!] {
       d: Draft! => { draft = d.text }
       a: Ask! => { emit ask }
       a: AskTwice! => {
-        emit ask.andThen { g => saveItem("chained", "yes") }
+        emit ask.andThen { g => saveItem("chained", "yes").discard }
       }
       c: Count! => { count += 1 }
       r: Remove! => { rows = rows.reject { x => x == r.row } }
       g: Greeted! => {
         rows = [g.text] + rows
-        emit saveItem("greeted", "${g.text} at ${count}")
+        emit saveItem("greeted", "${g.text} at ${count}").discard
       }
       f: Failed! => { rows = ["failed: ${f.message}"] + rows }
     }
@@ -402,12 +402,12 @@ type App implements Component[Msg!] {
   let ask: Cmd[Msg!]! {
     let name = draft
     if (name == "broken" or name == "slow") {
-      query { greet(name: name) }.map { g => Greeted(g) }.rescuing { e => Failed(e.message) }
+      query { greet(name: name) }.map { g => Greeted(g) }.attempt(onSuccess: { value => value }, onError: { e => Failed(e.message) })
     } else {
-      query { greet(name: name) }.map { g =>
+      query { greet(name: name) }.attempt(onSuccess: { g =>
         if (g == "hello boom") { raise "no greeting for boom" }
         Greeted(g)
-      }
+      }, onError: { e => raise e })
     }
   }
 
@@ -646,7 +646,7 @@ type App implements Component[Msg!] {
       t: Typed! => { text = t.text }
       d: Done! => { done = true }
       l: Later! => {
-        Int.range(0, 20).each { i => emit loadItem("K") { v => Done } }
+        Int.range(0, 20).each { i => emit loadItem("K").attempt(onSuccess: { v => Done }, onError: { e => raise e }) }
       }
     }
     self
@@ -806,7 +806,7 @@ type App implements Component[Msg!] {
 
   update(msg: Msg!): App! {
     case (msg) {
-      l: Load! => { emit loadItem("K") { v => Loaded(v) } }
+      l: Load! => { emit loadItem("K").attempt(onSuccess: { v => Loaded(v) }, onError: { e => raise e }) }
       l: Loaded! => {
         text = l.value ?? ""
         what = "loaded"
@@ -818,7 +818,7 @@ type App implements Component[Msg!] {
       a: Add! => {
         text += "+"
         what = "saved"
-        emit saveItem("K", text)
+        emit saveItem("K", text).discard
       }
     }
     self

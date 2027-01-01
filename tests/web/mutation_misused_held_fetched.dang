@@ -4,6 +4,6 @@ import Web
 # A mutation block, held, fetched.
 update(msg: String!): String! emits Cmd[String!]! {
   let m = GraphQL.mutation { Mutation.addUser(name: msg).{{name}} }
-  emit fetch(m).map { u => u.name }
+  emit fetch(m).map { u => u.name }.attempt(onSuccess: { s => s }, onError: { e => e.message })
   msg
 }

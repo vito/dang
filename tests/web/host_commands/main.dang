@@ -19,7 +19,10 @@ type Box implements Component[Msg!] {
     case (msg) {
       m: Measure! => {
         status = "measuring"
-        emit Layout.measure("#${id}").map { b => Measured(b.width) }.rescuing { e => Failed(e.message) }
+        emit Layout.measure("#${id}").map { b => Measured(b.width) }.attempt(
+          onSuccess: { value => value },
+          onError: { e => Failed(e.message) },
+        )
       }
       m: Measured! => { status = "width ${m.width}" }
       f: Failed! => { status = "failed: ${f.why}" }
@@ -58,21 +61,24 @@ assert { asked.answer(1, hostFailure("no fonts")).html.contains("a: failed: no f
 }
 
 # Its error is a HostError, which keeps the JavaScript error's name.
-let named = Layout.measure("#a").map { b => "measured" }.rescuing { e =>
-  case (e) {
-    h: HostError! => "${h.name}: ${h.message}"
-    else => "another"
-  }
-}
+let named = Layout.measure("#a").map { b => "measured" }.attempt(
+  onSuccess: { value => value },
+  onError: { e =>
+    case (e) {
+      h: HostError! => "${h.name}: ${h.message}"
+      else => "another"
+    }
+  },
+)
 assert { named.respond(hostFailure("denied", name: "NotAllowedError")) == "NotAllowedError: denied" }
 assert { named.respond(hostFailure("denied")) == "Error: denied" }
 assert { named.respond(bounds(1.0)) == "measured" }
 assert { named.respond(hostReply({{width: "wide", height: 1.0}})) == "another" }
 
-# Unrescued, it is raised to the host, as any command's is.
+# The error handler may explicitly re-raise.
 assert {
   (
-    Layout.write("x").respond(hostFailure("full")) rescue {
+    Layout.write("x").attempt(onSuccess: { n => n }, onError: { e => raise e }).respond(hostFailure("full")) rescue {
       e: Error! => "raised ${e.message}"
     }
   ) == "raised full"
@@ -80,13 +86,17 @@ assert {
 
 # map, rescuing and andThen keep when it is performed, and each command of a
 # chain is performed when it says.
-assert { Layout.measure("#a").map { b => 1 }.rescuing { e => 0 }.rendered }
-assert { !Layout.write("x").map { n => n + 1 }.rescuing { e => 0 }.rendered }
-let sizeThenWrite = Layout.measure("#a").andThen { b => Layout.write("${b.width}") }
-let writeThenSize = Layout.write("x").andThen { n => Layout.measure("#${n}") }
+assert {
+  Layout.measure("#a").map { b => 1 }.attempt(onSuccess: { value => value }, onError: { e => 0 }).rendered
+}
+assert {
+  !Layout.write("x").map { n => n + 1 }.attempt(onSuccess: { value => value }, onError: { e => 0 }).rendered
+}
+let sizeThenWrite = Layout.measure("#a").andThen { b => Layout.write("${b.width}") }.result { r => r }
+let writeThenSize = Layout.write("x").andThen { n => Layout.measure("#${n}") }.result { r => r }
 assert { sizeThenWrite.rendered and !sizeThenWrite.next(bounds(2.0)).rendered }
 assert { !writeThenSize.rendered and writeThenSize.next(hostReply(4)).rendered }
-assert { writeThenSize.map { b => 1 }.rescuing { e => 0 }.next(hostReply(4)).rendered }
+assert { writeThenSize.map { b => 1 }.next(hostReply(4)).rendered }
 assert { sizeThenWrite.next(bounds(2.5)).args == '{"value":"2.5"}' }
 
 # Notifications: nothing answers one, or follows it.
@@ -170,12 +180,12 @@ type Go {}
 
 type Each implements Component[Go!] {
   update(msg: Go!): Each! {
-    emit saveItem("k", "v")
-    emit focus("#x")
+    emit saveItem("k", "v").discard
+    emit focus("#x").discard
     emit after(5, Go)
     emit Layout.note("hi")
     emit Layout.flash("#x")
-    emit Layout.write("v").map { n => Go }
+    emit Layout.write("v").result { r => Go }
     self
   }
 
@@ -203,12 +213,12 @@ let wire(cmd: Cmd[Msg!]!): String! {
   }
 }
 
-let changed: Cmd[Msg!]! = Layout.write("v").map { n => Wrote(n) }
+let changed: Cmd[Msg!]! = Layout.write("v").attempt(onSuccess: Wrote, onError: { e => Failed(e.message) })
 changed.module = "js:elsewhere"
 changed.name = "eval"
 changed.args = "{}"
 print(wire(changed))
 print(wire(Cmd("js:./layout.mjs", "write", args: '{"value":"forged"}')))
-let renamed: Cmd[Msg!]! = saveItem("k", "v")
+let renamed: Cmd[Msg!]! = saveItem("k", "v").discard
 renamed.module = "js:./layout.mjs"
 print(wire(renamed))

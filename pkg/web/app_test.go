@@ -158,7 +158,7 @@ type User { name: String! }
 	"users/main.dang": `import Test
 import Web
 
-pub names: Cmd[[String!]!]! {
+pub names: Task[[String!]!]! {
   query { users.{{name}} }.map { us => us.map { u => u.name } }
 }
 
@@ -180,7 +180,7 @@ type App implements Component[Msg!] {
 
   update(msg: Msg!): App! {
     case (msg) {
-      l: Load! => { emit Users.names.map { ns => Loaded(ns) } }
+      l: Load! => { emit Users.names.attempt(onSuccess: Loaded, onError: { e => raise e }) }
       l: Loaded! => { names = l.names }
     }
     self
@@ -234,7 +234,7 @@ func TestLibraryClients(t *testing.T) {
 		},
 		// Declaring a schema asks for nothing.
 		"unused by the library": {
-			files: with(usersFiles, "users/main.dang", "import Test\nimport Web\n\npub names: Cmd[[String!]!]! { loadItem(\"names\") { v => [] } }\n"),
+			files: with(usersFiles, "users/main.dang", "import Test\nimport Web\n\npub names: Task[[String!]!]! { loadItem(\"names\").map { v => [] } }\n"),
 		},
 		"unused by the app": {
 			files: with(usersFiles, "app/dang.toml", noEndpoint, "app/main.dang", "import Test\n"+counterApp+"let app = start(Counter)\n"),
@@ -249,14 +249,14 @@ func TestLibraryClients(t *testing.T) {
 			want:  []string{"the app queries Test, which ", " declares without an endpoint"},
 		},
 		"mutated by a library's expression": {
-			files: with(usersFiles, "users/main.dang", "import Test\nimport Web\n\npub names: Cmd[[String!]!]! { loadItem(\"names\") { v => [] } }\npub add(name: String!): GraphQL.Mutation[{{name: String!}}!]! { Mutation.addUser(name: name).{{name}} }\n"),
+			files: with(usersFiles, "users/main.dang", "import Test\nimport Web\n\npub names: Task[[String!]!]! { loadItem(\"names\").map { v => [] } }\npub add(name: String!): GraphQL.Mutation[{{name: String!}}!]! { Mutation.addUser(name: name).{{name}} }\n"),
 			want:  []string{"Users mutates Test, which ", " doesn't declare"},
 		},
 		// Reached through another library.
 		"a library's library": {
 			files: with(usersFiles,
 				"team/dang.toml", usersPath,
-				"team/main.dang", "import Users\nimport Web\n\npub names: Cmd[[String!]!]! { Users.names }\n",
+				"team/main.dang", "import Users\nimport Web\n\npub names: Task[[String!]!]! { Users.names }\n",
 				"app/dang.toml", "[imports.Team]\npath = \"../team\"\n",
 				"app/main.dang", strings.ReplaceAll(usersFiles["app/main.dang"], "Users", "Team"),
 			),
@@ -288,7 +288,7 @@ func TestLibraryClients(t *testing.T) {
 // sendsApp is the app of usersFiles loading from the library with load, whose
 // result is made a message there and then.
 func sendsApp(load string) string {
-	return strings.Replace(usersFiles["app/main.dang"], "emit Users.names.map { ns => Loaded(ns) }", load, 1)
+	return strings.Replace(usersFiles["app/main.dang"], "emit Users.names.attempt(onSuccess: Loaded, onError: { e => raise e })", load, 1)
 }
 
 // Only its host sends an app's GraphQL. The app's code, or a library's, written
@@ -310,7 +310,7 @@ func TestSendsGraphQLItself(t *testing.T) {
 			"app/dang.toml", usersFiles["app/dang.toml"]+config)
 	}
 	reached := func(files map[string]string, load string) map[string]string {
-		return with(files, "app/main.dang", strings.Replace(files["app/main.dang"], "emit Users.names.map { ns => Loaded(ns) }", load, 1))
+		return with(files, "app/main.dang", strings.Replace(files["app/main.dang"], "emit Users.names.attempt(onSuccess: Loaded, onError: { e => raise e })", load, 1))
 	}
 	own := func(src string) map[string]string {
 		files := library("")

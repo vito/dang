@@ -40,7 +40,10 @@ type Todos implements Component[Msg!] {
   update(msg: Msg!): Todos! {
     let before = todos
     case (msg) {
-      l: Load! => emit loadItem("todos") { saved => Loaded(saved) }
+      l: Load! => emit loadItem("todos").attempt(
+        onSuccess: { v => Loaded(v) },
+        onError: { e => Loaded(null) },
+      )
       l: Loaded! => {
         if (l.saved != null) {
           todos = JSON.decode(l.saved)
@@ -55,7 +58,7 @@ type Todos implements Component[Msg!] {
           nextId += 1
           draft = ""
         }
-        emit focus(".new-todo")
+        emit focus(".new-todo").discard
       }
       t: Toggle! => {
         todos = todos.map { x =>
@@ -68,7 +71,7 @@ type Todos implements Component[Msg!] {
       c: ClearDone! => { todos = todos.reject { x => x.done } }
     }
     if (todos != before) {
-      emit saveItem("todos", JSON.encode(todos))
+      emit saveItem("todos", JSON.encode(todos)).discard
     }
     self
   }

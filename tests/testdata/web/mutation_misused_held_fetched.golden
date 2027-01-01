@@ -3,7 +3,7 @@ Error: cannot use GraphQL.Mutation[{name: String!}!]! as GraphQL.Query[r]!: a mu
      |
    5 | update(msg: String!): String! emits Cmd[String!]! {
    6 |   let m = GraphQL.mutation { Mutation.addUser(name: msg).{{name}} }
-   7 |   emit fetch(m).map { u => u.name }
+   7 |   emit fetch(m).map { u => u.name }.attempt(onSuccess: { s => s }, onError: { e => e.message })
                     ^
    8 |   msg
    9 | }

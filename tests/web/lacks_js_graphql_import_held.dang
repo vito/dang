@@ -4,6 +4,9 @@ import Web
 # A GraphQL import held as a value.
 update(msg: String!): String! emits Cmd[String!]! {
   let t = Test
-  emit fetch(t.users.{{name}}).map { us => us[0]!.name }
+  emit fetch(t.users.{{name}}).map { us => us[0]!.name }.attempt(
+    onSuccess: { s => s },
+    onError: { e => e.message },
+  )
   msg
 }

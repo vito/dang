@@ -8,11 +8,13 @@ union Msg {
   Draft { name: String! }
   Add
   Load
+  Failed { message: String! }
   Loaded { names: [String!]! }
 }
 
 type People implements Component[Msg!] {
   names: [String!]! = []
+  error: String! = ""
   draft: String! = ""
 
   update(msg: Msg!): People! {
@@ -24,14 +26,15 @@ type People implements Component[Msg!] {
           names += [name]
           draft = ""
         }
-        emit focus("input")
+        emit focus("input").discard
       }
       l: Load! => {
         # The host sends the query; its answer comes back as Loaded.
         emit query { users.{{name}} }.map { users =>
-          Loaded(users.map { u => u.name })
-        }
+          users.map { u => u.name }
+        }.attempt(onSuccess: Loaded, onError: { e => Failed(e.message) })
       }
+      f: Failed! => { error = f.message }
       l: Loaded! => { names = l.names }
     }
     self
@@ -43,6 +46,7 @@ type People implements Component[Msg!] {
         input(value: draft, placeholder: "Name", onInput: Draft),
         button("Add"),
       ]},
+      p(error),
       ul { names.map { name => li(name) } },
     ]}
   }

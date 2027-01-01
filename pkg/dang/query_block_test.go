@@ -260,7 +260,7 @@ let c = query { users.{{ name }} }.andThen { a =>
   query { user(name: a[0]!.name).{{ name }} }
 }.andThen { u =>
   query { users(first: 1).{{ name }} }.map { us => "${u!.name}: ${toString(us.length)}" }
-}
+}.attempt(onSuccess: { s => s }, onError: { e => e.message })
 
 let r1 = "{\"data\": {\"f0\": [{\"name\": \"ann\"}]}}"
 let r2 = "{\"data\": {\"f0\": {\"name\": \"ann\"}}}"
@@ -275,8 +275,8 @@ print(third.respond(r3))
 # A chain's rescuing makes its error a message, which andThen follows.
 let rescued = query { users.{{ name }} }.andThen { a =>
   query { user(name: a[0]!.name).{{ name }} }.map { u => "found" }
-}.rescuing { e => "rescued: ${e.message}" }.andThen { s =>
-  query { users(first: 1).{{ name }} }.map { us => s }
+}.attempt(onSuccess: { s => s }, onError: { e => "rescued: ${e.message}" }).andThen { s =>
+  query { users(first: 1).{{ name }} }.map { us => s }.attempt(onSuccess: { s => s }, onError: { e => e.message })
 }
 let bad = "{\"data\": null, \"errors\": [{\"message\": \"nope\"}]}"
 print(rescued.next(bad).respond(r3))

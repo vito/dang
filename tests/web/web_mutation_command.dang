@@ -11,7 +11,10 @@ type App implements Component[String!] {
 
   update(msg: String!): App! {
     if (msg == "add") {
-      emit send(Mutation.addUser(name: msg).{{name}}).map { u => "added ${u.name}" }.rescuing { e => "failed: ${e.message}" }
+      emit send(Mutation.addUser(name: msg).{{name}}).map { u => "added ${u.name}" }.attempt(
+        onSuccess: { value => value },
+        onError: { e => "failed: ${e.message}" },
+      )
     } else {
       names += [msg]
     }

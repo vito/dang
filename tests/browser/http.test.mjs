@@ -148,7 +148,7 @@ type Ask {
   # What the answer's id is decoded as, if at all.
   idAs: String! = ""
 }
-let item(id: String!): Cmd[Response!] {
+let item(id: String!): Task[Response!] {
   if (id == "") { null } else { HTTP.get(URL("/api/x").appendPath([id]).escapedPath) }
 }
 type Numbered { id: Int! }
@@ -180,7 +180,7 @@ type Note {
   unrelated: Int! = 7
   &label(n: Int!): String! = { n => "no \${n}" }
 }
-let noting(note: Note!): Cmd[Response!]! {
+let noting(note: Note!): Task[Response!]! {
   let spots = note.spots.map { s => {{x: s.x, y: s.y}} }
   HTTP.post("/api/x", bodyJson: JSON.encode({{title: note.title, in: {{spots, tags: note.tags}}}}))
 }
@@ -193,7 +193,7 @@ type Lab implements Component[Msg!] {
         let ask: Ask! = JSON.decode(d.text)
         let id = ask.id
         let note = ask.note
-        let request: Cmd[Response!] = if (note != null) {
+        let request: Task[Response!] = if (note != null) {
           noting(Note(note))
         } else if (id != null) {
           item(id)
@@ -206,12 +206,12 @@ type Lab implements Component[Msg!] {
           rows += ["\${ask.n} no id"]
           return self
         }
-        emit request.map { r => Got(ask.n, told(r, ask.idAs)) }.rescuing { e =>
+        emit request.map { r => Got(ask.n, told(r, ask.idAs)) }.attempt(onSuccess: { value => value }, onError: { e =>
           case (e) {
             h: HostError! => Got(ask.n, "\${h.name}: \${h.message}")
             else => Got(ask.n, "not the host's: \${e.message}")
           }
-        }
+        })
       }
       g: Got! => { rows += ["\${g.n} \${g.text}"] }
     }
@@ -317,6 +317,39 @@ before(async () => {
   };
   await all("sightings", join(DEMOS, "web/sightings"));
   await all("lab", await write("lab", lab));
+  await all("spinner", await write("spinner", {
+    "dang.toml": lab["dang.toml"],
+    "main.dang": `import HTML
+import HTTP
+import Web
+
+type App implements Component[String!] {
+  loading: Boolean! = false
+  clicks: Int! = 0
+  update(msg: String!): App! {
+    case (msg) {
+      "load" => {
+        loading = true
+        emit HTTP.get("/api/user").map { res =>
+          if (res.status != 200) { raise "bad status" }
+          res.body
+        }.attempt(onSuccess: { s => "done" }, onError: { e => "failed" })
+      }
+      "click" => { clicks += 1 }
+      else => { loading = false }
+    }
+    self
+  }
+  view: View[String!]! {
+    div {[
+      button("load", onClick: "load"), button("click", onClick: "click"),
+      p("loading=\${loading} clicks=\${clicks}", class: "state"),
+    ]}
+  }
+}
+let app = start(App)
+`,
+  }));
   await all("mounts", await write("mounts", mounts));
   elsewhere = await host((req, res) => res.end("elsewhere"));
   browser = await chromium.launch();
@@ -392,6 +425,18 @@ const OWL = "Owl, wood";
 const listing = (...species) => [200, { sightings: species.map((s, i) => ({ id: `x${i}`, species: s, place: "pond" })), warnings: [] }];
 
 for (const mode of ["static", "own", "js", "server"]) {
+  test(`spinner, ${mode}`, async (t) => {
+    const it = at.spinner[mode];
+    const page = await open(t, it);
+    it.reading.push(({ reply }) => reply([500, "oops"]));
+    await press(page, "load");
+    await says(page, "state", "loading=false clicks=0");
+    await press(page, "click");
+    await says(page, "state", "loading=false clicks=1");
+    assert.deepEqual(page.errors, []);
+    assert.deepEqual(page.asked, ["GET"]);
+  });
+
   describe(`sightings, ${mode}`, () => {
     const app = async (t, fresh) => {
       const it = at.sightings[mode];

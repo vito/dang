@@ -12,9 +12,9 @@ union Msg {
   Failed { message: String! }
 }
 
-# Everyone's names, as a command: the answer comes back as Loaded.
-let everyone: Cmd[Msg!]! {
-  query { users.{{name}} }.map { users => Loaded(users.map { u => u.name }) }
+# Everyone's names, as a task, for initial load and refresh after a write.
+let everyone: Task[[String!]!]! {
+  query { users.{{name}} }.map { users => users.map { u => u.name } }
 }
 
 type People implements Component[Msg!] {
@@ -37,12 +37,12 @@ type People implements Component[Msg!] {
           # Create the user, then load the list again to show it.
           emit mutate {
             Mutation.createUser(input: CreateUserInput(name: name, email: "${name.toLower}@example.com")).{{id}}
-          }.andThen { created => everyone }.rescuing { err => Failed(err.message) }
+          }.andThen { created => everyone }.attempt(onSuccess: Loaded, onError: { e => Failed(e.message) })
         }
       }
       l: Load! => {
         busy = true
-        emit everyone.rescuing { err => Failed(err.message) }
+        emit everyone.attempt(onSuccess: Loaded, onError: { e => Failed(e.message) })
       }
       l: Loaded! => {
         names = l.names

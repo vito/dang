@@ -45,7 +45,7 @@ type Kid implements Component[KidMsg!] {
     case (msg) {
       b: Bump! => {
         n += 1
-        emit saveItem(name, toString(n))
+        emit saveItem(name, toString(n)).discard
       }
       t: Typed! => { text = t.value }
       w: Went! => null

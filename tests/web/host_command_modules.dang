@@ -56,6 +56,6 @@ selectedMissing: Cmd[Int!]! {
   Web.{{c: hostNotify("./host/gone.mjs", "echo", {{}})}}.c
 }
 
-selectedMissingExport: Cmd[Int!]! {
+selectedMissingExport: Task[Int!]! {
   Web.{{c: hostCommand("./host/data.mjs", "ecko", {{}}, decode: { r => r :: Int! })}}.c
 }

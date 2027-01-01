@@ -72,7 +72,7 @@ fragment.
 It is an error, for rescuing, if to isn't of this page (AddressError): link to
 that instead. So is what the browser refuses, as it does many in a few seconds.
 """
-push(to: String!): Cmd[Address!]! {
+push(to: String!): Task[Address!]! {
   hostCommand("./history.mjs", "push", {{to}}, rendered: false) { r => r :: Address! }
 }
 
@@ -80,6 +80,6 @@ push(to: String!): Cmd[Address!]! {
 push, changing the entry there is instead of adding one. What other JavaScript
 keeps in it, history.state, stays.
 """
-replace(to: String!): Cmd[Address!]! {
+replace(to: String!): Task[Address!]! {
   hostCommand("./history.mjs", "replace", {{to}}, rendered: false) { r => r :: Address! }
 }

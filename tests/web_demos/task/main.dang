@@ -1,0 +1,83 @@
+import HTML
+import HTTP
+
+import Web
+
+type User { name: String! }
+type Status implements Error { message: String!; code: Int! }
+
+let fetchUser: Task[User!]! {
+  HTTP.get("/api/user").map { res =>
+    if (res.status != 200) { raise Status("HTTP", res.status) }
+    let user: User! = JSON.decode(res.body)
+    user
+  }
+}
+
+type Load { mode: Int! }
+type Loaded { user: User! }
+type Failed { error: Error! }
+type GotUser { outcome: Result[User!]! }
+type Received { id: Int!; outcome: Result[User!]! }
+union Msg = Load | Loaded | Failed | GotUser | Received
+
+type App implements Component[Msg!] {
+  loading: Boolean! = false
+  requestId: Int! = 0
+  text: String! = ""
+
+  update(msg: Msg!): App! {
+    case (msg) {
+      l: Load! => {
+        loading = true
+        requestId += 1
+        case (l.mode) {
+          1 => emit fetchUser.attempt(onSuccess: Loaded, onError: Failed)
+          2 => emit fetchUser.attempt(onSuccess: { u => Loaded(u) }, onError: { e => Failed(e) })
+          3 => emit fetchUser.result(to: GotUser)
+          else => emit fetchUser.result { r => Received(requestId, r) }
+        }
+      }
+      l: Loaded! => { loading = false; text = l.user.name }
+      f: Failed! => { loading = false; text = f.error.message }
+      g: GotUser! => { loading = false; text = show(g.outcome) }
+      r: Received! => {
+        if (r.id != requestId) { return self }
+        loading = false
+        text = show(r.outcome)
+      }
+    }
+    self
+  }
+
+  view: View[Msg!]! { p("${loading}:${text}") }
+}
+
+let show(r: Result[User!]!): String! {
+  case (r) {
+    ok: Ok[User!]! => ok.value.name
+    err: Err! => err.error.message
+  }
+}
+
+let app = start(App)
+[1, 2, 3, 4].each { mode =>
+  let waiting = app.dispatch(Load(mode))
+  assert { waiting.sent.map { s => s.cmd.name } == ["get"] and waiting.pending.length == 1 }
+  assert { waiting.html.contains("true:") }
+  assert { waiting.answer(1, hostFailure("late")).html.contains("false:late") }
+  assert { waiting.answer(1, success).html.contains("false:Ada") }
+  [success, failure, hostReply(Response(200, "", "{")), hostReply(Response(
+    500,
+    "",
+    "",
+  ))].each { answer =>
+    let finished = waiting.answer(1, answer)
+    assert { finished.version == waiting.version + 1 and finished.html.contains("false:") }
+    assert { finished.pending.isEmpty and finished.sent.isEmpty and finished.nextId == 2 }
+    assert { finished.answer(1, failure).version == finished.version }
+  }
+}
+let twice = app.dispatch(Load(4)).dispatch(Load(4))
+assert { twice.answer(1, failure).html.contains("true:") }
+assert { twice.answer(2, success).answer(1, failure).html.contains("false:Ada") }

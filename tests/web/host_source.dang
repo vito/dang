@@ -30,7 +30,7 @@ type App implements Subscribing[Heard!] {
             position = e.id
             log += ["${msg.label}:${e.data}"]
             label = "next"
-            emit saveItem(channel, e.data)
+            emit saveItem(channel, e.data).discard
           }
         }
       }

@@ -117,7 +117,7 @@ let minePage(repo: String!, s: Searches!, cursor: String): Cmd[Msg!]! {
       },
       mergedTotal: r.merged.issueCount,
     )
-  }.rescuing { e => Failed(repo, e.message) }
+  }.attempt(onSuccess: { value => value }, onError: { e => Failed(repo, e.message) })
 }
 
 """
@@ -149,5 +149,5 @@ let historyPage(s: Searches!, cursor: String): Cmd[Msg!]! {
         }
       },
     )
-  }.rescuing { e => Failed("", e.message) }
+  }.attempt(onSuccess: { value => value }, onError: { e => Failed("", e.message) })
 }

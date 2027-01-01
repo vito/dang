@@ -140,10 +140,10 @@ func errGraphQLOnWeb(name string, a webAdvice) error {
 	switch name {
 	case "run":
 		what, ops = "query", "queries"
-		web = "Emit it with Web's fetch (a mutation with Web's send) and compute with the data in .map: `emit fetch(q).map { data => ... }`"
+		web = "Emit it with Web's fetch (a mutation with Web's send) and handle both outcomes: `emit fetch(q).attempt(onSuccess: ..., onError: ...)`"
 	case "send":
 		what, ops = "mutation", "mutations"
-		web = "Emit it with Web's send and compute with the data in .map: `emit send(m).map { data => ... }`"
+		web = "Emit it with Web's send and handle both outcomes: `emit send(m).attempt(onSuccess: ..., onError: ...)`"
 	default:
 		return nil
 	}
@@ -165,5 +165,5 @@ func errGraphQLOnWeb(name string, a webAdvice) error {
 // perform: not that they are in scope, but where they come from, for a
 // component that hasn't imported Web yet.
 func webAside(perform string) string {
-	return fmt.Sprintf(" (a web app imports Web and emits `%s(...)`)", perform)
+	return fmt.Sprintf(" (a web app imports Web and emits `%s(...).result { r => ... }`)", perform)
 }
