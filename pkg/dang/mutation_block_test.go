@@ -461,6 +461,65 @@ func TestMutationBlockRefused(t *testing.T) {
 	}
 }
 
+// Selecting the namespace imported into a type body must keep the
+// mutation marker. A lazy result would send the create again on each read.
+func TestMemberMutation(t *testing.T) {
+	for _, root := range []string{"Mutation", "RootMutation"} {
+		t.Run(root, func(t *testing.T) {
+			schema, err := SchemaFromSDL(`schema { query: Query mutation: `+root+` }
+type Query { hello: String! }
+type `+root+` { create(name: String!): User! }
+type User { id: String! name: String! }`, "api.graphqls")
+			require.NoError(t, err)
+			client := &scriptClient{handle: func(context.Context, string) (any, error) {
+				return map[string]any{"create": map[string]any{"id": "1", "name": "A"}}, nil
+			}}
+			ctx := ContextWithImportConfigs(context.Background(), ImportConfig{Name: "Test", Schema: schema, Client: client})
+			program := func(body string) string {
+				src := `type T { import Test; add: String! { ` + strings.ReplaceAll(body, "ROOT", root) + ` } }; print(T.add)`
+				return writeFiles(t, map[string]string{"main.dang": src})
+			}
+			for _, body := range []string{
+				`let u = self.ROOT.create(name: "A"); u.id + u.name`,
+				`let u = T.ROOT.create(name: "A"); u.id + u.name`,
+				`let t = self; let u = t.ROOT.create(name: "A"); u.id`,
+				`let m = self.ROOT; m.create(name: "A").id`,
+				`let make = &self.ROOT.create; make("A").id`,
+				`let r = self.ROOT.{{create(name: "A")}}; r.create.id`,
+				`let r = self.{{ROOT}}; r.ROOT.create(name: "A").id`,
+			} {
+				err := RunFile(ctx, filepath.Join(program(body), "main.dang"), false)
+				require.ErrorContains(t, err, "can't be held", body)
+				require.Empty(t, client.sent(), body)
+			}
+			for _, src := range []string{
+				`type T { self { import Test } }; let u = T.ROOT.create(name: "A"); print(u.id)`,
+				`type T[a] { import Test; x: a }; let u = T(1).ROOT.create(name: "A"); print(u.id)`,
+				`type T[a] { import Test; x: a }; let r = T(1).{{ROOT}}; print(r.ROOT.create(name: "A").id)`,
+			} {
+				dir := writeFiles(t, map[string]string{"main.dang": strings.ReplaceAll(src, "ROOT", root)})
+				err := RunFile(ctx, filepath.Join(dir, "main.dang"), false)
+				require.ErrorContains(t, err, "can't be held", src)
+				require.Empty(t, client.sent(), src)
+			}
+			ordinary := `type User { name: String! }
+type Factory { create(name: String!): User! { User(name) } }
+type T { ROOT: Factory! = Factory; add: String! { let u = self.ROOT.create("A"); u.name + u.name } }
+print(T.add)`
+			dir := writeFiles(t, map[string]string{"main.dang": strings.ReplaceAll(ordinary, "ROOT", root)})
+			require.Equal(t, "AA", runMain(ctx, t, dir))
+			require.Empty(t, client.sent())
+			dir = program(`let u = self.ROOT.create(name: "A").{{id, name}}; u.id + u.name`)
+			require.Equal(t, "1A", runMain(ctx, t, dir))
+			require.Len(t, client.sent(), 1)
+			require.True(t, strings.HasPrefix(client.sent()[0], "mutation"))
+			dir = program(`self.ROOT.{{create(name: "A").{{id, name}}}}.create.name`)
+			require.Equal(t, "A", runMain(ctx, t, dir))
+			require.Len(t, client.sent(), 2)
+		})
+	}
+}
+
 // A script's ordinary mutations run as they always did, read as they go:
 // only a mutation block describes one instead.
 func TestScriptMutationsStillRun(t *testing.T) {

@@ -196,9 +196,9 @@ type Type struct {
 
 	localBinding
 
-	// GraphQL namespace slots belong to the importing frame, never to
-	// the schema types shared by imports of different services.
-	graphqlImports map[*Type]graphqlImport
+	// Private namespace aliases belong to the importing scope, never to
+	// a shared schema type. Repeated block imports keep the first slot.
+	namespaceSlots map[string]string
 
 	objects          map[string]TypeScope
 	vars             map[string]*hm.Scheme

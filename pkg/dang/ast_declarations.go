@@ -1195,12 +1195,10 @@ func (r *Reassignment) compoundSymbol() string {
 // So are those of a GraphQL.Query or a GraphQL.Mutation, which describe one
 // request together: written to, one would no longer say what is sent.
 func (r *Reassignment) checkReadOnlyFieldWrite() error {
-	switch r.Target.(type) {
-	case *Select, *Index:
-	default:
-		return nil
-	}
 	for node, more := Node(r.Target), true; more; node, more = pathParent(node) {
+		if fixedGraphQLBinding(pathLink(node)) {
+			return NewInferError(fmt.Errorf("cannot assign to %s: GraphQL imports and root fields are read-only; bind the namespace to a local instead", Format(r.Target)), r)
+		}
 		sel, isSel := pathLink(node).(*Select)
 		if !isSel {
 			continue
@@ -2282,10 +2280,10 @@ type ImportDecl struct {
 	Name *Symbol // The import name (e.g., "Dagger", "Test")
 	Loc  *SourceLocation
 
-	client      graphql.Client
-	schema      *introspection.Schema
-	inferred    TypeScope
-	graphqlSlot string // private runtime namespace used by checked operations
+	client        graphql.Client
+	schema        *introspection.Schema
+	inferred      TypeScope
+	namespaceSlot string // private runtime namespace for operations and spreads
 
 	// dangMod is set for native Dang module imports (config.DangModuleDir).
 	// It carries the compiled module reused at Eval, mirroring how client/schema
@@ -2579,9 +2577,7 @@ func (i *ImportDecl) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (h
 
 		if typeScope, ok := env.(TypeScope); ok {
 			installImportedTypeScope(typeScope, i.Name.Name, i.inferred, locallyDeclared(ctx))
-			if i.schema != nil {
-				i.graphqlSlot = registerGraphQLSlot(typeScope, i.inferred, i.graphqlSlot)
-			}
+			i.namespaceSlot = registerNamespaceSlot(typeScope, i.Name.Name, i.namespaceSlot)
 			if blockImportDecl(typeScope) == i {
 				if err := i.planBlockImport(envFrame(env)); err != nil {
 					return nil, err

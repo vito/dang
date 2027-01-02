@@ -73,6 +73,12 @@ func (a *Analysis) ScopeAt(path string, pos Pos) dang.TypeScope {
 	}
 	for _, env := range enclosing {
 		for name, scheme := range env.Bindings(dang.PrivateVisibility) {
+			// An overlay also lists the file imports visible through it.
+			// The clone already sees them in their declaring frame. Adding
+			// them as locals loses their origin and can hide a parameter.
+			if _, local := env.LocalSchemeOf(name); !local {
+				continue
+			}
 			scope.Add(name, scheme)
 		}
 	}

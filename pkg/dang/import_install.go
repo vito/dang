@@ -61,61 +61,30 @@ func (i *ImportDecl) planBlockImport(frame TypeScope) error {
 	return nil
 }
 
-// A checked GraphQL import pairs the types used for decoding with a
-// private slot holding this invocation's namespace, not a cached client.
-type graphqlImport struct {
-	types TypeScope
-	slot  string
-}
-
-func registerGraphQLSlot(scope, namespace TypeScope, slot string) string {
+// Operations and qualified spreads need the namespace of a particular
+// declaration, even where an unrelated value hides its spelling.
+func registerNamespaceSlot(scope TypeScope, name, slot string) string {
 	frame, ok := envFrame(scope).(*Type)
-	query := importQueryRoot(namespace)
-	if !ok || query == nil {
+	if !ok {
 		return ""
 	}
-	if slot == "" {
-		slot = fmt.Sprintf("$graphql.%d", nextLocal.Add(1))
+	if prior := frame.namespaceSlots[name]; prior != "" && blockImportDecl(frame) != nil {
+		slot = prior
+	} else if slot == "" {
+		slot = fmt.Sprintf("$import.%d", nextLocal.Add(1))
 	}
-	setIn(&frame.graphqlImports, query, graphqlImport{namespace, slot})
+	setIn(&frame.namespaceSlots, name, slot)
 	// In a type body the private namespace, like its visible name, is
 	// scope only, not a stored field to encode (see isScopeName).
-	frame.SetValueOrigin(slot, ImportedBindingOrigin(query.Qualifier, true))
+	frame.SetValueOrigin(slot, ImportedBindingOrigin(name, true))
 	return slot
-}
-
-// Follow the checked root through the lexical frames. A type or parameter
-// may hide the namespace's spelling without hiding the imported fields.
-func lookupGraphQLImport(env hm.Env, query *Type) (graphqlImport, bool) {
-	for env != nil {
-		switch e := env.(type) {
-		case *OverlayTypeScope:
-			if imp, ok := lookupGraphQLImport(e.primary, query); ok {
-				return imp, true
-			}
-			env = e.lexical
-		case *Type:
-			e = e.Origin()
-			if imp, ok := e.graphqlImports[query]; ok {
-				return imp, true
-			}
-			if e.extends != nil {
-				env = e.extends.receiver
-			} else {
-				env = e.Parent
-			}
-		default:
-			return graphqlImport{}, false
-		}
-	}
-	return graphqlImport{}, false
 }
 
 // installValues replays the checked plan without consulting outer names.
 // File and type-body imports still use their phased installation rules.
 func (i *ImportDecl) installValues(scope, exports ValueScope, shadowed func(string) bool) error {
-	if i.graphqlSlot != "" {
-		scope.Bind(i.graphqlSlot, exports, importedBindingVisibility)
+	if i.namespaceSlot != "" {
+		scope.Bind(i.namespaceSlot, exports, importedBindingVisibility)
 	}
 	if i.blockBindings == nil {
 		installImportedValueScope(scope, i.Name.Name, exports, shadowed)

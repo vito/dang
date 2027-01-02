@@ -58,13 +58,9 @@ type queryPlan struct {
 	// api names the import the block queries.
 	api    string
 	schema *introspection.Schema
-	// The namespace's type scope is for decoding. Its private value
-	// slot selects the client, independently of any user-visible names.
-	types       TypeScope
-	graphqlSlot string
-	// rootName is one of the root fields the block selects, through which
-	// the interpreter finds the import's client.
-	rootName string
+	// Every root must have the same checked receiver, not just the same
+	// schema. Its type scope is for decoding only.
+	source querySource
 	// fields are the root fields' text; document is the query.
 	fields   []string
 	document string
@@ -179,7 +175,6 @@ func queryError(n SourceLocatable, format string, args ...any) error {
 
 type queryBuilder struct {
 	plan *queryPlan
-	env  hm.Env
 	// implicit is set for an implicit query block: a GraphQL expression
 	// on the web target (see implicit_query.go). What is refused is the
 	// same, said of the expression rather than of a block.
@@ -197,21 +192,21 @@ type queryBuilder struct {
 
 // buildQueryPlan checks a query block's body, inferred already, and builds
 // its plan; mutation says the block is a mutation block.
-func buildQueryPlan(ctx context.Context, env hm.Env, body Node, mutation bool) (*queryPlan, error) {
-	return newQueryBuilder(ctx, env, mutation).build(body)
+func buildQueryPlan(ctx context.Context, body Node, mutation bool) (*queryPlan, error) {
+	return newQueryBuilder(ctx, mutation).build(body)
 }
 
 // buildImplicitQueryPlan is buildQueryPlan for an implicit query block,
 // whose body is the GraphQL expression n: a mutation block's, when the
 // expression starts at an import's Mutation.
-func buildImplicitQueryPlan(ctx context.Context, env hm.Env, n Node) (*queryPlan, error) {
-	b := newQueryBuilder(ctx, env, startsAtMutation(n))
+func buildImplicitQueryPlan(ctx context.Context, n Node) (*queryPlan, error) {
+	b := newQueryBuilder(ctx, startsAtMutation(n))
 	b.implicit = true
 	return b.build(n)
 }
 
-func newQueryBuilder(ctx context.Context, env hm.Env, mutation bool) *queryBuilder {
-	return &queryBuilder{plan: &queryPlan{mutation: mutation}, env: env, web: isWebTarget(ctx), provisional: inferringProvisionally(ctx)}
+func newQueryBuilder(ctx context.Context, mutation bool) *queryBuilder {
+	return &queryBuilder{plan: &queryPlan{mutation: mutation}, web: isWebTarget(ctx), provisional: inferringProvisionally(ctx)}
 }
 
 // startsAtMutation reports whether n, a GraphQL expression, starts at an
@@ -501,7 +496,7 @@ func (b *queryBuilder) rootSelectionShape(o *ObjectSelection, query *Type) (*que
 	if len(o.InlineFragments) > 0 {
 		return nil, queryError(o, "a selection from an import's root fields selects fields, not inline fragments")
 	}
-	if err := b.useImport(o, query); err != nil {
+	if err := b.useImport(o, query, o.Receiver); err != nil {
 		return nil, err
 	}
 	rec, ok := o.Inferred, o.Inferred != nil
@@ -534,9 +529,6 @@ func (b *queryBuilder) rootSelectionShape(o *ObjectSelection, query *Type) (*que
 			return nil, b.expectedTypeID(fs.errorNode(), fs.OutputKey())
 		}
 		b.plan.fields = append(b.plan.fields, text.String())
-		if b.plan.rootName == "" {
-			b.plan.rootName = f.Name
-		}
 		part.typ = memberType(rec, fs.OutputKey())
 		s.names = append(s.names, fs.OutputKey())
 		s.parts = append(s.parts, part)
@@ -579,7 +571,7 @@ func (b *queryBuilder) chainOf(n Node) (*Type, []chainStep, error) {
 			if !b.plan.mutation {
 				return nil, nil, b.mutationInQuery(top)
 			}
-			return q, steps, nil
+			return q, steps, b.useImport(top, q, cur)
 		}
 		switch x := cur.(type) {
 		case *Symbol:
@@ -597,7 +589,7 @@ func (b *queryBuilder) chainOf(n Node) (*Type, []chainStep, error) {
 			if b.plan.mutation {
 				return nil, nil, b.queryInMutation(x, x.Name)
 			}
-			return q, steps, nil
+			return q, steps, b.useImport(top, q, cur)
 		case *Select:
 			steps = append([]chainStep{{node, x.Field.Name, args, asserted}}, steps...)
 			asserted = false
@@ -605,7 +597,7 @@ func (b *queryBuilder) chainOf(n Node) (*Type, []chainStep, error) {
 				if b.plan.mutation {
 					return nil, nil, b.queryInMutation(x, shortSource(x, x.Field.Name))
 				}
-				return q, steps, nil
+				return q, steps, b.useImport(top, q, cur)
 			}
 			if gqlChainType(x.Receiver.GetInferredType()) == nil {
 				if b.implicit {
@@ -655,19 +647,22 @@ func (b *queryBuilder) verb() string {
 	return "fetch"
 }
 
-// useImport makes query the import the block queries, which must be the
-// only one.
-func (b *queryBuilder) useImport(n SourceLocatable, query *Type) error {
+// useImport proves every root reads the same receiver. A shared schema
+// alone doesn't prove that two receivers use the same client.
+func (b *queryBuilder) useImport(n SourceLocatable, query *Type, receiver Node) error {
 	schema := query.SourceSchema
 	api := query.Qualifier
+	source := operationSource(receiver)
+	if b.web && (source == nil || source.frame != nil || source.member != "") {
+		return queryError(n, "a web %s must select from the GraphQL import directly: a namespace value cannot identify the service for the host", b.what())
+	}
+	if source == nil || importQueryRoot(source.types) != query {
+		return queryError(n, "cannot determine the receiver of this %s: select from a GraphQL import directly or bind its namespace to a block local first", b.what())
+	}
 	if b.plan.api == "" {
 		b.plan.api = api
 		b.plan.schema = schema
-		imp, ok := lookupGraphQLImport(b.env, query)
-		if !ok {
-			return queryError(n, "the GraphQL import %s isn't in scope", api)
-		}
-		b.plan.types, b.plan.graphqlSlot = imp.types, imp.slot
+		b.plan.source = *source
 		return nil
 	}
 	if b.plan.api != api || b.plan.schema != schema {
@@ -675,6 +670,9 @@ func (b *queryBuilder) useImport(n SourceLocatable, query *Type) error {
 			return queryError(n, "a mutation block mutates one import, %s, not %s too: send each in a mutation of its own", b.plan.api, api)
 		}
 		return queryError(n, "a query block queries one import, %s, not %s too: fetch each in a query of its own", b.plan.api, api)
+	}
+	if b.plan.source != *source {
+		return queryError(n, "all fields of a %s must use the same GraphQL receiver: describe requests to different bindings separately", b.block())
 	}
 	return nil
 }
@@ -688,9 +686,6 @@ func (b *queryBuilder) rootShape(n Node, chainNode Node, sel *ObjectSelection) (
 		// The Mutation itself, with no field of it.
 		return nil, b.heldObject(n, shortSource(n, "Mutation"), shortSource(n, "Mutation"))
 	}
-	if err := b.useImport(n, query); err != nil {
-		return nil, err
-	}
 	schema := query.SourceSchema
 	s := &queryShape{kind: shapeRoot, node: n, root: len(b.plan.fields), sel: sel}
 	var text strings.Builder
@@ -703,8 +698,6 @@ func (b *queryBuilder) rootShape(n Node, chainNode Node, sel *ObjectSelection) (
 		if i > 0 {
 			text.WriteString(" { ")
 			s.keys = append(s.keys, step.name)
-		} else if b.plan.rootName == "" {
-			b.plan.rootName = step.name
 		}
 		if err := b.fieldText(&text, step.node, nil, f, step.name, step.args); err != nil {
 			return nil, err
@@ -1076,6 +1069,9 @@ func (n *queryBlockNode) Walk(fn func(Node) bool)            { n.body.Walk(fn) }
 func (n *queryBlockNode) Eval(ctx context.Context, scope ValueScope) (Value, error) {
 	return WithEvalErrorHandling(ctx, n.body, func() (Value, error) {
 		p := n.plan
+		// Capture the receiver once, before the arguments. The binding may
+		// change before send. A document alone needs no endpoint.
+		client, clientErr := n.client(ctx, scope)
 		var vars strings.Builder
 		vars.WriteString("{")
 		for i, v := range p.vars {
@@ -1136,9 +1132,8 @@ func (n *queryBlockNode) Eval(ctx context.Context, scope ValueScope) (Value, err
 			Name:   querySendMember,
 			FnType: hm.NewFnType(NewRecordType(""), strs),
 			CallFn: func(ctx context.Context, _ ValueScope, _ map[string]Value) (Value, error) {
-				client, err := n.client(ctx, scope)
-				if err != nil {
-					return nil, err
+				if clientErr != nil {
+					return nil, clientErr
 				}
 				// One request, each time the member is called: nothing
 				// here sends it again.
@@ -1153,41 +1148,30 @@ func (n *queryBlockNode) Eval(ctx context.Context, scope ValueScope) (Value, err
 	})
 }
 
-// client finds the client of the import the block queries, through one of
-// its root fields (for a mutation block, the fields of its Mutation), in
-// the scope the block is evaluated in.
+// client reads the namespace checked for every root. Neither its schema
+// nor the name of a field identifies the deployment the caller supplied.
 func (n *queryBlockNode) client(ctx context.Context, scope ValueScope) (graphql.Client, error) {
 	p := n.plan
 	what, _ := p.operation()
-	// Neither the API name nor a bare root identifies a client here:
-	// either can be shadowed, including by another deployment's root.
-	ns, _, err := scope.Lookup(ctx, p.graphqlSlot)
+	value, _, err := scope.Lookup(ctx, p.source.slot)
 	if err != nil {
 		return nil, err
 	}
-	fields, _ := ns.(ValueScope)
-	if fields != nil && p.mutation {
-		mutation, _ := fields.LookupLocal(p.schema.MutationType.Name)
-		fields, _ = mutation.(ValueScope)
+	if p.source.member != "" {
+		module, _ := value.(ValueScope)
+		value = nil
+		if module != nil {
+			value, _ = module.LookupLocal(p.source.member)
+		}
 	}
-	var root Value
-	if fields != nil {
-		root, _ = fields.LookupLocal(p.rootName)
-	}
-	var client graphql.Client
-	switch r := root.(type) {
-	case GraphQLFunction:
-		client = r.Client
-	case GraphQLValue:
-		client = r.Client
-	default:
+	ns, ok := value.(*Object)
+	if !ok || importQueryRoot(ns.Mod) != importQueryRoot(p.source.types) {
 		return nil, fmt.Errorf("the GraphQL import %s isn't reachable here to send the %s", p.api, what)
 	}
-	if client == nil {
-		// A schema alone, with no endpoint (dang.toml's schema = ...).
+	if ns.graphqlClient == nil {
 		return nil, fmt.Errorf("the GraphQL import %s has no endpoint to send the %s to", p.api, what)
 	}
-	return client, nil
+	return ns.graphqlClient, nil
 }
 
 // sendGraphQL sends a query or a mutation, the operation named operation
@@ -1265,9 +1249,9 @@ func (n *queryBlockNode) convertRoot(s *queryShape, raw any) (Value, error) {
 	}
 	p, ref := n.plan, s.ref()
 	if s.sel != nil {
-		return s.sel.convertResult(raw, ref, gqlNamed(ref), s.typ, p.schema, p.types, nil, s.path())
+		return s.sel.convertResult(raw, ref, gqlNamed(ref), s.typ, p.schema, p.source.types, nil, s.path())
 	}
-	return graphQLResultToValue(raw, ref, "", p.schema, p.types, nil, s.path())
+	return graphQLResultToValue(raw, ref, "", p.schema, p.source.types, nil, s.path())
 }
 
 // queryResponse is a GraphQL response as a host answers a query command.

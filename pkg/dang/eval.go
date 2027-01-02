@@ -629,6 +629,7 @@ func newBuiltinsFrame(typeScope TypeScope) *Object {
 // through an import.
 func ValueScopeFromSchema(typeScope TypeScope, client graphql.Client, schema *introspection.Schema) ValueScope {
 	env := NewObject(typeScope)
+	env.graphqlClient = client
 	populateSchemaFunctions(env, typeScope, client, schema)
 	return env
 }
@@ -662,7 +663,7 @@ func BuildScopesFromImports(name string, configs []ImportConfig) (TypeScope, Val
 			continue
 		}
 		importValueScope := ValueScopeFromSchema(schemaModule, config.Client, config.Schema)
-		if slot := registerGraphQLSlot(typeScope, schemaModule, ""); slot != "" {
+		if slot := registerNamespaceSlot(typeScope, config.Name, ""); slot != "" {
 			valueScope.Bind(slot, importValueScope, importedBindingVisibility)
 		}
 		installImportedValueScope(valueScope, config.Name, importValueScope, nil)
@@ -2649,6 +2650,10 @@ type Object struct {
 	// Imported types are not bound here: constructorFor finds them in their
 	// home module's scope. See BindConstructor.
 	constructors map[*Type]Callable
+
+	// Only a GraphQL namespace carries a client. Like its fields, the
+	// client belongs to this runtime value, not to the shared schema.
+	graphqlClient graphql.Client
 
 	// importNamespaces marks the bindings of this frame that are imports'
 	// namespaces (see markImportNamespace); a later Bind of the name clears

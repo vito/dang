@@ -5,6 +5,8 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -410,6 +412,132 @@ print(f)`})
 	}
 }
 
+// Two modules share the type Api, never the endpoint of a namespace value.
+func TestOperationReceivers(t *testing.T) {
+	const sdl = `schema { query: Query mutation: RootMutation }
+type Query { hello: String! }
+type RootMutation { create(name: String!): String! update: String! }`
+	type request struct {
+		path          string
+		Query         string
+		OperationName string
+		Variables     map[string]any
+	}
+	var mu sync.Mutex
+	var sent []request
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		req := request{path: r.URL.Path}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			t.Error(err)
+		}
+		mu.Lock()
+		sent = append(sent, req)
+		mu.Unlock()
+		w.Header().Set("Content-Type", "application/json")
+		fmt.Fprintf(w, `{"data":{"hello":%[1]q,"f0":%[1]q,"f1":%[1]q}}`, r.URL.Path)
+	}))
+	t.Cleanup(server.Close)
+	api := func(path string) string {
+		return "[imports.Api]\nschema = \"api.graphqls\"\nendpoint = \"" + server.URL + path + "\"\n"
+	}
+	program := func(body string) string {
+		return writeFiles(t, map[string]string{
+			"dang.toml":        api("/app") + "[imports.Lib]\npath = \"lib\"\n",
+			"lib/dang.toml":    api("/lib"),
+			"api.graphqls":     sdl,
+			"lib/api.graphqls": sdl,
+			"lib/lib.dang":     "import Api\npub remote = Api\n",
+			"main.dang":        "import Api\n" + body,
+		})
+	}
+	ctx := context.Background()
+	dir := program(`import Lib
+read(Api: Api!): String! { Api.hello + ":" + GraphQL.run(GraphQL.query { Api.hello }) }
+make(service: Api!): GraphQL.Mutation[String!]! {
+  let alias = service
+  let m = GraphQL.mutation { alias.RootMutation.create(name: "Ada") }
+  alias = Api
+  m
+}
+update: String! { import Lib; GraphQL.send(GraphQL.mutation { Lib.remote.RootMutation.update }) }
+print(read(Lib.remote))
+print(read(Api))
+print(GraphQL.send(make(Lib.remote)))
+print(GraphQL.send(make(Api)))
+print(update)
+print(GraphQL.run(GraphQL.query { Lib.remote.{{hello}} }).hello)`)
+	require.Equal(t, "/lib:/lib\n/app:/app\n/lib\n/app\n/lib\n/lib", runMain(ctx, t, dir))
+	mu.Lock()
+	got := sent
+	sent = nil
+	mu.Unlock()
+	require.Len(t, got, 8)
+	for i, path := range []string{"/lib", "/lib", "/app", "/app", "/lib", "/app", "/lib", "/lib"} {
+		require.Equal(t, path, got[i].path, "request %d: %s", i, got[i].Query)
+	}
+	for _, req := range got[4:6] {
+		require.Equal(t, "Mutation", req.OperationName)
+		require.Equal(t, `mutation Mutation($v0: String!) { f0: create(name: $v0) }`, req.Query)
+		require.Equal(t, map[string]any{"v0": "Ada"}, req.Variables)
+	}
+	require.Equal(t, `mutation Mutation { f0: update }`, got[6].Query)
+
+	for _, src := range []string{
+		`GraphQL.query { {{ a: Api.hello, b: Lib.remote.hello }} }`,
+		`GraphQL.query { {{ a: Lib.remote.hello, b: Api.hello }} }`,
+		`GraphQL.query { {{ a: Lib.remote.hello, b: hello }} }`,
+		`GraphQL.mutation { {{ a: RootMutation.update, b: Lib.remote.RootMutation.update }} }`,
+	} {
+		dir := program("import Lib\nlet q = " + src + "\nprint(q.document)")
+		err := RunFile(ctx, filepath.Join(dir, "main.dang"), false)
+		require.ErrorContains(t, err, "same GraphQL receiver")
+	}
+	for _, src := range []string{
+		`choose: Api! { Lib.remote }; let q = GraphQL.query { choose.hello }; print(GraphQL.run(q))`,
+		`let q = GraphQL.query { later.hello }; print(GraphQL.run(q)); let later = Lib.remote`,
+	} {
+		dir := program("import Lib\n" + src)
+		err := RunFile(ctx, filepath.Join(dir, "main.dang"), false)
+		require.ErrorContains(t, err, "cannot determine the receiver", src)
+	}
+	for _, src := range []string{
+		`Api = Lib.remote`,
+		`f: String! { import Api; hello = &Lib.remote.hello; GraphQL.run(GraphQL.query { hello }) }; print(f)`,
+		`type T { import Api; f: String! { self.Api = Lib.remote; Api.hello } }; print(T.f)`,
+	} {
+		dir := program("import Lib\n" + src)
+		err := RunFile(ctx, filepath.Join(dir, "main.dang"), false)
+		require.ErrorContains(t, err, "GraphQL imports and root fields are read-only", src)
+	}
+	dir = program(`f: String! {
+  import Api
+  import Api
+  GraphQL.query { {{a: Api.hello, b: hello}} }.document
+}
+print(f)`)
+	require.Equal(t, "query Query { f0: hello f1: hello }", runMain(ctx, t, dir))
+	mu.Lock()
+	defer mu.Unlock()
+	require.Empty(t, sent)
+}
+
+// The Web host identifies an import statically. A parameter's type does
+// not tell it which deployment the caller will pass.
+func TestWebOperationReceivers(t *testing.T) {
+	for _, expr := range []string{
+		`api.users.{{name}}`, `GraphQL.query { api.users.{{name}} }`,
+		`api.Mutation.removeUser(name: "A")`, `GraphQL.mutation { api.Mutation.removeUser(name: "A") }`,
+	} {
+		dir := writeFiles(t, mutationFiles("web", `import Test
+probe(api: Test!): String! { let op = `+expr+`; op.document }`))
+		path := filepath.Join(dir, "main.dang")
+		ctx := context.Background()
+		require.ErrorContains(t, RunFile(ctx, path, false), "must select from the GraphQL import directly", expr)
+		_, err := CompileJS(ctx, path, JSOptions{})
+		require.ErrorContains(t, err, "must select from the GraphQL import directly", expr)
+	}
+}
+
 // The namespace needed to send from a method isn't a data field.
 func TestTypeBodyImportClient(t *testing.T) {
 	schema, err := SchemaFromSDL(`type Query { hello: String! }`, "api.graphqls")
@@ -444,7 +572,12 @@ make: GraphQL.Query[String!]! {
   }
   describe
 }
-result: String! = GraphQL.run(make)`)
+viaParameter: GraphQL.Query[String!]! {
+  import Api
+  let describe(service: Api!): GraphQL.Query[String!]! { GraphQL.query { service.hello } }
+  describe(Api)
+}
+result: String! = GraphQL.run(make) + ":" + GraphQL.run(viaParameter)`)
 	program, err := PrepareDir(ctxFor(nil), dir)
 	require.NoError(t, err)
 	for _, marker := range []string{"first", "second"} {
@@ -455,8 +588,8 @@ result: String! = GraphQL.run(make)`)
 		result, ok, err := values.Lookup(ctx, "result")
 		require.NoError(t, err)
 		require.True(t, ok)
-		require.Equal(t, marker, result.(StringValue).Val)
-		require.Len(t, client.requests, 1)
+		require.Equal(t, marker+":"+marker, result.(StringValue).Val)
+		require.Len(t, client.requests, 2)
 	}
 }
 

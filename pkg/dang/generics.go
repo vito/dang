@@ -416,6 +416,12 @@ func (t *Type) instScheme(s *hm.Scheme) *hm.Scheme {
 	if len(subs) == 0 {
 		return s
 	}
+	// Imported GraphQL entries never mention the enclosing type's
+	// parameters. Keep the scheme that identifies the root, including
+	// the mutation marker used to reject a held lazy result.
+	if len(t.Origin().namespaceSlots) != 0 && gqlEntryOf(s) != nil {
+		return s
+	}
 	if foreign, ok := t.foreignMember(s); ok {
 		return hm.NewScheme(nil, foreign)
 	}

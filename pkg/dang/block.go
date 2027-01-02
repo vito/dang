@@ -653,6 +653,9 @@ func (b *Block) prepareLocal(ctx context.Context, env hm.Env, fresh hm.Fresher, 
 					frame.valueOrigins = maps.Clone(prev.valueOrigins)
 					frame.typeOrigins = maps.Clone(prev.typeOrigins)
 					frame.directiveOrigins = maps.Clone(prev.directiveOrigins)
+					// A repeated import's qualified and bare roots still
+					// belong to the same receiver.
+					frame.namespaceSlots = maps.Clone(prev.namespaceSlots)
 					break
 				}
 			}

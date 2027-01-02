@@ -184,7 +184,7 @@ func (c *FunCall) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.T
 
 			c.SetInferredType(t)
 			if gql {
-				implicit, qt, err := inferImplicitQuery(outer, env, c, t, c.selectedThrough)
+				implicit, qt, err := inferImplicitQuery(outer, c, t, c.selectedThrough)
 				if err != nil {
 					return nil, err
 				}
@@ -1743,9 +1743,10 @@ type Symbol struct {
 	// type expected of it (see enum_context.go), or nil for a binding.
 	enumValue *Type
 
-	// gqlEntry is set when the name is a way into a GraphQL import: one of
-	// its root fields, or its Mutation (see graphql_check.go).
+	// gqlEntry identifies a root field or mutation namespace. source
+	// records the resolved binding for it or a namespace used as a receiver.
 	gqlEntry *gqlEntry
+	source   *querySource
 
 	// called marks the callee of a call (see markCalled), and implicit is
 	// the plan of the query the name describes, when it is an implicit
@@ -1765,6 +1766,7 @@ func (s *Symbol) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.Ty
 	return WithInferErrorHandling(s, func() (hm.Type, error) {
 		s.implicit = nil
 		s.localBinding = localBinding{}
+		s.source, s.gqlEntry = nil, nil
 		if err := checkQueryRecordName(ctx, env, s.Name); err != nil {
 			return nil, err
 		}
@@ -1845,10 +1847,10 @@ func (s *Symbol) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.Ty
 		}
 		// A way into a GraphQL import, unless this names a field of a
 		// selection, read off the selected type itself.
-		s.gqlEntry = nil
 		if rec, isType := env.(*Type); !isType || rec.SourceSchema == nil {
 			s.gqlEntry = gqlEntryOf(scheme)
 		}
+		s.source = s.querySource(ctx, frame, t)
 		// A refinement the read can't trust gives way to the declared type,
 		// which, for a mutable binding, is pinned to what it is now.
 		t = readNarrowed(ctx, env, s.Name, s, t)
@@ -1885,7 +1887,7 @@ func (s *Symbol) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.Ty
 		t = fnValueType(t)
 		s.SetInferredType(t)
 		if s.gqlEntry != nil {
-			s.implicit, t, err = inferImplicitQuery(ctx, env, s, t, s.selectedThrough || s.called)
+			s.implicit, t, err = inferImplicitQuery(ctx, s, t, s.selectedThrough || s.called)
 			if err != nil {
 				return nil, err
 			}
@@ -2097,8 +2099,8 @@ func (d *Select) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.Ty
 	}
 	// A method taken as a value keeps its `a!` meaning (see fnValueType).
 	t = fnValueType(t)
-	if d.staticOwner == nil && (d.gqlEntry != nil || d.gqlChain) {
-		implicit, qt, err := inferImplicitQuery(ctx, env, d, t, d.selectedThrough || d.called)
+	if d.gqlEntry != nil || d.gqlChain {
+		implicit, qt, err := inferImplicitQuery(ctx, d, t, d.selectedThrough || d.called)
 		if err != nil {
 			return nil, WrapInferError(err, d)
 		}
@@ -2126,6 +2128,7 @@ func importedModuleDeclarations(t TypeScope) *Type {
 
 func (d *Select) infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.Type, error) {
 	d.builtinMethodType, d.builtinNumeric = nil, false
+	d.staticOwner, d.gqlEntry, d.gqlChain = nil, nil, false
 	d.path = nil
 	return WithInferErrorHandling(d, func() (hm.Type, error) {
 		// Every Select has a receiver: bare names are Symbols.
@@ -2180,6 +2183,7 @@ func (d *Select) infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.Ty
 					}
 				}
 				d.staticOwner = owner
+				d.noteMutationMember(scheme)
 				d.SetInferredType(t)
 				return t, nil
 			}
@@ -2324,6 +2328,7 @@ func (d *Select) infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.Ty
 		if err := webLacksMember(ctx, lt, d.Field.Name, d); err != nil {
 			return nil, err
 		}
+		d.noteMutationMember(scheme)
 		noteDispatch(ctx, rec, d.Field.Name, d)
 		t, mono := scheme.Type()
 		if !mono {
@@ -3075,7 +3080,7 @@ func (o *ObjectSelection) Infer(ctx context.Context, env hm.Env, fresh hm.Freshe
 			// lazy inline fragment, `.{{ ... on Post }}`, narrows to an
 			// object, but checks the type with a request of its own: off a
 			// mutation, that is the mutation sent, so it ends there too.)
-			implicit, qt, err := inferImplicitQuery(outer, env, o, t, false)
+			implicit, qt, err := inferImplicitQuery(outer, o, t, false)
 			if err != nil {
 				return nil, err
 			}
@@ -5205,7 +5210,7 @@ func (b *BlockArg) inferOnce(ctx context.Context, env hm.Env, fresh hm.Fresher) 
 		}
 		exitNarrowBody(bodyCtx, fr)
 		if isQuery {
-			plan, err := buildQueryPlan(ctx, newEnv, b.BodyNode, isMutation)
+			plan, err := buildQueryPlan(ctx, b.BodyNode, isMutation)
 			if err != nil {
 				return nil, err
 			}
