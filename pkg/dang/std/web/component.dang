@@ -160,8 +160,20 @@ type Runtime[m] {
     checked: Boolean! = false,
     key: String! = "",
   ): Runtime[m]! {
+    fireIn(viewAt(version), path, type, value, checked, key)
+  }
+
+  # The page can look up the view when it queues an event, then fire in
+  # that view once it is the event's turn, however old the view is by then.
+  let fireIn(
+    seen: View[m],
+    path: String!,
+    type: String!,
+    value: String!,
+    checked: Boolean!,
+    key: String!,
+  ): Runtime[m]! {
     let e = Event(type, value: value, checked: checked, key: key)
-    let seen = viewAt(version)
     let h = if (seen == null) { null } else { handlerIn(seen, parsePath(path), e) }
     if (h == null) {
       # The last step's commands were performed already.

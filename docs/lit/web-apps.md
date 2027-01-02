@@ -305,13 +305,11 @@ answer to a command.
 - **An event goes to the view it was fired from,** even if others have followed,
   and never to another's handler. That holds for an event showing a view sets
   off, too: a field the visitor was editing may change as it is taken away, and
-  its own `onChange` hears of it. With `--server`, the server keeps the view the
-  page shows, any other it has an event from, and the one it last sent, so events
-  that outrun the connection are all handled, however many. Otherwise a runtime
-  remembers the last 16 views, and ignores an event from further back. In the
-  browser that takes more than 16 answers handled ahead of an event, as when an
-  update emits 17 `loadItem`s and then a `focus` that takes the visitor out of a
-  field they changed.
+  its own `onChange` hears of it. In the browser, each event keeps its view
+  while it waits, however many answers come ahead of it. With `--server`, the
+  server keeps the view the page shows, any other it has an event from, and the
+  one it last sent, so events that outrun the connection are all handled,
+  however many.
 - **No host sends an import a request again,** a query's or a mutation's. If
   its response is lost, or takes more than two minutes, its command is answered
   with an error, for `rescuing` to handle: whether the import ran it isn't

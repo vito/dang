@@ -31,7 +31,9 @@ type Do { line: String! }
 type Pick { n: Int! }
 type Tick { left: Int! }
 type Typed { value: String! }
-union Msg = Do | Pick | Tick | Typed
+type Loaded {}
+type Report { what: String!; from: Int! }
+union Msg = Do | Pick | Tick | Typed | Loaded | Report
 
 # A view, written out: of the kind of an element, a text, markup, or an app's own.
 type Node {
@@ -109,7 +111,12 @@ type App implements Component[Msg!] {
         state = JSON.decode(d.line) :: State!
         emit saveItem("title", state.title)
         if (state.ticks > 0) { emit after(0, Tick(state.ticks)) }
+        if (state.scene == "connecting") {
+          Int.range(0, 20).each { i => emit loadItem("K") { v => Loaded } }
+        }
       }
+      l: Loaded! => { state.n += 1 }
+      r: Report! => { state.items += ["\${r.what} from \${r.from} at \${state.n}"] }
       p: Pick! => { picked = p.n }
       t: Tick! => {
         state.title = "tick " + toString(t.left)
@@ -142,6 +149,7 @@ type App implements Component[Msg!] {
         "ranks" => ranks
         "ranks, by no plan" => ranks.map { m => m }
         "handed" => handed
+        "connecting" => connecting
         "levels" => section(id: "scene") { [levels(state.n)] }
         "thread" => ul(id: "scene") { [thread(state.n)] }
         else => div(id: "tree") { state.tree.map { n => made(n) } }
@@ -231,6 +239,23 @@ type App implements Component[Msg!] {
       ]
     }, ul(id: "rows") { state.items.map { i => li(key: i, id: "row-" + i) {[button(i, id: "pick-" + i, onClick: Pick(i.length))]} } }]}
     section(id: "scene") { if (state.open) { [bar, menu] } else { [menu, bar] } }
+  }
+
+  # The first answer replaces the field, on its own or with its parent.
+  let connecting: View[Msg!]! {
+    let n = state.n
+    let field: View[Msg!]! = if (n == 0) {
+      input(onChange: { v => Report("name " + v, n) })
+    } else {
+      Element("x-picker", on: [Handler("change") { e => Report("color " + e.value, n) }])
+    }
+    # A retained element also gets an incoming path when its sibling goes.
+    let before: [View[Msg!]!]! = if (n == 0) { [field] } else { [] }
+    section(onClick: Report("section", n)) {[
+      if (!state.flag) { field } else if (n == 0) { div {[field]} } else { span {[field]} },
+      div { before + [Element("x-moving", key: "stay", on: [Handler("change") { e => Report("moved", n) }])] },
+      output(state.items.join(", "), id: "reports"),
+    ]}
   }
 
   # Buttons that come to take a click, or leave it to what they are in.
@@ -542,6 +567,33 @@ for (const name of (process.env.BROWSERS ?? "chromium,firefox,webkit").split(","
           assert.equal(await text(page, "#picked"), "3");
           assert.deepEqual(page.errors, []);
         });
+
+        for (const nested of [false, true]) {
+          test(`a connecting field${nested ? " in a new subtree" : ""} and its retained ancestor take events from their own views`, async (t) => {
+            const page = await open(t, mode);
+            const reports = await page.evaluate(async (flag) => {
+              customElements.define("x-picker", class extends HTMLElement {
+                connectedCallback() {
+                  this.value = "blue";
+                  this.dispatchEvent(new Event("change", { bubbles: true }));
+                  this.click(); // Taken by the section, still showing the previous view.
+                }
+              });
+              customElements.define("x-moving", class extends HTMLElement {
+                static observedAttributes = ["data-path"];
+                attributeChangedCallback(name, was, is) {
+                  if (was !== null && was !== is) this.dispatchEvent(new Event("change", { bubbles: true }));
+                }
+              });
+              const end = version() + 1 + 20 + 3;
+              await show({ scene: "connecting", flag });
+              await until(end);
+              return document.getElementById("reports").textContent;
+            }, nested);
+            assert.equal(reports, "color blue from 1 at 20, section from 0 at 20, moved from 1 at 20");
+            assert.deepEqual(page.errors, []);
+          });
+        }
 
         test("a field holds what the view says, whatever was typed", async (t) => {
           const page = await open(t, mode);
