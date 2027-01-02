@@ -165,7 +165,8 @@ func TestClientHistory(t *testing.T) {
 			p.run(`fire("3", "input", {value: "Edited"})`)
 			show(`value="Edited"`)
 			p.run(`fire("4", "click")`)
-			show("<p>Edited</p>")
+			show("<strong>Edited</strong>")
+			p.until("<p>Revised. <em><strong>Seed log</strong></em>")
 			p.run(`fire("0.0.0.2", "click")`)
 			show("1: Edited")
 			p.run(`fire("2", "click")`)
@@ -173,9 +174,9 @@ func TestClientHistory(t *testing.T) {
 			// Version 2 reused both chapters. Keep its message and its
 			// parent mapper, not today's, and not the initial view's.
 			p.run(`fire("0.0.0.2", "click", {version: 2})`)
-			show("1: Entry 1.")
+			show("1: Writer 1")
 			p.run(`fire("0.0.0.2", "click", {version: 0})`)
-			show("0: Entry 1.")
+			show("0: Writer 1")
 			p.run(`fire("0.1", "keydown", {key: "Enter"})`)
 			show("2: Page 2")
 			if name == "js" && source == program {
