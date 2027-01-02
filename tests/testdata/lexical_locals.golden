@@ -1,4 +1,4 @@
-7 inference errors:
+10 inference errors:
 
 Error 1:
 [1m[31mError:[0m "missing" not found
@@ -88,5 +88,44 @@ Error 7:
 [2m                             [31m^^^^^[0m
  [2m 65 |     if (n > 0) { again } else { x }[0m
  [2m 66 |   }[0m
+ [2m    |[0m
+
+
+Error 8:
+[1m[31mError:[0m local `x` of type Int! needs an initializer
+  [2m[34m--> errors/lexical_locals.dang:73:3[0m
+ [2m    |[0m
+ [2m 71 | missingValue: Int! {[0m
+ [2m 72 |   let x = 1[0m
+ [2m[34m[1m 73 | [0m  let x: Int!
+[2m         [31m^^^^^^^^^^^[0m
+ [2m 74 |   x[0m
+ [2m 75 | }[0m
+ [2m    |[0m
+
+
+Error 9:
+[1m[31mError:[0m local `x` of type Int! needs an initializer
+  [2m[34m--> errors/lexical_locals.dang:79:3[0m
+ [2m    |[0m
+ [2m 77 | assignedLater: Int! {[0m
+ [2m 78 |   let x = 1[0m
+ [2m[34m[1m 79 | [0m  let x: Int!
+[2m         [31m^^^^^^^^^^^[0m
+ [2m 80 |   x = 3[0m
+ [2m 81 |   x[0m
+ [2m    |[0m
+
+
+Error 10:
+[1m[31mError:[0m local `x` of type Int! needs an initializer
+  [2m[34m--> errors/lexical_locals.dang:85:3[0m
+ [2m    |[0m
+ [2m 83 | [0m
+ [2m 84 | firstRequired: Int! {[0m
+ [2m[34m[1m 85 | [0m  let x: Int!
+[2m         [31m^^^^^^^^^^^[0m
+ [2m 86 |   x[0m
+ [2m 87 | }[0m
  [2m    |[0m
 

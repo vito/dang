@@ -69,6 +69,18 @@ live: Int! {
 
 assert { live == 27 }
 
+# A nullable local can start at null, not at its predecessor's value.
+nullable: Int! {
+  let x = 1
+  let read: Int! { x }
+  let x: Int
+  assert { x == null }
+  x = 3
+  read + x!
+}
+
+assert { nullable == 4 }
+
 crossWrite: String! {
   let x = 1
   let work: String! {

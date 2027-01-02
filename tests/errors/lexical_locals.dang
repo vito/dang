@@ -66,3 +66,22 @@ indirect: Int! {
   }
   recur(1)
 }
+
+# A fresh binding cannot reuse its predecessor as its initializer.
+missingValue: Int! {
+  let x = 1
+  let x: Int!
+  x
+}
+
+assignedLater: Int! {
+  let x = 1
+  let x: Int!
+  x = 3
+  x
+}
+
+firstRequired: Int! {
+  let x: Int!
+  x
+}

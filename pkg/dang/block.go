@@ -739,9 +739,16 @@ func (b *Block) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.Typ
 				if err == nil {
 					typ, err = inferer.Infer(formCtx, newEnv, fresh)
 				}
-				if decl, ok := form.(*FieldDecl); ok && err == nil && last && maybeUsed && fnTypeOf(typ) != nil {
-					// The block's value is the function declared last.
-					typ, err = functionValue(ctx, decl.Name, decl.Name.Name, typ)
+				if decl, ok := form.(*FieldDecl); ok && err == nil {
+					switch {
+					case decl.Value == nil && !knownNullable(hm.ResolveWeak(typ)):
+						// A sequential local starts with its initializer or null.
+						// Unlike a field, no constructor can supply its value.
+						err = NewInferError(fmt.Errorf("local `%s` of type %s needs an initializer", decl.Name.Name, typ), decl)
+					case last && maybeUsed && fnTypeOf(typ) != nil:
+						// The block's value is the function declared last.
+						typ, err = functionValue(ctx, decl.Name, decl.Name.Name, typ)
+					}
 				}
 				if err != nil {
 					errs.Add(err)
