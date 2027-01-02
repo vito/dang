@@ -115,7 +115,7 @@ type Runtime[m] {
   tree: View[m]!
 
   """
-  How many messages the runtime has dispatched: the version of tree.
+  The version of tree. A batch of source signals makes one new version.
   """
   version: Int! = 0
 
@@ -131,7 +131,7 @@ type Runtime[m] {
   let kept: [{{version: Int!, view: View[m]!}}!]! = []
 
   """
-  The commands the last message emitted, for the host to perform, each with
+  The commands the last step emitted, for the host to perform, each with
   the id its answer goes back with (see answer).
   """
   sent: [Sent[m]!]! = []
@@ -279,13 +279,91 @@ type Runtime[m] {
   emitted sent.
   """
   step(msg: m): Runtime[m]! {
+    sent = []
+    faults = []
+    let next = advance(msg)
+    next.tree = next.app.view
+    next
+  }
+
+  # A batch makes only its last view, but sends every command and decides
+  # which sources are still wanted after every message.
+  let advance(msg: m): Runtime[m]! {
     let updated = updating(app, msg)
-    sent = updated.cmds.map { c, i => Sent(nextId + i, c) }
-    pending += sent.filter { s => s.cmd.answers }
-    nextId += sent.length
+    let more = updated.cmds.map { c, i => Sent(nextId + i, c) }
+    sent += more
+    pending += more.filter { s => s.cmd.answers }
+    nextId += more.length
     app = updated.app
-    tree = app.view
+    wanting
+  }
+
+  live: [Live[m]!]! = []
+  faults: [String!]! = []
+
+  let wanting: Runtime[m]! {
+    let wanted = wantedBy(app, live, nextId)
+    live = wanted.live
+    nextId = wanted.nextId
     self
+  }
+
+  """
+  Deliver a batch in order. Each signal goes to the subscribers current at
+  its dispatch. A message may retire the id even partway through a batch.
+  A receiver or update that raises is reported in faults and skipped, not
+  retried along with the rest of the batch.
+  """
+  deliver(id: Int!, signals: String!): Runtime[m]! {
+    let got: [WireSignal!]! = JSON.decode(signals)
+    sent = []
+    faults = []
+    let r = self
+    let handled = false
+    got.each { w =>
+      let l = r.live.find { l => l.id == id }
+      if (l != null and l.accepts(w)) {
+        if (w.kind == "ended") {
+          # A join earlier in this batch hears this end. A join made
+          # while handling the end itself still needs to hear it.
+          r.live = r.live.map { current =>
+            if (current.id == id) {
+              current.ended = current.ended ?? WireSignal("ended", data: w.data)
+              current.endedThrough = current.joins
+            }
+            current
+          }
+        }
+        # This signal belongs to the whole group at dispatch, even if
+        # the first message retires it. Look up the next signal afresh.
+        l.subs.each { s =>
+          r = r.received(s, l.ended ?? w)
+          handled = true
+        }
+      }
+    }
+    if (handled) {
+      r.past = ([tree] + past).takeFirst(remembered)
+      r.tree = r.app.view
+      r.version = version + 1
+    }
+    r
+  }
+
+  let received(s: Sub[m]!, w: WireSignal!): Runtime[m]! {
+    advance(s.receive(w.signal)) rescue {
+      e: Error! => {
+        faults += ["${s.module}.${s.name}: ${e.message}"]
+        self
+      }
+    }
+  }
+
+  """
+  The sources wanted and delivery errors, as JSON for the page.
+  """
+  sources: String! {
+    JSON.encode({{live: live.map { l => wireSource(l) }, faults}})
   }
 
   """
@@ -381,7 +459,7 @@ starts with (loading what it stored, say), at version 0.
 """
 start[m](app: Component[m]!, init: m = null): Runtime[m]! {
   let r = Runtime(app, app.view)
-  if (init == null) { r } else { r.step(init!) }
+  if (init == null) { r.wanting } else { r.step(init!) }
 }
 
 let parsePath(path: String!): [Int!]! {

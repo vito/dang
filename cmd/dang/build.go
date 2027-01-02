@@ -29,7 +29,7 @@ With --target web, the module is a web app (see dang serve), written to the
 directory -o names as a static site: index.html, the app compiled to JS as
 app.js, the script running it as client.js, and the directory's style.css,
 or a default; and, if the app or a module it imports has the page call
-JavaScript of its own (Web's hostCommand and hostNotify), that as
+JavaScript of its own (Web's hostCommand, hostNotify or hostSource), that as
 commands.js. A page of your own loads app.js, commands.js if there is one, and
 client.js, in that order, after an element with the id app. The app runs with
 all that JavaScript can do on a page: read commands.js for what that is. Any

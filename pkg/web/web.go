@@ -39,11 +39,11 @@
 // the runtime holds for it (`app.request(id)`) with the app's imports'
 // credentials and answers it with the response.
 //
-// A library may ship JavaScript of its own for the page to perform as commands
-// (Web's hostCommand and hostNotify). What an app may have its page call is
-// known once it is checked: a host serves it as commands.js, which client.js
-// looks a command's handler up in, and nowhere else (see bindCommands). It
-// runs in the page in either mode, with all a page can do.
+// A library may ship JavaScript for commands and source readers (Web's
+// hostCommand, hostNotify and hostSource). What an app may have its page
+// call is known once it is checked: a host serves it as commands.js, where
+// client.js looks up handlers (see bindCommands). The JavaScript runs in
+// the page in either mode, with all a page can do.
 //
 // In either mode, a runtime takes its inputs, events and answers, one at a
 // time, in order. The client performs every command an input sent before the
@@ -91,6 +91,13 @@ import (
 
 //go:embed client.js
 var clientJS string
+
+//go:embed sources.js
+var sourcesJS string
+
+func hasSources(m *dang.CheckedModule) bool {
+	return slices.ContainsFunc(m.HostCommands(), func(c dang.HostCommand) bool { return c.Source })
+}
 
 //go:embed style.css
 var styleCSS string
@@ -352,6 +359,9 @@ func bindCommands(check func(*dang.CheckedModule) error, commands *string) func(
 			return err
 		}
 		script, err := m.BindHostCommands()
+		if err == nil && script != "" && hasSources(m) {
+			script += sourcesJS
+		}
 		*commands = script
 		return err
 	}

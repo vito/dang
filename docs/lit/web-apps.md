@@ -281,21 +281,26 @@ To take messages declared elsewhere, or that several unions share, name them,
 
 ## The order things happen in {#web-order}
 
-In both modes, a runtime takes one message at a time: a visitor's event, or the
-answer to a command.
+In both modes the runtime takes one input step at a time: a visitor's event,
+the answer to a command, or a batch of [source signals](#web-subscriptions).
 
-- **Commands go in the order they were emitted, all of an update's before the
-  next message.** An answer the browser has at once (`loadItem`'s, `now`'s)
-  waits behind the rest of its batch, and answers are dispatched in the order
-  of their commands. So an update that emits a `loadItem` and then a `saveItem`
-  has saved by the time it hears what was loaded.
+- **A step collects commands in emission order.** For a source batch the
+  runtime first handles all its messages, including every mapping of a shared
+  signal. It then hands the page the commands from all those updates together.
+  The page starts the commands before taking the next input, except for those
+  waiting for a view as described below. An answer the browser has at once
+  (`loadItem`'s, `now`'s) waits behind the other commands of the step. So an
+  update that emits a `loadItem` and then a `saveItem` has saved by the time
+  it hears what was loaded.
 - **A query or a timer holds nothing up.** Events that come while a request is
   on its way are handled, and shown, as they come. The answer is dispatched
   when it arrives, to the component as it is by then: check that it is still
   wanted, if a newer request may have replaced it. With `--server`, a page has
-  at most four requests on their way at once, and later ones wait their turn. The
-  few connections a browser opens to one server (six, over HTTP/1.1) are shared
-  by its tabs, so slow queries in several tabs can hold up their events.
+  at most four GraphQL requests on their way at once. Requests and running
+  feed readers together have five slots, so with three readers only two
+  requests can start. Others wait for a slot to open. The few connections a
+  browser opens to one server (six, over HTTP/1.1) are shared by its tabs,
+  so slow queries in several tabs can hold up their events.
 - **A command on the page's elements waits for its view.** `focus`, and a
   library's own command unless it says otherwise (see [#web-host-commands]), is
   performed once the page shows the view it was emitted with, or a later one.
@@ -459,8 +464,9 @@ The checker finds the JavaScript, by reading each call. `dang check`, `dang
 serve` and `dang build` refuse, before anything runs and without running any of
 it:
 
-- a `module` or `name` that isn't a string literal, and `hostCommand` or
-  `hostNotify` used as a value: give apps a function that calls it instead
+- a `module` or `name` that isn't a string literal, and `hostCommand`,
+  `hostNotify` or `hostSource` used as a value: give apps a function that
+  calls it instead
 - a path that isn't to a file in the `.dang` file's own directory or below
   (`./layout.mjs`), symbolic links followed: no URL, package name or `..`
 - a file that is missing, isn't valid JavaScript, or doesn't export `name`
@@ -472,8 +478,8 @@ The JavaScript is shipped as it is written, all in one script, so a browser that
 lacks syntax one module uses runs none of them: write for the oldest you support.
 
 Every call in the app and the modules it imports counts, directly or not, and
-whether or not the app reaches it. Each file is included once, and runs when a
-command first calls it.
+whether or not the app reaches it. Each file is included once and runs once
+per page, when the first command or source reader uses it.
 
 They go in one script, `commands.js`, which `dang serve` serves and `dang build
 --target web` writes. A page of your own loads the site's scripts in this order,
@@ -493,7 +499,7 @@ js` refuses one that does, since it writes `app.js` alone, and so does Go's
 be given the script.
 
 **This is an inventory, not a sandbox.** `commands.js` names every export that a
-command can call, by library, and the page looks nothing else up. But that
+command or reader can call, and the page looks nothing else up. But that
 JavaScript runs in the page with all the page can do, also when the app runs with
 `--server`: it can read what the visitor sees and types, use their cookies, and
 send it anywhere. It can load more code too: `import(…)` is refused so that a
@@ -508,6 +514,104 @@ which starts over. With `--server`, the browser may show the page as it first
 got it, of the same visitor: its commands are performed again, and the answers to
 those answered before are ignored. So don't write from `init`, or have the write
 be one that can be repeated.
+
+## Listening while a component wants it {#web-subscriptions}
+
+A command answers once. For a continuing feed, implement `Subscribing[m]`
+instead of `Component[m]`. It adds one field: `subscriptions: [Sub[m]!]!`.
+Like `view`, it says what the component wants *now*, from state alone. The
+web hosts flag a component with a list of `Sub`s called `subscriptions`
+that forgot the opt-in.
+
+Try [the live example](https://github.com/vito/dang/tree/main/demos/web/live):
+
+```sh
+dang serve demos/web/live
+dang serve --server demos/web/live
+dang build --target web demos/web/live -o site
+```
+
+Run either server, or serve `site` as static files. Switch threads: one
+reply stops and another starts, while the activity feed keeps going. Both
+are synthetic. `feed.mjs` reconstructs the last ten seconds from the clock;
+`main.dang` keeps a cursor for activity and a generation and sequence for a
+reply. Hide the page for half a minute to try catching up from a snapshot.
+
+A library binds its reader just as it would a [host command](#web-host-commands):
+
+```dang
+pub events(path: String!, cursor: String): Sub[Signal!]! {
+  hostSource("./feed.mjs", "events", {{path}}, resume: cursor)
+}
+```
+
+The same literal names, data checks, packaging and trust rules apply.
+A parent lists its children's subscriptions explicitly, mapping each to its
+own message type, for example `child.subscriptions.map { s => s.map { m => At(id, m) } }`.
+Return an empty list to listen to nothing. Neither a DOM node nor a command
+owns the connection. No reader, timer or abort handle belongs in state.
+
+The page calls `events(args, {from, signal, opened, push})` for **one attempt**,
+even with `--server`. Pass the abort signal to the transport. Call `opened()`
+once connected, then `if (!(await push(text, id))) return` for each complete
+event. `text` is a string and `id` an optional string. Wait for room and stop
+on abort; release any other resources in `finally`. Return `"ended"` for a
+permanent end, or throw an error with `ended: true`. Other returns, throws
+and rejections mean the connection was lost. Don't also reconnect in the
+reader. Keep writes out of it: the page can run it again.
+
+- At start and after each message, the runtime groups subscriptions by bound
+  module, export and JSON arguments (keys sorted). A mapping change, reorder
+  or cursor advance doesn't reconnect. Each signal goes to all subscribers
+  at dispatch. Add a discriminator to the arguments for separate connections.
+  Last removal aborts the attempt and retires its id. Even if the same feed
+  is wanted again, late signals from the old attempt don't count.
+- `SourceOpened.from` is the position the attempt started from. Give `resume`
+  the last position **applied**, not merely received. `null` means unknown.
+  Conflicting positions give the reader `null`, not the first subscriber's
+  position. An increase in subscribers or a new conflict on an open feed
+  sends everyone `SourceOpened(null)` without reopening it. A conflict that
+  clears before dispatch doesn't trigger a refresh on its own. Check against
+  a snapshot on null or a mismatch. Replacing one consumer with another at
+  the same count isn't a detectable join; initialize a replacement from
+  authoritative state or give it an independent key.
+- `SourceEvent.data` and `.id` are the reader's text and id. Expect order
+  within an attempt, not between feeds, and gaps or repeats across attempts.
+  The app checks sequence numbers and generations, ignores duplicates and
+  refreshes on gaps, log resets or malformed input with an ordinary command.
+  Ignore late snapshot answers for an old selection or an older position.
+  With `--server` treat **all** signals, including ids and positions, as
+  visitor input, never evidence that a server authorized anything.
+- `SourceLost` means retry after draining accepted signals, with jittered
+  backoff starting around 250 ms and capped at 15 s. `SourceEnded` means
+  no retry until removed and wanted anew. With `--server`, even a new page
+  for the same visitor remembers the end. When another subscriber joins an
+  ended feed, everyone hears the end again, not an opening. Fetch a
+  snapshot if you need the final state. Neither signal replays commands. A batch
+  may skip intermediate views, not commands. A message that raises is logged
+  and skipped. Test the runtime without a browser with `r.live` and
+  `r.deliver(id, hostSignals([SourceOpened(null)]))`.
+- The current page queues up to 256 events per source, dispatching up to 64
+  signals together. An overflowing producer is aborted; the page reports
+  loss, drains and retries. Repeated overflow from the same position, a
+  failed batch post or a batch whose view fails stops live updates with a
+  reload notice. With `--server`, after four unanswered delivery attempts
+  the page stops the readers and asks for the result with the same post key.
+  It recovers any commands from the lost reply before continuing with queued
+  input. Reloading before recovery loses that input. A lost response doesn't
+  prove that a write didn't run.
+
+The page closes connections on leaving or after ten seconds hidden. On
+return it connects only wanted sources. A newly loaded `--server` document
+asks the server for the current list before connecting, since Back can
+restore old HTML. An active feed can keep a server session alive.
+Currently three attempts can run per page; others wait for
+room. **This isn't an origin limit.** Two visible tabs with three HTTP/1.1
+streams each can exhaust a browser's six connections, blocking ordinary
+requests and even `--server` input. Prefer HTTP/2. On HTTP/1.1 budget across
+all tabs and other requests: for example, for two tabs use at most two
+streams each and leave room for input and snapshots. If you can't bound
+that, use a one-shot refresh instead. There is no cross-tab sharing.
 
 ## Requests of the page's origin {#web-http}
 
@@ -632,8 +736,9 @@ long.
 
 The limit is of this library in this page. It doesn't count:
 
-- **GraphQL**, which with `--server` has its own limit of four, and lets later ones
-  wait (see [#web-order]). An app that sends both can fill all six connections.
+- **GraphQL and feed readers**, which with `--server` share five slots (at
+  most four GraphQL requests; see [#web-order]). Using this library too can
+  fill all six connections.
 - **Other tabs**, which share the browser's six, and other JavaScript of the page.
   A request may still wait in the browser for a connection then, on its way as far
   as the app can tell. It is sent when it gets one, though the visitor has stopped
@@ -897,9 +1002,11 @@ scroll, the form isn't sent, no character is typed. So:
 the keyboard, which goes above its button where there is no room below, and keeps
 the pinned row in sight when it sorts the list.
 
-What a command answers, it answers once. For what goes on, a window being resized, a
-pointer moving, a selection changing, there is no source yet: ask again when it
-matters, as the menu does each time it opens, and leave the rest to CSS.
+A command answers once. Layout has no built-in subscriptions for a window
+being resized, a pointer moving or a selection changing. Ask again when it
+matters, as the menu does each time it opens, or use CSS. For continuing
+updates, a library can use `hostSource` to install a listener that stops
+on abort (see [#web-subscriptions]).
 
 All of this works in both modes of `dang serve`, and in what `dang build --target web`
 writes, whose `commands.js` has these libraries' JavaScript.

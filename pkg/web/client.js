@@ -7,11 +7,10 @@
 // morphed into the page. A runtime here has the view itself, which the page is
 // compared with, and only what the parser would alter goes by way of HTML.
 //
-// Either way the runtime takes its inputs, events and the answers to its
-// commands, from one queue, in order. The commands an input sends are all
-// performed, in order, before the next input: an answer that comes at once
-// (storage's, the clock's) waits its turn behind them. A query or a timer
-// answers when it does, and holds nothing up meanwhile.
+// Events, command answers and batches of source signals share one input
+// queue. A step collects all its messages' commands before handing them to
+// the page. Only commands that require a rendered view wait for one. Even
+// an immediate answer (storage's, the clock's) takes its turn on the queue.
 (() => {
   const app = document.getElementById("app");
   const visitor = app.dataset.visitor;
@@ -104,11 +103,15 @@
   };
 
   // render renders a view as its HTML, which is all that a server sends of it.
-  const render = (html) => {
+  const render = (html, bootstrap = false) => {
     const next = document.createElement("template");
     next.innerHTML = html;
     const nodes = [...next.content.childNodes];
-    showing = nodes.find((n) => n.nodeType === Node.ELEMENT_NODE)?.dataset.version ?? "0";
+    const incomingVersion = nodes.find((n) => n.nodeType === Node.ELEMENT_NODE)?.dataset.version;
+    // The startup source check may bring a newer view on Back. If this
+    // document already shows it, leave uncommitted field edits alone.
+    if (bootstrap && incomingVersion != null && incomingVersion === app.firstElementChild?.dataset.version) return;
+    showing = incomingVersion ?? "0";
     rendering(() => match(app, nodes, []));
   };
 
@@ -200,20 +203,24 @@
     }
   };
 
-  // A host command (Web's hostCommand) calls an export of JavaScript that a
-  // library ships, which commands.js defines before this script runs:
-  // window.dangCommands holds each module by the name the command gives,
-  // "js:...", as a function running it once and returning its exports. Only
-  // what is the table's own is looked up in it, and nothing is evaluated: a
-  // command can name no code the app's build didn't find.
+  // Commands and source readers call exports of JavaScript that a library
+  // ships. commands.js defines window.dangCommands before this script runs.
+  // It holds each module by name ("js:...") as a function running it once
+  // on first use and returning its exports. Look up only the table's own
+  // properties: neither can name code the app's build didn't find.
   //
-  // The export gets args, and what it returns, or its promise resolves to,
-  // answers as {value}; what it throws, or its promise rejects with, as
+  // For a command the export gets args. A return or fulfilled promise
+  // answers as {value}; a throw or rejected promise answers as
   // {error: {name, message}}, as does an answer that isn't data, or a command
   // with no handler. One nothing answers (silent) says so here instead. It
   // answers once, whatever a thenable does, and a promise holds nothing up.
   const handlers = window.dangCommands;
   const own = (o, name) => (o != null && Object.prototype.hasOwnProperty.call(o, name) ? o[name] : undefined);
+  const handlerFor = (module, name) => {
+    const handler = own(own(handlers, module)?.(), name);
+    if (typeof handler !== "function") throw new Error("this page has no function " + name + " of " + module);
+    return handler;
+  };
   const performHost = (cmd, args, answer) => {
     let settled = false;
     const failed = (err) => {
@@ -235,9 +242,7 @@
       if (!cmd.silent) answer(cmd.id, result);
     };
     try {
-      const handler = own(own(handlers, cmd.module)?.(), cmd.name);
-      if (typeof handler !== "function") throw new Error("this page has no function " + cmd.name + " of " + cmd.module);
-      const out = handler(args);
+      const out = handlerFor(cmd.module, cmd.name)(args);
       if (typeof out?.then === "function") Promise.resolve(out).then(done, failed);
       else done(out);
     } catch (err) {
@@ -1211,7 +1216,35 @@
     return x.nodeName === ruleOf(n.tag).name && x.getAttribute("data-dang-key") === n.key;
   };
 
-  let send;
+  let send, sources;
+  const connect = (deliver, requests) => {
+    if (typeof window.dangConnect === "function") sources = window.dangConnect(handlerFor, reason, deliver, failed, requests);
+  };
+  const wanted = ({ live, faults }, batch) => {
+    if (batch) for (const fault of faults) console.error(fault);
+    if (sources) sources.wanted(live);
+    else if (live.length) failed(); // commands.js didn't load.
+  };
+  // A failed batch may have been applied, even performed writes. Stop and
+  // ask for an authoritative reload rather than replaying or going stale.
+  const failed = () => stopped("Live updates stopped. Reload to check for changes. ");
+  let notice;
+  const stopped = (message) => {
+    sources?.close();
+    notice?.remove();
+    const note = (notice = document.createElement("div"));
+    note.id = "dang-expired";
+    note.setAttribute("role", "alert");
+    note.style.cssText =
+      "position:fixed;top:0;left:0;right:0;z-index:2147483647;padding:.5em 1em;" +
+      "background:#fff3cd;color:#664d03;border-bottom:1px solid #ffe69c;font:14px system-ui,sans-serif";
+    note.textContent = message;
+    const reload = document.createElement("a");
+    reload.href = location.href;
+    reload.textContent = "Reload";
+    note.appendChild(reload);
+    document.body.appendChild(note);
+  };
   if (window.Dang) {
     // In the page: take each input on the compiled runtime and render its
     // view. An event when nothing else is being taken is handled before
@@ -1226,29 +1259,33 @@
     // here too.
     const queue = [];
     let busy = true;
-    const take = (input, timed) => {
-      queue.push([input, timed]);
+    const take = (input, timed, done) => {
+      queue.push([input, timed, done]);
       if (!busy) drain();
     };
     const drain = () => {
       busy = true;
       while (queue.length) {
-        const [input, timed] = queue.shift();
+        const [input, timed, done] = queue.shift();
         try {
-          step(input, timed);
+          step(input, timed, done);
         } catch (err) {
-          // The runtime is as it was, and takes the next, as on the server.
+          if (done) failed();
           reportError(err);
+        } finally {
+          done?.();
         }
       }
       busy = false;
     };
-    const step = (input, timed) => {
+    const step = (input, timed, batch) => {
       const t0 = performance.now();
       const next = input(runtime);
+      if (!next) return; // A queued source was retired.
       const t1 = performance.now();
       const html = lookThrough(next);
       const commands = JSON.parse(next.commands);
+      if (sources || next.live?.length) wanted(JSON.parse(next.sources), batch);
       runtime = next;
       const t2 = performance.now();
       renderView(next, html);
@@ -1286,7 +1323,12 @@
       const view = runtime.viewAt(ev.version);
       take((r) => r.fireIn(view, ev.path, ev.type, ev.value, ev.checked, ev.key), true);
     };
+    connect((read, done) => take((r) => {
+      const batch = read();
+      return batch && r.deliver(batch.id, batch.signals);
+    }, false, done));
     renderView(runtime, lookThrough(runtime));
+    if (sources || runtime.live?.length) wanted(JSON.parse(runtime.sources));
     stats.ready = performance.now();
     stats.start = stats.ready - t0;
     perform(JSON.parse(runtime.commands), answer, query);
@@ -1301,16 +1343,20 @@
     const queue = [];
     let busy = false;
     let gone = false;
-    const push = (route, body) => {
-      queue.push([route, body]);
+    const bootstrap = {};
+    let syncing = 0;
+    const push = (route, body, done) => {
+      if (gone) return;
+      if (route === "/sync") syncing++;
+      queue.push([route, body, done]);
       if (!busy) pump();
     };
     send = (ev) => push("/event", ev);
     const answer = (id, result) => push("/answer", { id, result });
     // post posts body, returning the server's reply, or null if it is an
     // error. Where no reply comes, the connection cut, it posts the same
-    // again until one does: the server does what it asks once, knowing a
-    // queued post by its key and a query's by its command's id, so what was
+    // again. The server does what it asks once, knowing a queued post by
+    // its key and a query's by its command's id, so what was
     // handled already is only answered again.
     const post = async (route, body, key) => {
       const url = route + "?visitor=" + visitor + (key ? "&post=" + key : "");
@@ -1320,6 +1366,7 @@
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify(body),
+            signal: route === "/deliver" ? AbortSignal.timeout(30000) : undefined,
           });
           if (res.ok) return res.status === 204 ? {} : await res.json();
           const why = await res.text();
@@ -1331,10 +1378,18 @@
           if (res.status === 410) {
             gone = true;
             queue.length = queries.length = 0;
-            expired();
+            stopped("This page's session has expired. ");
           }
           return null;
         } catch (err) {
+          if (route === "/deliver" && wait >= 800 && !gone) {
+            // Stop the readers, not the visitor. Sync with the SAME key
+            // before advancing the queue: visitor.once returns the lost
+            // reply (including commands), or, if no attempt reached it,
+            // the current state without dispatching the batch.
+            failed();
+            return post("/sync", { views: body.views }, key);
+          }
           console.warn(route + ": no reply, trying again:", err);
         }
         await new Promise((resolve) => setTimeout(resolve, wait));
@@ -1349,9 +1404,16 @@
       // (focus), and those that say they wait for their view (Cmd.rendered),
       // that came meanwhile wait for it too, in order; the rest go ahead.
       let html = null;
+      let initialView = false;
       let held = [];
       while (queue.length) {
-        const [route, body] = queue.shift();
+        const [route, input, done] = queue.shift();
+        const body = done ? input() : input;
+        if (!body) {
+          // The source was retired or its cursor conflict resolved.
+          done?.();
+          continue;
+        }
         // Every post says which views the next events may be from. The server
         // keeps those, and the one it replies with, until the next post. They
         // are the view on the page, since a reply's is rendered only when no
@@ -1360,11 +1422,18 @@
         const waiting = queue.filter(([route]) => route === "/event").map(([, ev]) => ev.version);
         const views = [...new Set([...waiting, version()])];
         const res = await post(route, { ...body, views }, page + "." + ++posts);
+        if (route === "/sync") syncing--;
         let cmds = res ? res.commands : [];
-        if (res) html = res.html;
+        if (res) {
+          html = res.html;
+          initialView = input === bootstrap;
+        }
         try {
+          if (res?.sources) wanted(res.sources, done);
+          else if (res && sources) failed();
+          if (!res && !gone && (done || (sources && route === "/sync"))) failed();
           if (html !== null && !queue.some(([route]) => route === "/event")) {
-            render(html);
+            render(html, initialView);
             html = null;
           }
           if (html === null) {
@@ -1377,7 +1446,10 @@
           }
           perform(cmds, answer, query);
         } catch (err) {
+          if (sources) failed();
           console.error(err);
+        } finally {
+          done?.();
         }
       }
       busy = false;
@@ -1391,7 +1463,8 @@
     // reply comes.
     //
     // A browser opens a few connections to one server (six, over HTTP/1.1):
-    // some are left for the queue.
+    // leave one for the queue. Share the other five between at most
+    // four requests and up to three running readers, in either start order.
     const queries = [];
     let sending = 0;
     const query = (cmd) => {
@@ -1399,7 +1472,7 @@
       sendQueries();
     };
     const sendQueries = () => {
-      while (sending < 4 && queries.length) {
+      while (sending < 4 && sending + (sources?.running ?? 0) < 5 && queries.length) {
         sending++;
         post("/perform", { id: queries.shift() }).then(() => {
           sending--;
@@ -1409,22 +1482,12 @@
         });
       }
     };
-    // expired says so atop the page, once, with a link starting over.
-    const expired = () => {
-      if (document.getElementById("dang-expired")) return;
-      const note = document.createElement("div");
-      note.id = "dang-expired";
-      note.setAttribute("role", "alert");
-      note.style.cssText =
-        "position:fixed;top:0;left:0;right:0;z-index:2147483647;padding:.5em 1em;" +
-        "background:#fff3cd;color:#664d03;border-bottom:1px solid #ffe69c;font:14px system-ui,sans-serif";
-      note.textContent = "This page's session has expired. ";
-      const reload = document.createElement("a");
-      reload.href = location.href;
-      reload.textContent = "Reload";
-      note.appendChild(reload);
-      document.body.appendChild(note);
-    };
+    // A request's answer may retire a waiting reader. Don't start one
+    // from an older list before the queued sync reconciles that answer.
+    connect((read, done) => push("/deliver", read, done), { slots: () => (syncing ? 0 : 5 - sending), sendQueries });
+    // Back can load the original document for an existing visitor. Even
+    // an initially empty list may now have readers: ask before connecting.
+    if (app.dataset.sources) push("/sync", bootstrap);
     perform(JSON.parse(app.dataset.commands || "[]"), answer, query);
   }
 

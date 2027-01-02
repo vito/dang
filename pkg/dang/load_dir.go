@@ -185,13 +185,13 @@ func LoadDir(ctx context.Context, dir string, opts LoadOptions) (*Module, error)
 	if err := inferFailure(ctx, InferDirectoryFiles(ctx, blocks, types, hm.NewSimpleFresher())); err != nil {
 		return nil, withSourceText(err, m.sources)
 	}
+	checked := &CheckedModule{types: types, files: blocks, sources: m.sources}
 	if opts.Checked != nil {
-		checked := &CheckedModule{types: types, files: blocks, sources: m.sources}
 		if err := opts.Checked(checked); err != nil {
 			return nil, err
 		}
-		ctx = withHostBindings(ctx, checked.host)
 	}
+	ctx = withHostBindings(ctx, checked.bindings())
 
 	values := newDirectoryValueScope(types)
 	evalCtx := NewEvalContext(dir, "")

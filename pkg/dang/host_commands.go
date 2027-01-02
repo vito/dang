@@ -14,7 +14,7 @@ import (
 )
 
 // Host commands: JavaScript a library ships beside its Dang, which a web app's
-// page performs as a command (std Web's hostCommand and hostNotify). A call
+// page performs as a command (std Web's hostCommand, hostNotify and hostSource). A call
 // names an export of a module by literals, and nothing but a call can reach
 // those functions, so what a program may have a page run is known once it is
 // checked: every such call in it, and in the native modules it imports,
@@ -27,7 +27,7 @@ import (
 // It is an inventory, not a sandbox: the JavaScript can do all a page can.
 
 // hostFunctions are the functions of std Web making host commands.
-var hostFunctions = []string{"hostCommand", "hostNotify"}
+var hostFunctions = []string{"hostCommand", "hostNotify", "hostSource"}
 
 // markHostFunctions marks the effects of std Web's host functions, declared in
 // scope, for what is called to be told by its declaration, however it is
@@ -51,6 +51,7 @@ func markHostFunctions(scope TypeScope) {
 type hostCall struct {
 	fn           string
 	module, name string
+	path         string // resolved while checking, for unbound source identity
 }
 
 type hostFilesKey struct{}
@@ -137,6 +138,7 @@ func (s *effectSolver) checkHostCalls(errs *effErrors) {
 			errs.add(module, fmt.Sprintf("%s: %v", n.fn, err))
 			continue
 		}
+		c.host.path = mod.path
 		if err := mod.checkExport(export); err != nil {
 			errs.add(name, fmt.Sprintf("%s: %v", n.fn, err))
 		}
@@ -361,7 +363,7 @@ func (m *hostModule) checkExport(name string) error {
 	return fmt.Errorf("%s doesn't export %s: %s", m.rel, name, exports)
 }
 
-// HostCommand is a call of Web's hostCommand or hostNotify in a program, or in
+// HostCommand is a call of Web's hostCommand, hostNotify or hostSource, in a program or in
 // a native module it imports: an export of a JS file a page performs.
 type HostCommand struct {
 	// Import is what the native module calling it was first imported as, or
@@ -371,6 +373,7 @@ type HostCommand struct {
 	// Export the function's exported name.
 	File, Export string
 	Location     *SourceLocation
+	Source       bool // hostSource, rather than a one-shot command
 
 	call *FunCall
 }
@@ -407,7 +410,7 @@ func (m *CheckedModule) HostCommands() []HostCommand {
 				}
 				seen[n] = true
 				if n.host != nil {
-					cmds = append(cmds, HostCommand{Import: name, File: n.host.module, Export: n.host.name, Location: n.GetSourceLocation(), call: n})
+					cmds = append(cmds, HostCommand{Import: name, File: n.host.module, Export: n.host.name, Location: n.GetSourceLocation(), Source: n.host.fn == "hostSource", call: n})
 				}
 			case *ObjectSelection:
 				// A field with arguments, `Web.{{c: hostNotify(…)}}`, is a call,
@@ -457,14 +460,60 @@ func (m *CheckedModule) hostCommandError(cmd HostCommand, err error) error {
 	return withSourceText(ConvertInferError(located), m.sources)
 }
 
-// hostBindings are the modules a bound program's host commands name on the
-// wire, by what their calls name: a call may be run as a copy of the one
-// checked (see evalFieldSelection), which shares that.
-type hostBindings map[*hostCall]string
+// A bound program names files by the checked call (a copy made by
+// evalFieldSelection shares the hostCall). An unbound program needs only
+// to distinguish sources: commands still show their literal module names.
+type hostBindings struct {
+	bound   map[*hostCall]string
+	sources map[string]string
+}
+
+// bindings gives browserless tests the same grouping as BindHostCommands,
+// without generating a script, exposing absolute paths or changing shared
+// library ASTs. Keep the first spelling of each file, disambiguating only
+// when another directory ships a different file by that name.
+func (m *CheckedModule) bindings() *hostBindings {
+	if m.host != nil {
+		return m.host
+	}
+	var names map[string]string
+	var counts map[string]int
+	for _, cmd := range m.HostCommands() {
+		if !cmd.Source {
+			continue
+		}
+		path := cmd.call.sourcePath()
+		if names[path] != "" {
+			continue
+		}
+		if names == nil {
+			names = map[string]string{}
+			counts = map[string]int{}
+		}
+		counts[cmd.File]++
+		name := cmd.File
+		if n := counts[name]; n > 1 {
+			name = fmt.Sprintf("#%d/%s", n, name)
+		}
+		names[path] = name
+	}
+	if names == nil {
+		return nil
+	}
+	return &hostBindings{sources: names}
+}
+
+func (c *FunCall) sourcePath() string {
+	if c.host.path != "" || c.Loc == nil {
+		return c.host.path
+	}
+	// A virtual filesystem: only the paths as written are available.
+	return filepath.Join(filepath.Dir(c.Loc.Filename), c.host.module)
+}
 
 type hostBindingsKey struct{}
 
-func withHostBindings(ctx context.Context, b hostBindings) context.Context {
+func withHostBindings(ctx context.Context, b *hostBindings) context.Context {
 	if b == nil {
 		return ctx
 	}
@@ -473,8 +522,16 @@ func withHostBindings(ctx context.Context, b hostBindings) context.Context {
 
 // moduleOf is the module call names on the wire, in the program b is of. A call
 // that isn't one of b's would be of a handler no page has.
-func (b hostBindings) moduleOf(call *FunCall) (string, error) {
-	if id, ok := b[call.host]; ok {
+func (b *hostBindings) moduleOf(call *FunCall) (string, error) {
+	if b.bound == nil {
+		if call.host.fn == "hostSource" {
+			if id, ok := b.sources[call.sourcePath()]; ok {
+				return id, nil
+			}
+		}
+		return call.host.module, nil
+	}
+	if id, ok := b.bound[call.host]; ok {
 		return id, nil
 	}
 	return "", fmt.Errorf("%s: %s %s isn't one of the program's host commands: the page it was built for has no such handler", call.host.fn, call.host.module, call.host.name)
@@ -486,12 +543,12 @@ func (b hostBindings) moduleOf(call *FunCall) (string, error) {
 // "" if there are none. The page loads it before client.js, which performs
 // them. The program must have been read from the OS filesystem.
 //
-// The script holds each file once, as a function that runs when the first
-// command of it is performed, and names only the exports the program calls. It
-// is the same whenever the sources are, wherever they are.
+// The script holds each file once, as a function run by the first command or
+// reader to use it, and names only the exports the program calls. It is the
+// same whenever the sources are, wherever they are.
 func (m *CheckedModule) BindHostCommands() (string, error) {
 	cmds := m.HostCommands()
-	m.host = hostBindings{}
+	m.host = &hostBindings{bound: map[*hostCall]string{}}
 	var mods []*hostModule
 	byPath := map[string]*hostModule{}
 	ids := map[string]bool{}
@@ -526,7 +583,7 @@ func (m *CheckedModule) BindHostCommands() (string, error) {
 			return "", fail(err)
 		}
 		mod.used[cmd.Export] = true
-		m.host[cmd.call.host] = mod.id
+		m.host.bound[cmd.call.host] = mod.id
 	}
 	if len(mods) == 0 {
 		return "", nil
@@ -537,12 +594,11 @@ func (m *CheckedModule) BindHostCommands() (string, error) {
 // hostScript is the script defining dangCommands, the table of mods.
 func hostScript(mods []*hostModule) string {
 	var b strings.Builder
-	b.WriteString(`// What the app's commands may call: the exports its Dang modules name in
-// hostCommand and hostNotify, of the JavaScript they ship. Generated by dang;
-// client.js looks a command's up here, and nowhere else.
+	b.WriteString(`// Generated by dang. The page looks up commands and readers here and nowhere
+// else: only the exports named by hostCommand, hostNotify and hostSource.
 var dangCommands = (() => {
 "use strict";
-// A module runs when a command first calls it, once, whether or not it throws.
+// The first command or reader runs the module, once, even if it throws.
 const once = (load) => {
   let get = () => {
     try {

@@ -1410,7 +1410,7 @@ func (c *FunCall) Eval(ctx context.Context, scope ValueScope) (Value, error) {
 		// In a bound program, a host command names its JS file by its
 		// identity there.
 		if c.host != nil {
-			if bindings, ok := ctx.Value(hostBindingsKey{}).(hostBindings); ok {
+			if bindings, ok := ctx.Value(hostBindingsKey{}).(*hostBindings); ok {
 				id, err := bindings.moduleOf(c)
 				if err != nil {
 					return nil, err

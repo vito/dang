@@ -33,7 +33,8 @@ type server struct {
 	title string
 	// commands is the script of the handlers of the app's host commands, or
 	// "" (see bindCommands).
-	commands string
+	commands    string
+	subscribing bool
 	// clients are the app's GraphQL imports, which its queries are sent
 	// with (see perform).
 	clients map[string]graphql.Client
@@ -70,6 +71,10 @@ func newServer(mod *dang.Module, title, style, commands string) *server {
 	srv.HandleFunc("POST /answer", srv.answer)
 	srv.HandleFunc("POST /perform", srv.perform)
 	srv.HandleFunc("POST /sync", srv.sync)
+	if commands != "" && hasSources(mod.Checked()) {
+		srv.subscribing = true
+		srv.HandleFunc("POST /deliver", srv.deliver)
+	}
 	serveAssets(srv.ServeMux, style, commands)
 	return srv
 }
@@ -86,6 +91,8 @@ type visitor struct {
 	// sees them in that order, whatever request made them.
 	view   string
 	outbox []json.RawMessage
+	// The desired sources, never connections. Nil for programs without any.
+	sources json.RawMessage
 	// performs are the query commands whose request was sent, until the
 	// runtime takes their answer (see perform).
 	performs map[int]*performing
@@ -108,6 +115,10 @@ type performing struct {
 
 // newVisitor starts a runtime of mod's app.
 func newVisitor(ctx context.Context, mod *dang.Module) (*visitor, error) {
+	return startVisitor(ctx, mod, false)
+}
+
+func startVisitor(ctx context.Context, mod *dang.Module, subscribing bool) (*visitor, error) {
 	session, err := mod.NewSession(ctx)
 	if err != nil {
 		return nil, err
@@ -119,6 +130,9 @@ func newVisitor(ctx context.Context, mod *dang.Module) (*visitor, error) {
 		return nil, err
 	}
 	v := &visitor{performs: map[int]*performing{}}
+	if subscribing {
+		v.sources = json.RawMessage{}
+	}
 	if err := v.become(ctx, session, runtime); err != nil {
 		return nil, err
 	}
@@ -141,6 +155,13 @@ func (v *visitor) become(ctx context.Context, session *dang.Session, runtime dan
 	if err := json.Unmarshal([]byte(text), &cmds); err != nil {
 		return fmt.Errorf("app.commands: %w", err)
 	}
+	if v.sources != nil {
+		sources, err := evalString(ctx, session, "app.sources")
+		if err != nil {
+			return err
+		}
+		v.sources = json.RawMessage(sources)
+	}
 	v.runtime, v.view = runtime, view
 	v.outbox = append(v.outbox, cmds...)
 	return nil
@@ -159,11 +180,11 @@ func (v *visitor) takeLocked() response {
 		cmds = []json.RawMessage{}
 	}
 	v.outbox = nil
-	return response{HTML: v.view, Commands: cmds}
+	return response{HTML: v.view, Commands: cmds, Sources: v.sources}
 }
 
 func (srv *server) page(w http.ResponseWriter, r *http.Request) {
-	v, err := newVisitor(r.Context(), srv.mod)
+	v, err := startVisitor(r.Context(), srv.mod, srv.subscribing)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
@@ -179,6 +200,9 @@ func (srv *server) page(w http.ResponseWriter, r *http.Request) {
 
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	attrs := fmt.Sprintf(` data-visitor="%s" data-commands="%s"`, html.EscapeString(id), html.EscapeString(string(cmds)))
+	if start.Sources != nil {
+		attrs += ` data-sources="true"` // The page asks /sync for the current list.
+	}
 	_, _ = fmt.Fprint(w, page(srv.title, attrs, start.HTML, scripts("", srv.commands)...))
 }
 
@@ -299,6 +323,27 @@ func (srv *server) answer(w http.ResponseWriter, r *http.Request) {
 	srv.serve(w, r, &a, func(ctx context.Context, v *visitor, key string) (string, *response, error) {
 		res, err := v.answer(ctx, srv.mod, key, a)
 		return fmt.Sprintf("answer %d", a.ID), res, err
+	})
+}
+
+// deliver takes untrusted input just like an event. The page can't specify
+// a handler, command or URL: only the runtime knows what still has this id.
+func (srv *server) deliver(w http.ResponseWriter, r *http.Request) {
+	var d struct {
+		ID      int    `json:"id"`
+		Signals string `json:"signals"`
+		wireViews
+	}
+	srv.serve(w, r, &d, func(ctx context.Context, v *visitor, key string) (string, *response, error) {
+		// Only count objects here. Don't allocate a copy of every signal in
+		// a potentially oversized batch. Web decodes the fields once, below.
+		var batch []struct{}
+		if err := json.Unmarshal([]byte(d.Signals), &batch); err != nil || len(batch) == 0 || len(batch) > 64 {
+			return "deliver", nil, errors.New("expected 1 to 64 signals")
+		}
+		c := call{src: fmt.Sprintf("app.deliver(%d, arg0)", d.ID), args: []string{d.Signals}}
+		res, err := v.handle(ctx, srv.mod, key, c.keeping(d.wireViews))
+		return fmt.Sprintf("deliver %d", d.ID), res, err
 	})
 }
 
@@ -505,6 +550,7 @@ func sendQuery(ctx context.Context, clients map[string]graphql.Client, request s
 type response struct {
 	HTML     string            `json:"html"`
 	Commands []json.RawMessage `json:"commands"`
+	Sources  json.RawMessage   `json:"sources,omitempty"`
 }
 
 // maxPost bounds the body of a client's post. An answer may be anything the

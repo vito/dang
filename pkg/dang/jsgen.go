@@ -156,8 +156,9 @@ func CompileJS(ctx context.Context, path string, opts JSOptions) (string, error)
 		}
 	}
 	g := newJSGen(opts)
+	bindings := checked.bindings()
 	for {
-		g.host = checked.host
+		g.host = bindings
 		out, err := g.program(blocks)
 		if g.recordTypes == g.needsTypes && g.passSites == g.needsSites && g.nameFns == g.needsNames && g.fuseBytes == g.needsFuse && g.blockExprs == g.needsExprs {
 			return out, err
@@ -401,7 +402,7 @@ type jsGen struct {
 	fnID    int
 	errs    []string
 	// host are the program's host commands, once bound (host_commands.go).
-	host hostBindings
+	host *hostBindings
 	// gqlRuns is the GraphQL the program would run itself, which is refused
 	// (see runsGraphQL).
 	gqlRuns []SourceLocatable

@@ -1,0 +1,117 @@
+# dang serve demos/web/live (or add --server). Pick a thread while the
+# activity feed keeps running. Both logs are synthetic; see feed.mjs.
+import HTML
+import Web
+
+type Entry {
+  generation: Int!
+  seq: Int!
+  text: String!
+
+  position: String! { "${generation}:${seq}" }
+}
+
+union Msg {
+  Choose { topic: String! }
+  Heard { topic: String!; signal: Signal! }
+  Snapshot { topic: String!; epoch: Int!; entry: Entry! }
+}
+
+type Feed {
+  topic: String!
+  epoch: Int! = 0
+  entry: Entry! = Entry(0, 0, "waiting")
+  status: String! = "connecting"
+
+  source: Sub[Msg!]! {
+    let cursor = if (entry.seq == 0) { null } else { entry.position }
+    hostSource("./feed.mjs", "events", {{topic}}, resume: cursor).map { s =>
+      Heard(topic, s)
+    }
+  }
+
+  refresh: Feed! emits Cmd[Msg!]! {
+    emit hostCommand("./feed.mjs", "snapshot", {{topic}}, rendered: false) { r =>
+      Snapshot(topic, epoch, r :: Entry!)
+    }
+    self
+  }
+
+  # Ignore repeats and late answers, even from a previous visit to this topic.
+  apply(e: Entry!): Feed! {
+    if (e.generation > entry.generation or (e.generation == entry.generation and e.seq > entry.seq)) {
+      entry = e
+    }
+    self
+  }
+
+  receive(msg: Msg!): Feed! emits Cmd[Msg!]! {
+    case (msg) {
+      h: Heard! => {
+        if (h.topic != topic) { return self }
+        case (h.signal) {
+          o: SourceOpened! => {
+            status = "live"
+            if (o.from == entry.position) { self } else { refresh }
+          }
+          e: SourceEvent! => {
+            let next = (JSON.decode(e.data) :: Entry!) rescue null
+            if (next == null) {
+              # A reset or malformed payload.
+              refresh
+            } else if (next.generation == entry.generation and next.seq > entry.seq + 1) {
+              refresh
+            } else if (next.generation > entry.generation and next.seq != 1) {
+              refresh
+            } else {
+              apply(next)
+            }
+          }
+          l: SourceLost! => {
+            status = "reconnecting"
+            self
+          }
+          e: SourceEnded! => {
+            status = "ended"
+            self
+          }
+        }
+      }
+      s: Snapshot! => if (s.topic == topic and s.epoch == epoch) { apply(s.entry) } else { self }
+      else => self
+    }
+  }
+
+  view: View[Msg!]! { p("${topic} (${status}) ${entry.position} — ${entry.text}") }
+}
+
+type App implements Subscribing[Msg!] {
+  activity: Feed! = Feed("activity")
+  thread: Feed! = Feed("A")
+
+  subscriptions: [Sub[Msg!]!]! { [activity.source, thread.source] }
+
+  update(msg: Msg!): App! {
+    case (msg) {
+      c: Choose! => {
+        if (thread.topic != c.topic) { thread = Feed(c.topic, epoch: thread.epoch + 1) }
+      }
+      else => {
+        activity = activity.receive(msg)
+        thread = thread.receive(msg)
+      }
+    }
+    self
+  }
+
+  view: View[Msg!]! {
+    section {[
+      activity.view,
+      button("Thread A", onClick: Choose("A")),
+      button("Thread B", onClick: Choose("B")),
+      thread.view,
+    ]}
+  }
+}
+
+let app = start(App)

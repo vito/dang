@@ -25,7 +25,7 @@ type CheckedModule struct {
 	sources map[string]string
 	// host is set once the program's host commands are bound (see
 	// BindHostCommands).
-	host hostBindings
+	host *hostBindings
 }
 
 // Checked is the module as it was type-checked.
@@ -61,7 +61,86 @@ func (m *CheckedModule) CheckWebApp() error {
 	case !nonNull:
 		return m.appError("`app` may be null, being of type %s: a web app's host needs a Runtime to run: %s", t, makeOne)
 	}
-	return nil
+	return m.checkSubscriptions()
+}
+
+// A web host would silently ignore Sub lists on a plain Component. Diagnose
+// just that combination, not unrelated uses of the name subscriptions.
+func (m *CheckedModule) checkSubscriptions() error {
+	var err error
+	seen := map[*dangModule]bool{}
+	var visit func(Node) bool
+	visit = func(n Node) bool {
+		if err != nil {
+			return false
+		}
+		switch d := n.(type) {
+		case *ImportDecl:
+			if mod := d.dangMod; mod != nil && !mod.std && !seen[mod] {
+				seen[mod] = true
+				for _, file := range mod.blocks {
+					file.Walk(visit)
+				}
+			}
+		case *ObjectDecl:
+			if t := d.Inferred; t != nil && ignoredSubscriptions(t) {
+				err = withSourceText(ConvertInferError(NewInferError(fmt.Errorf(
+					"%s.subscriptions would be ignored: implement Web's Subscribing instead of Component", t.Named), d)), m.sources)
+			}
+		}
+		return true
+	}
+	for _, file := range m.files {
+		file.Walk(visit)
+	}
+	return err
+}
+
+func ignoredSubscriptions(t *Type) bool {
+	scheme, ok := t.SchemeOf("subscriptions")
+	if !ok {
+		return false
+	}
+	field, _ := scheme.Type()
+	if fn := fnTypeOf(field); fn != nil {
+		// Like interface conformance, allow extra parameters and a block
+		// if the caller can omit them all.
+		if fn.Block() != nil && !fn.BlockOptional() {
+			return false
+		}
+		if args, ok := fn.Arg().(*RecordType); ok {
+			for _, arg := range args.Fields {
+				if requiredCallArgument(args, arg) {
+					return false
+				}
+			}
+		}
+		field = fn.ReturnType()
+	}
+	elem, ok := ListElem(field)
+	if !ok {
+		return false
+	}
+	sub, ok := unwrapNonNull(elem).(*Type)
+	if !ok || !isStdWebType(sub, "Sub") {
+		return false
+	}
+	component := false
+	seen := map[*Type]bool{}
+	for supers := t.interfaceSupers(); len(supers) > 0; {
+		s := supers[0].Origin()
+		supers = supers[1:]
+		if seen[s] {
+			continue
+		}
+		seen[s] = true
+		if isStdWebType(s, "Subscribing") {
+			return false
+		}
+		component = component || isStdWebType(s, "Component")
+		supers = append(supers, s.interfaceSupers()...)
+	}
+	return component
 }
 
 // appError is an error at the declaration of `app`.

@@ -477,6 +477,9 @@ let app = start(App, init: Load)
 		{"events", appDir("counters"), func(version int, _ *response) call {
 			return fireCall(wireEvent{Version: version, Path: "1.0.0.2", Type: "click"})
 		}},
+		{"sources", writeApp(t, sourceFiles), func(_ int, _ *response) call {
+			return call{src: "app.deliver(1, arg0)", args: []string{`[{"kind":"event","data":"one"},{"kind":"event","data":"two"}]`}}
+		}},
 		{"answers", loads, func(_ int, res *response) call {
 			var cmd wireCommand
 			if err := json.Unmarshal(res.Commands[0], &cmd); err != nil {
@@ -491,7 +494,7 @@ let app = start(App, init: Load)
 				t.Fatal(err)
 			}
 			t.Cleanup(mod.Close)
-			v, err := newVisitor(ctx, mod)
+			v, err := startVisitor(ctx, mod, hasSources(mod.Checked()))
 			if err != nil {
 				t.Fatal(err)
 			}
