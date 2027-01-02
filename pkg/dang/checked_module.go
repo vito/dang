@@ -1,0 +1,170 @@
+package dang
+
+// What a web app's host asks of the module it is to run, once it is checked:
+// that it defines an app to run, and what GraphQL it and the modules it
+// imports describe. Both come from the checked program, not from the
+// JavaScript it compiles to, so every host, compiled or interpreted, gets one
+// answer.
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"slices"
+
+	"github.com/vito/dang/v2/pkg/hm"
+	"github.com/vito/dang/v2/pkg/querybuilder"
+)
+
+// CheckedModule is a type-checked program: a directory module or a script,
+// and through its imports, the native Dang modules it is made of. LoadDir
+// gives one (Module.Checked), and CompileJS (JSOptions.Checked).
+type CheckedModule struct {
+	types   TypeScope
+	files   []*FileBlock
+	sources map[string]string
+}
+
+// Checked is the module as it was type-checked.
+func (m *Module) Checked() *CheckedModule {
+	return &CheckedModule{types: m.TypeEnv, files: m.Files, sources: m.sources}
+}
+
+// ErrNoWebApp is a module declaring no `app` (see CheckWebApp).
+var ErrNoWebApp = errors.New("the module doesn't define app")
+
+// CheckWebApp checks that the module declares `app`, public or private, a
+// value of std Web's Runtime: what a web app's host runs. It returns
+// ErrNoWebApp if there is no `app`, or an error at the declaration of one
+// that a host can't run.
+func (m *CheckedModule) CheckWebApp() error {
+	scheme, ok := m.types.LocalSchemeOf("app")
+	if !ok {
+		return ErrNoWebApp
+	}
+	t, _ := scheme.Type()
+	inner, nonNull := t, false
+	if nn, ok := t.(hm.NonNullType); ok {
+		inner, nonNull = nn.Type, true
+	}
+	const makeOne = "make it with Web's start, `let app = start(App)`"
+	runtime, _ := inner.(*Type)
+	_, function := inner.(*hm.FunctionType)
+	switch {
+	case function:
+		return m.appError("`app` is a function: a web app's host runs one value, the Runtime that Web's start makes, `let app = start(App)`")
+	case runtime == nil || !isStdWebType(runtime, "Runtime"):
+		return m.appError("`app` is of type %s, not a Runtime of the Web module, which is what a web app's host runs: %s", t, makeOne)
+	case !nonNull:
+		return m.appError("`app` may be null, being of type %s: a web app's host needs a Runtime to run: %s", t, makeOne)
+	}
+	return nil
+}
+
+// appError is an error at the declaration of `app`.
+func (m *CheckedModule) appError(format string, args ...any) error {
+	err := fmt.Errorf(format, args...)
+	for _, file := range m.files {
+		for _, form := range file.Forms {
+			decl, ok := form.(*FieldDecl)
+			if !ok || decl.Name == nil || decl.Name.Name != "app" {
+				continue
+			}
+			located := &InferError{Inner: err, Location: decl.GetSourceLocation(), Node: decl}
+			return withSourceText(ConvertInferError(located), m.sources)
+		}
+	}
+	return err
+}
+
+// isStdWebType reports whether t is an instance of the type name of the std
+// module Web.
+func isStdWebType(t *Type, name string) bool {
+	o := t.Origin()
+	m := o.homeModule
+	return o.Named == name && m != nil && m.dang != nil && m.dang.std && m.dang.dir == "std/web"
+}
+
+// GraphQLOperation is a query block or a mutation block of a program: a
+// GraphQL request it describes, for its host to send.
+type GraphQLOperation struct {
+	// Module is the native Dang module the block is written in, by the name
+	// it is first imported as, or "" for the program itself.
+	Module string
+	// Import is the GraphQL import the block selects from, in that module.
+	Import string
+	// Document is the request's document, which its arguments, variables,
+	// don't change.
+	Document string
+	Mutation bool
+}
+
+// Operations are the query blocks and mutation blocks written in the program
+// and in the native modules it imports, directly or not, whether or not
+// anything calls them: a module's top-level code may, or a function a host's
+// event ends up in, which nothing here can rule out. A GraphQL import that no
+// block selects from is in none of them.
+func (m *CheckedModule) Operations() []GraphQLOperation {
+	var ops []GraphQLOperation
+	seen := map[GraphQLOperation]bool{}
+	visited := map[*dangModule]bool{}
+	var visit func(module string, files []*FileBlock)
+	visit = func(module string, files []*FileBlock) {
+		for _, file := range files {
+			file.Walk(func(n Node) bool {
+				switch n := n.(type) {
+				case *ImportDecl:
+					if n.dangMod != nil && !visited[n.dangMod] {
+						visited[n.dangMod] = true
+						visit(n.Name.Name, n.dangMod.blocks)
+					}
+				case *BlockArg:
+					if n.query != nil {
+						op := n.query.operationOf(module)
+						if !seen[op] {
+							seen[op] = true
+							ops = append(ops, op)
+						}
+					}
+				}
+				return true
+			})
+		}
+	}
+	visit("", m.files)
+	return ops
+}
+
+// operationOf is the operation p describes, in a block of module.
+func (p *queryPlan) operationOf(module string) GraphQLOperation {
+	return GraphQLOperation{Module: module, Import: p.api, Document: p.document, Mutation: p.mutation}
+}
+
+// GraphQLRuns is where the program runs GraphQL itself, rather than describing
+// it in a query block or a mutation block: a selection from an import or a
+// GraphQL object, GraphQL.run and GraphQL.send. Each is found once, in the
+// order met.
+//
+// It is what the JS backend refuses to compile for that reason, so a host that
+// interprets the program can refuse the same: anything in the module itself,
+// and what it reaches of the modules it imports.
+func (m *CheckedModule) GraphQLRuns() []*SourceLocation {
+	g := newJSGen(JSOptions{})
+	_, _ = g.program(m.files, false)
+	var locs []*SourceLocation
+	for _, n := range g.gqlRuns {
+		loc := n.GetSourceLocation()
+		if loc != nil && !slices.ContainsFunc(locs, func(l *SourceLocation) bool { return *l == *loc }) {
+			locs = append(locs, loc)
+		}
+	}
+	return locs
+}
+
+// ContextRefusingGraphQL returns ctx for running code that may not send
+// GraphQL requests: where it would send one, reason is raised instead. A web
+// app's host, which sends the app's GraphQL for it, evaluates the app under it.
+// Reading an import's schema isn't refused.
+func ContextRefusingGraphQL(ctx context.Context, reason error) context.Context {
+	return querybuilder.ContextRefusing(ctx, reason)
+}

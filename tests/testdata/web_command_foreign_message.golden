@@ -1,0 +1,11 @@
+[1m[31mError:[0m this emits Cmd[Tick!], but App.update (as Component[Loaded!].update) may only emit Cmd[Loaded!]: handle it, and emit it as a Cmd[Loaded!] (`(emit …) handle { x: Cmd[Tick!]! => emit x.map { … } }`)
+  [2m[34m--> errors/web_command_foreign_message.dang:14:5[0m
+ [2m    |[0m
+ [2m 12 |     # It answers with a Tick, which update doesn't take: to emit it, map it to[0m
+ [2m 13 |     # a message that update does.[0m
+ [2m[34m[1m 14 | [0m    emit after(1000, Tick)
+[2m           [31m^^^^^^^^^^^^^^^^^^^^^^[0m
+ [2m 15 |     self[0m
+ [2m 16 |   }[0m
+ [2m    |[0m
+

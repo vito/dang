@@ -11,7 +11,8 @@ nobody to take it, the value is dropped. A function's `emits` tells its caller
 what can come out of it, so nothing is heard that no signature mentions.
 
 Use it for what a function reports on the side while it computes its result:
-every problem a validation finds, or progress and log lines.
+every problem a validation finds, progress and log lines, or the commands a
+web app's components ask their host to perform (see [#effects-in-web-apps]).
 
 > **Provisional.** Effects are new in v2.6 and not settled yet: rows on block
 > parameters and the rules for clauses may change in a later release.
@@ -74,7 +75,8 @@ takes is an error too.
 
 A row is a permission, not a promise: the function may emit any number of
 those, or none. Rows are declared, never inferred from the body, but a method
-declaring none takes the row of the interface member it implements. A method's
+declaring none takes the row of the interface member it implements (see
+[#effects-in-web-apps]). A method's
 row must fit that of every member it implements, so calls through the interface
 and on the type itself hear the same. A method more general than its member may
 not say what a type in that row is: with `send(x: a!, y: a!): Int! emits
@@ -385,6 +387,97 @@ covers, or in a `{{ }}` field, which runs concurrently with the others (see
   b: work(2) handle { l: Log! => null },
 }}
 ```
+
+## In web apps {#effects-in-web-apps}
+
+A web app's components (see [#web-apps]) emit their effects. Web's
+`Component[m]` declares `update(msg: m): Component[m]! emits Cmd[m]!`: a
+`Cmd[m]` is a command for the host to perform, such as storing a value,
+whose answer comes back as a message of type `m`. A method implementing an
+interface member that declares a row takes that row when it declares none,
+so `update` here may emit `Cmd[Increment!]`:
+
+```dang
+import HTML
+import Web
+
+type Increment {
+}
+
+type Counter implements Component[Increment!] {
+  count: Int! = 0
+
+  update(msg: Increment!): Counter! {
+    count += 1
+    emit saveItem("count", `${count}`)
+    self
+  }
+
+  view: View[Increment!]! { p("clicked ${count} times", onClick: Increment) }
+}
+
+start(Counter, init: Increment).sent.map { s => s.cmd.args }
+```
+
+A `Cmd[m]` only gives an `m`, so it is covariant (see [#declared-variance]): a
+`Cmd[Saved!]!` may go where a `Cmd[Msg!]!` is declared, when `Saved` is a member
+of the union `Msg`. A parent component's `update` may only emit commands for
+its own messages, so a child's commands are an error there, with a hint:
+
+```dang-failure
+type At {
+  i: Int!
+  msg: Increment!
+}
+
+type Careless implements Component[At!] {
+  kids: [Counter!]! = [Counter, Counter]
+
+  update(msg: At!): Careless! {
+    kids = kids.map { k, i => if (i == msg.i) { k.update(msg.msg) } else { k } }
+    self
+  }
+
+  view: View[At!]! { div { kids.map { k, i => embedView(k) { m => At(i, m) } } } }
+}
+```
+
+The parent handles them and emits each as its own, with `Cmd`'s `map`. A
+clause type written without type arguments, `cmd: Cmd!`, takes them from what
+the handled code emits, here a `Cmd[Increment!]`:
+
+```dang
+type At {
+  i: Int!
+  msg: Increment!
+}
+
+type Pair implements Component[At!] {
+  kids: [Counter!]! = [Counter, Counter]
+
+  update(msg: At!): Pair! {
+    kids = kids.map { k, i =>
+      if (i == msg.i) {
+        k.update(msg.msg) handle {
+          cmd: Cmd! => emit cmd.map { m => At(i, m) }
+        }
+      } else {
+        k
+      }
+    }
+    self
+  }
+
+  view: View[At!]! { div { kids.map { k, i => embedView(k) { m => At(i, m) } } } }
+}
+
+start(Pair, init: At(1, Increment)).sent.length
+```
+
+The runtime that `start` makes handles what the app's `update` emits, and
+hands the commands to its host. An interface member's row also bounds its
+implementations: a method's row, declared or taken, must fit the row of every
+member it implements.
 
 ## Current limits
 

@@ -648,7 +648,8 @@ let chips = {
 A function that gives an `m` counts as holding one. Here a command carries a
 decoder turning a host's result into a message, a block field (see
 [#block-fields]), and a command for one message fits where one for any is
-expected:
+expected (Web's own `Cmd[m]` is emitted this way, see
+[#effects-in-web-apps]):
 
 ```dang
 type Cmd[m] {

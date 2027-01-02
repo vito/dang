@@ -1,0 +1,260 @@
+import HTML
+import Web
+
+# Web's Cmd keeps its callbacks (decode, next, fail) in block fields: what
+# mapping, rescuing and chaining make of a command, and what a runtime does
+# with the messages its answers make.
+
+type Loaded {
+  text: String!
+}
+
+type Failed {
+  why: String!
+}
+
+union Msg = Loaded | Failed
+
+type At {
+  index: Int!
+  msg: Msg!
+}
+
+let show(m: Msg!): String! {
+  case (m) {
+    l: Loaded! => "loaded ${l.text}"
+    f: Failed! => "failed: ${f.why}"
+  }
+}
+
+let answered(key: String!): Cmd[String!]! {
+  loadItem(key) { v =>
+    if (v == null) { raise "nothing under ${key}" }
+    v
+  }
+}
+
+# Mapping makes another message of each answer, and leaves the command it is
+# called on as it was; what a map's block captures is its own, map after map.
+let load = answered("a")
+let shout = load.map { s => s.toUpper }
+let marks = ["?", "!"].map { mark => shout.map { s => s + mark } }
+assert { load.respond("\"hi\"") == "hi" }
+assert { shout.respond("\"hi\"") == "HI" }
+assert { marks.map { c => c.respond("\"hi\"") } == ["HI?", "HI!"] }
+assert { marks[0]!.args == load.args and marks[0]!.answers }
+
+# An error an answer raises is the host's, unless a rescuing makes a message
+# of it, which a map after it maps too. A rescuing gets what the command before
+# it raises, as rescue does: not what an earlier one handled, nor what a later
+# map raises.
+let raised(f: Cmd[String!]!): String! {
+  f.respond("null") rescue {
+    e: Error! => "raised: ${e.message}"
+  }
+}
+
+assert { raised(load) == "raised: nothing under a" }
+assert { raised(load.rescuing { e => "rescued" }.map { s => "${s}!" }) == "rescued!" }
+assert {
+  raised(load.map { s => "${s}!" }.rescuing { e => "rescued ${e.message}" }) == "rescued nothing under a"
+}
+assert { raised(load.rescuing { e => "first" }.rescuing { e => "second" }) == "first" }
+let relayed = load.rescuing { e => raise "relayed ${e.message}" }
+assert { raised(relayed) == "raised: relayed nothing under a" }
+assert { raised(relayed.rescuing { e => "second: ${e.message}" }) == "second: relayed nothing under a" }
+assert {
+  raised(
+    load.rescuing { e => "first" }.map { s => s }.rescuing { e => "second" },
+  ) == "first"
+}
+let picky = load.rescuing { e => "first" }.map { s =>
+  if (s == "bad") { raise "refused ${s}" }
+  s
+}
+assert { picky.rescuing { e => "second: ${e.message}" }.respond("\"bad\"") == "second: refused bad" }
+assert { raised(picky.rescuing { e => "second" }) == "first" }
+assert { load.rescuing { e => "rescued" }.respond("\"fine\"") == "fine" }
+
+# On a command that isn't chained, rescuing is in decode: fail still raises, and
+# a decoding after it replaces it.
+type Oops implements Error {
+  message: String!
+}
+
+assert {
+  (
+    load.rescuing { e => "rescued" }.fail(Oops("x")) rescue {
+      e: Error! => "raised: ${e.message}"
+    }
+  ) == "raised: x"
+}
+assert {
+  raised(load.rescuing { e => "rescued" }.decoding { r => raise "no good" }) == "raised: no good"
+}
+assert {
+  raised(load.decoding { r => raise "no good" }.rescuing { e => "rescued" }) == "rescued"
+}
+
+# A chained command's answer makes the next command; an error anywhere in the
+# chain goes to its rescuing.
+let chain = answered("a").andThen { a => answered("${a}.b") }.andThen { b =>
+  answered("${b}.c").map { c => "${b}/${c}" }
+}
+assert { chain.chained and chain.answers }
+let second = chain.next("\"x\"")
+assert { second.args == "{\"key\":\"x.b\"}" }
+let third = second.next("\"y\"")
+assert { third.args == "{\"key\":\"y.c\"}" }
+assert { !third.chained and third.respond("\"z\"") == "y/z" }
+
+let safe = chain.rescuing { e => "rescued ${e.message}" }
+assert { safe.next("\"x\"").next("\"y\"").respond("null") == "rescued nothing under y.c" }
+# The first command's error is the runtime's to give to fail (see answer).
+let atFirst = safe.next("null").name rescue {
+  e: Error! => safe.fail(e)
+}
+assert { atFirst == "rescued nothing under a" }
+
+# In a chain too: a rescuing within it, or before andThen, handles its own
+# command's error, and one on the whole chain what is left.
+let inner = answered("a").andThen { a =>
+  answered(a).rescuing { e => "inner ${e.message}" }
+}.rescuing { e => "outer ${e.message}" }
+assert { inner.next("\"x\"").respond("null") == "inner nothing under x" }
+assert {
+  (
+    inner.next("null").name rescue {
+      e: Error! => inner.fail(e)
+    }
+  ) == "outer nothing under a"
+}
+let before = answered("a").rescuing { e => "none" }.andThen { a => answered(a) }.rescuing { e =>
+  "outer ${e.message}"
+}
+assert { before.next("null").args == "{\"key\":\"none\"}" }
+assert { before.next("null").respond("null") == "outer nothing under none" }
+let twice = inner.rescuing { e => "last ${e.message}" }
+assert {
+  (
+    twice.next("null").name rescue {
+      e: Error! => twice.fail(e)
+    }
+  ) == "outer nothing under a"
+}
+
+# Nothing follows a command the host doesn't answer, which would never come:
+# chaining one on is an error, where it is written or as the chain gets there.
+let refused(f: Cmd[String!]!): String! {
+  f.andThen { s => answered(s) }.name rescue {
+    e: Error! => e.message
+  }
+}
+
+assert { refused(saveItem("k", "v")).hasPrefix("storage.save has no answer, so andThen can't follow it") }
+assert { refused(focus("#k").map { s => s }).hasPrefix("dom.focus has no answer") }
+assert { refused(load) == "load" }
+let saving = load.andThen { s => saveItem("k", s) }
+assert { saving.next("\"v\"").name == "save" }
+let past = saving.andThen { s => answered(s) }.rescuing { e => e.message }
+assert {
+  (
+    past.next("\"v\"").name rescue {
+      e: Error! => past.fail(e)
+    }
+  ).hasPrefix("storage.save has no answer")
+}
+
+# A command that answers nothing says so, naming what it was when it was made:
+# its default blocks see the values it was constructed with.
+let quiet: Cmd[String!]! = Cmd("dom", "blur")
+quiet.module = "window"
+assert { raised(quiet) == "raised: dom.blur has no answer" }
+assert {
+  (
+    quiet.next("null").name rescue {
+      e: Error! => e.message
+    }
+  ) == "dom.blur has no next command"
+}
+
+# A command only gives messages, so one for a member of a union is one for the
+# union: here where a variable, a list and an emit want one.
+let one: Cmd[Loaded!]! = load.map { s => Loaded(s) }
+let any: Cmd[Msg!]! = one
+let several: [Cmd[Msg!]!]! = [one, load.map { s => Failed(s) }]
+assert { show(any.respond("\"hi\"")) == "loaded hi" }
+assert { several.map { c => show(c.respond("\"hi\"")) } == ["loaded hi", "failed: hi"] }
+
+# A child emitting commands for its own messages, and a parent forwarding them
+# as its own.
+type Child implements Component[Msg!] {
+  key: String!
+  text: String! = "-"
+
+  update(msg: Msg!): Child! {
+    case (msg) {
+      l: Loaded! => {
+        text = l.text
+        if (l.text == "start") {
+          text = "loading"
+          emit answered(key).map { s => Loaded(s) }.rescuing { e => Failed(e.message) }
+          emit saveItem("log", key)
+          emit answered(key).andThen { s => answered(s) }.map { s =>
+            Loaded("${s} (chained)")
+          }.rescuing { e => Failed("chained, ${e.message}") }
+        }
+      }
+      f: Failed! => { text = f.why }
+    }
+    self
+  }
+
+  view: View[Msg!]! {
+    p(text)
+  }
+}
+
+type Parent implements Component[At!] {
+  children: [Child!]!
+
+  update(msg: At!): Parent! {
+    children = children.map { c, i =>
+      if (i == msg.index) {
+        c.update(msg.msg) handle {
+          cmd: Cmd! => emit cmd.map { m => At(i, m) }
+        }
+      } else { c }
+    }
+    self
+  }
+
+  view: View[At!]! {
+    div { children.map { c, i => embedView(c) { m => At(i, m) } } }
+  }
+}
+
+let run = start(
+  Parent([Child("a"), Child("b")]),
+  init: At(1, Loaded("start")),
+)
+assert { run.sent.map { s => s.cmd.name } == ["load", "save", "load"] }
+assert { run.pending.map { s => s.id } == [1, 3] }
+assert { run.html == "<div data-version=\"0\"><p>-</p><p>loading</p></div>" }
+
+# Each answer reaches the child that asked, once, in whatever order they come;
+# a chained command's sends the next one, with an id of its own, and leaves the
+# view.
+let chained = run.answer(3, "\"c\"")
+assert { chained.version == 0 and chained.sent.map { s => s.id } == [4] }
+let first = chained.answer(1, "\"one\"")
+assert { first.html == "<div data-version=\"1\"><p>-</p><p>one</p></div>" }
+assert { first.sent.isEmpty and first.pending.map { s => s.id } == [4] }
+assert { first.answer(1, "\"again\"").version == 1 }
+let last = first.answer(4, "\"two\"")
+assert { last.html == "<div data-version=\"2\"><p>-</p><p>two (chained)</p></div>" }
+assert { last.pending.isEmpty }
+assert { chained.answer(4, "null").html == "<div data-version=\"1\"><p>-</p><p>chained, nothing under c</p></div>" }
+assert { run.answer(3, "null").html == "<div data-version=\"1\"><p>-</p><p>chained, nothing under b</p></div>" }
+
+print("ok")

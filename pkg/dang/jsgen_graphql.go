@@ -188,7 +188,14 @@ var errGraphQLNotCompiled = errors.New("GraphQL the JS backend can't compile: co
 // only the queries its query blocks describe (see jsgen_query.go), which a
 // host sends.
 func (g *jsGen) gqlOutsideQueryBlock(n SourceLocatable) string {
-	return g.failAt(n, "%s", errGraphQLNotCompiled)
+	return g.runsGraphQL(n, "%s", errGraphQLNotCompiled)
+}
+
+// runsGraphQL refuses n as failAt does, noting that it is because it runs
+// GraphQL (see CheckedModule.GraphQLRuns).
+func (g *jsGen) runsGraphQL(n SourceLocatable, format string, args ...any) string {
+	g.gqlRuns = append(g.gqlRuns, n)
+	return g.failAt(n, format, args...)
 }
 
 // fragmentArgs returns the function and scope a selected field's arguments

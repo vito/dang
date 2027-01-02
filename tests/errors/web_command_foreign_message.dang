@@ -1,0 +1,21 @@
+import HTML
+import Web
+
+type Loaded {
+  text: String!
+}
+
+type Tick {}
+
+type App implements Component[Loaded!] {
+  update(msg: Loaded!): App! {
+    # It answers with a Tick, which update doesn't take: to emit it, map it to
+    # a message that update does.
+    emit after(1000, Tick)
+    self
+  }
+
+  view: View[Loaded!]! {
+    p("hi")
+  }
+}

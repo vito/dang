@@ -27,7 +27,11 @@ func (g *jsGen) queryBlock(fn *jsFn, sc *jsScope, b *BlockArg) string {
 // queryValue compiles the Query of plan p, a query block's, evaluated in fn.
 func (g *jsGen) queryValue(fn *jsFn, sc *jsScope, p *queryPlan) string {
 	if m := g.opts.Queries; m != nil {
-		m.add(p.api, p.document)
+		module := ""
+		if mod := fn.file.mod; mod.id != 0 {
+			module = mod.name
+		}
+		m.add(p.operationOf(module))
 	}
 	// The variables' values, in order, each in its own temporary, so that
 	// what one argument's compiling emits runs before the next.
