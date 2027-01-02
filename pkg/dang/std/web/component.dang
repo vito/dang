@@ -118,14 +118,18 @@ handlers events go to.
 """
 type Runtime[m] {
   app: Component[m]! { current }
+
   let current: Component[m]!
+
   tree: View[m]! { shown }
+
   let shown: View[m]!
 
   """
   The version of tree. A batch of source signals makes one new version.
   """
   version: Int! { revision }
+
   let revision: Int! = 0
 
   """
@@ -135,6 +139,7 @@ type Runtime[m] {
   now.
   """
   past: [View[m]!]! { history }
+
   let history: [View[m]!]! = []
 
   new(app: Component[m]!, init: m? = null) {
@@ -151,18 +156,21 @@ type Runtime[m] {
   the id its answer goes back with (see answer).
   """
   sent: [Sent[m]!]! { outgoing }
+
   let outgoing: [Sent[m]!]! = []
 
   """
   The commands sent that the host is to answer, until it does.
   """
   pending: [Sent[m]!]! { awaiting }
+
   let awaiting: [Sent[m]!]! = []
 
   """
   The id of the next command sent.
   """
   nextId: Int! { sequence }
+
   let sequence: Int! = 1
 
   """
@@ -274,6 +282,7 @@ type Runtime[m] {
   # A completion without a message: empty for success, otherwise a console
   # report. Don't log arguments or error text: either can contain private data.
   completion: String { outcome }
+
   let outcome: String = null
 
   let finish(work: Cmd[Boolean!]!, result: String!): Runtime[m]! {
@@ -359,8 +368,11 @@ type Runtime[m] {
   }
 
   live: [Live[m]!]! { active }
+
   let active: [Live[m]!]! = []
+
   faults: [String!]! { failures }
+
   let failures: [String!]! = []
 
   let wanting: Runtime[m]! {

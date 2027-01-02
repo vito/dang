@@ -3,6 +3,7 @@ import Web
 
 type App implements Component[Int!] {
   update(msg: Int!): App! { self }
+
   view: View[Int!]! { text("checked") }
 }
 
