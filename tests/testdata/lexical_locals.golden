@@ -1,0 +1,53 @@
+4 inference errors:
+
+Error 1:
+[1m[31mError:[0m "missing" not found
+  [2m[34m--> errors/lexical_locals.dang:3:20[0m
+ [2m    |[0m
+ [2m  1 | # Only the function itself is in scope in its body, not a later local.[0m
+ [2m  2 | forward: Int! {[0m
+ [2m[34m[1m  3 | [0m  let read: Int! { missing }
+[2m                          [31m^^^^^^^[0m
+ [2m  4 |   let missing = 3[0m
+ [2m  5 |   read[0m
+ [2m    |[0m
+
+
+Error 2:
+[1m[31mError:[0m cannot use String! as Int!
+  [2m[34m--> errors/lexical_locals.dang:12:36[0m
+ [2m    |[0m
+ [2m 10 | [0m
+ [2m 11 | recursive: Int! {[0m
+ [2m[34m[1m 12 | [0m  let count(n: Int!): Int! { count("outer") }
+[2m                                          [31m^^^^^^^[0m
+ [2m 13 |   count(3)[0m
+ [2m 14 | }[0m
+ [2m    |[0m
+
+
+Error 3:
+[1m[31mError:[0m return type mismatch: declared Int!, inferred Int
+  [2m[34m--> errors/lexical_locals.dang:17:24[0m
+ [2m    |[0m
+ [2m 15 | [0m
+ [2m 16 | # A guard on the old binding proves nothing about the new one.[0m
+ [2m[34m[1m 17 | [0mnullable(x: Int): Int! {
+[2m                              [31m^[0m
+ [2m 18 |   if (x == null) { return 0 }[0m
+ [2m 19 |   let x: Int = null[0m
+ [2m    |[0m
+
+
+Error 4:
+[1m[31mError:[0m ambiguous reference to "hello": provided by imports [Other Test]
+  [2m[34m--> errors/lexical_locals.dang:28:3[0m
+ [2m    |[0m
+ [2m 26 |   let name = "test"[0m
+ [2m 27 |   import Other[0m
+ [2m[34m[1m 28 | [0m  hello(name: name)
+[2m         [31m^^^^^[0m
+ [2m 29 | }[0m
+ [2m 30 | [0m
+ [2m    |[0m
+

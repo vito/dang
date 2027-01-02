@@ -1,0 +1,29 @@
+# Only the function itself is in scope in its body, not a later local.
+forward: Int! {
+  let read: Int! { missing }
+  let missing = 3
+  read
+}
+
+# A recursive call is checked against the local, not the outer signature.
+count(s: String!): Int! { 40 }
+
+recursive: Int! {
+  let count(n: Int!): Int! { count("outer") }
+  count(3)
+}
+
+# A guard on the old binding proves nothing about the new one.
+nullable(x: Int): Int! {
+  if (x == null) { return 0 }
+  let x: Int = null
+  x
+}
+
+# Imports in the same block still conflict across declarations.
+ambiguous: String! {
+  import Test
+  let name = "test"
+  import Other
+  hello(name: name)
+}

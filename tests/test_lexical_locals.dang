@@ -1,0 +1,233 @@
+# Delayed code sees the declaration in scope where it was written.
+let limit: Int! = 5 + 5
+
+fromType: Int! {
+  type T {
+    get: Int! { limit + 1 }
+  }
+
+  let limit = 1.5 + 1.5
+  T.get
+}
+
+assert { fromType == 11 }
+
+type Limit {
+  n: Int! = 10
+}
+
+fromConstructor: Int! {
+  let read: Int! { Limit.n }
+  type Limit {
+    n: String! = "local"
+  }
+
+  assert { Limit.n == "local" }
+  read
+}
+
+assert { fromConstructor == 10 }
+
+type Made {
+  n: Int!
+
+  new {
+    let read: Int! { Limit.n }
+    type Limit {
+      n: String! = "local"
+    }
+
+    self.n = read
+    self
+  }
+}
+
+assert { Made.n == 10 }
+
+beforeAndAfter: Int! {
+  let read: Int! { limit }
+  let first = read
+  let limit = 3
+  let later: Int! { limit }
+  first * 100 + read * 10 + later
+}
+
+assert { beforeAndAfter == 1103 }
+
+# Reads and writes share a live cell. Redeclaring the name creates another.
+live: Int! {
+  let x = 1
+  let read: Int! { x }
+  let bump: Int! {
+    x += 1
+    read
+  }
+  let a = bump
+  x = 7
+  a * 10 + read
+}
+
+assert { live == 27 }
+
+crossWrite: String! {
+  let x = 1
+  let work: String! {
+    let change: Int! {
+      x = 2
+      x
+    }
+    let x = "S"
+    let changed = change
+    assert { changed == 2 }
+    x
+  }
+  let result = work
+  assert { x == 2 }
+  result
+}
+
+assert { crossWrite == "S" }
+
+pathWrite: Int! {
+  let xs = [1]
+  let read: Int! { xs[0]! }
+  let bump: Int! {
+    xs[0] = read + 1
+    read
+  }
+  let xs = [7]
+  bump * 10 + xs[0]!
+}
+
+assert { pathWrite == 27 }
+
+successive: String! {
+  let order = ""
+  let n = {
+    order += "a"
+    1
+  }
+  let first: Int! { n }
+  let n = {
+    order += "b"
+    n + 1
+  }
+  let second: Int! { n }
+  let n = n + 1
+  "${order}:${first}/${second}/${n}"
+}
+
+assert { successive == "ab:1/2/3" }
+
+count(i: Int!): Int! { 40 }
+
+recur: Int! {
+  let count(i: Int!): Int! {
+    if (i == 0) { 0 } else { 1 + count(i - 1) }
+  }
+  let run: Int! { count(3) }
+  let count = "done"
+  run
+}
+
+assert { recur == 3 }
+
+perIteration: [Int!]! {
+  [1, 2, 3].map { i =>
+    let n = i
+    let read: Int! { n }
+    n += 10
+    let n = 0
+    read
+  }
+}
+
+assert { perIteration == [11, 12, 13] }
+
+# Keep callbacks past the end of their iterations and call them out of order.
+type Kept {
+  &add(x: Int!): Int! = { x => x }
+}
+
+kept: [Kept!]! {
+  [1, 2].map { i =>
+    let n = i
+    let add(x: Int!): Int! { n + x }
+    let n = "different cell"
+    Kept(add: &add)
+  }
+}
+
+let callbacks = kept
+assert { callbacks[1]!.add(10) == 12 }
+assert { callbacks[0]!.add(20) == 21 }
+
+label(n: Int!): String! { "outer" }
+
+changed(n: Int!): String! { "changed" }
+
+type Basic {
+  label(n: Int!): String! { "basic" }
+}
+
+type Fancy {
+  label(n: Int!): String! { "fancy" }
+}
+
+let labels = Basic
+
+use(&f(n: Int!): String!): String! { f(1) }
+
+refs: String! {
+  let direct: String! { use(f: &label) }
+  let bound: String! { use(f: &labels.label) }
+  let alias: String! {
+    let receiver = labels
+    use(f: &receiver.label)
+  }
+  let label(n: Int!): String! { "local" }
+  let labels = Fancy
+  direct + bound + alias
+}
+
+assert { refs == "outerbasicbasic" }
+
+replace(when: Int!): String! {
+  let label(n: Int!): String! { "zero" }
+  let first: String! { label(1) }
+  let set: String! {
+    label = &changed
+    "ran"
+  }
+  if (when == 0) { set }
+  let label(n: Int!): String! { "one" }
+  let middle: String! { label(1) }
+  if (when == 1) { set }
+  let label(n: Int!): String! { "two" }
+  if (when == 2) { set }
+  first + middle + label(1)
+}
+
+assert { replace(0) == "changedonetwo" }
+assert { replace(1) == "changedonetwo" }
+assert { replace(2) == "changedonetwo" }
+
+# The signature used for recursion is the local generic function's.
+generic: String! {
+  let count[a](n: Int!, x: a): a {
+    if (n == 0) { x } else { count(n - 1, x) }
+  }
+  count(3, "yes") + toString(count(2, 7))
+}
+
+assert { generic == "yes7" }
+
+builtin: String! {
+  let encode: String! { JSON.encode(11) }
+  let JSON = Fancy
+  encode
+}
+
+assert { builtin == "11" }
+
+print("lexical locals passed")

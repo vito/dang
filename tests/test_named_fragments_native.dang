@@ -207,6 +207,18 @@ let shadowed: String! {
 
 assert { shadowed == "Hello" }
 
+# Spreading a fragment rechecks its argument in the declaration scope. It
+# sees writes to that binding, but not a new one of a different type.
+let liveArgument: String! {
+  let n = 2
+  fragment Short on Post {{excerpt(n)}}
+  n = 1
+  let n = "later"
+  ann.posts[0]!.{{...Short}}.excerpt + n
+}
+
+assert { liveArgument == "Hellolater" }
+
 # A type's methods may take its own fragment's record.
 type Pet {
   name: String!

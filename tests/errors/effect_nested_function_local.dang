@@ -9,3 +9,15 @@ type Tally {
     r.a + r.b
   }
 }
+
+# A second binding doesn't make the first safe to write concurrently.
+capture: Int! {
+  let x = 1
+  let bump: Int! {
+    x += 1
+    x
+  }
+  let x = 7
+  let pair = {{a: bump, b: bump}}
+  pair.a + pair.b
+}
