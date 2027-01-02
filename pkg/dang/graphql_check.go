@@ -230,7 +230,7 @@ func graphQLRefIn(n Node) SourceLocatable {
 				found = x
 			}
 		case *ObjectSelection:
-			if x.Receiver != nil && selectsGraphQL(x.Receiver.GetInferredType()) {
+			if x.gqlMember || x.Receiver != nil && selectsGraphQL(x.Receiver.GetInferredType()) {
 				found = x
 			}
 		}
@@ -239,10 +239,12 @@ func graphQLRefIn(n Node) SourceLocatable {
 	return found
 }
 
-// A type may import a mutation namespace in its instance or static body.
-// Resolve it by scheme, not the member name or the wrapper's type.
-func (d *Select) noteMutationMember(scheme *hm.Scheme) {
-	if entry := gqlEntryOf(scheme); entry != nil && entry.mutation {
+// A type can import GraphQL into its instance or static body. Preserve
+// mutation entries for the held-result check, and query entries inside
+// operations for the direct argument-read check. Neither is identified
+// by the spelling of the field or by the wrapper's type.
+func (d *Select) noteGraphQLMember(ctx context.Context, scheme *hm.Scheme) {
+	if entry := gqlEntryOf(scheme); entry != nil && (entry.mutation || inQueryBlock(ctx)) {
 		d.gqlEntry = entry
 	}
 }

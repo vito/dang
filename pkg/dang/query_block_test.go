@@ -680,6 +680,64 @@ input Greeting { user: ID @expectedType(name: "User"), text: String! }
 input Note { text: String!, author: ID, replies: [Note!] }
 `
 
+// A query field imported into a type body is still a direct GraphQL
+// read, whether selected by name, by a call or in a native projection.
+func TestOperationArgumentMemberReads(t *testing.T) {
+	const sdl = `schema { query: Query mutation: RootMutation }
+type Query { hello: String! echo(name: String!): String! }
+type RootMutation { create(name: String!): User! }
+type User { id: String! }`
+	schema, err := SchemaFromSDL(sdl, "api.graphqls")
+	require.NoError(t, err)
+	client := &scriptClient{handle: func(context.Context, string) (any, error) {
+		return map[string]any{"hello": "unexpected", "echo": "unexpected"}, nil
+	}}
+	ctx := ContextWithImportConfigs(context.Background(), ImportConfig{Name: "Api", Schema: schema, Client: client})
+	for _, op := range []string{
+		`GraphQL.query { echo(name: ARG) }`,
+		`GraphQL.mutation { RootMutation.create(name: ARG).id }`,
+	} {
+		for _, arg := range []string{
+			`self.hello`, `T.hello`, `self.echo(name: "A")`,
+			`self.{{hello}}.hello`, `T.{{alias: hello}}.alias`,
+			`self.{{echo(name: "A")}}.echo`, `self.{{...Greeting}}.hello`,
+			`Wrapper.{{inner.{{hello}}}}.inner.hello`, `Statics.hello`,
+		} {
+			src := `type T {
+  import Api
+  describe: String! { ` + strings.ReplaceAll(op, "ARG", arg) + `.document }
+}
+type Wrapper { inner: T! = T }
+type Statics { self { import Api } }
+fragment Greeting on T {{hello}}
+print(T.describe)`
+			dir := writeFiles(t, map[string]string{"main.dang": src})
+			err := RunFile(ctx, filepath.Join(dir, "main.dang"), false)
+			require.Empty(t, client.sent(), src)
+			require.ErrorContains(t, err, "an argument is evaluated where the", src)
+		}
+	}
+
+	// A same-named data field isn't a root. Selecting it sends nothing;
+	// sending the resulting mutation issues just one request.
+	const doc = `mutation Mutation($v0: String!) { f0: create(name: $v0) { id } }`
+	answer := &cannedClient{data: map[string]string{doc: `{"f0":{"id":"created"}}`}}
+	ctx = ContextWithImportConfigs(context.Background(), ImportConfig{Name: "Api", Schema: schema, Client: answer})
+	dir := writeFiles(t, map[string]string{"main.dang": `type T {
+  import Api
+  hello: String! = "Ada"
+  add: String! {
+    let m = GraphQL.mutation { RootMutation.create(name: self.{{hello}}.hello).id }
+    GraphQL.send(m)
+  }
+}
+print(T.add)`})
+	require.Equal(t, "created", runMain(ctx, t, dir))
+	require.Len(t, answer.requests, 1)
+	require.Equal(t, doc, answer.requests[0].Query)
+	require.Equal(t, map[string]any{"v0": "Ada"}, answer.requests[0].Variables)
+}
+
 // What a block does take, an input of data and a literal null or [], is
 // described without a request and sent in one, and an ordinary call takes an
 // input holding a handle, whose ID it fetches.

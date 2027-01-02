@@ -2183,7 +2183,7 @@ func (d *Select) infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.Ty
 					}
 				}
 				d.staticOwner = owner
-				d.noteMutationMember(scheme)
+				d.noteGraphQLMember(ctx, scheme)
 				d.SetInferredType(t)
 				return t, nil
 			}
@@ -2328,7 +2328,7 @@ func (d *Select) infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.Ty
 		if err := webLacksMember(ctx, lt, d.Field.Name, d); err != nil {
 			return nil, err
 		}
-		d.noteMutationMember(scheme)
+		d.noteGraphQLMember(ctx, scheme)
 		noteDispatch(ctx, rec, d.Field.Name, d)
 		t, mono := scheme.Type()
 		if !mono {
@@ -2995,6 +2995,11 @@ type ObjectSelection struct {
 	// conditions the receiver must satisfy.
 	spreads []appliedSpread
 
+	// The resolved fields (including expanded spreads) can directly read
+	// an imported GraphQL member even on a native receiver. Their
+	// synthetic calls and symbols aren't part of the source AST walk.
+	gqlMember bool
+
 	// implicit is the plan of the query the selection describes, when it
 	// is an implicit query block (see implicit_query.go).
 	implicit *queryPlan
@@ -3096,6 +3101,7 @@ func (o *ObjectSelection) Infer(ctx context.Context, env hm.Env, fresh hm.Freshe
 // selection from a value of receiverType. Infer calls it with its receiver's
 // type; a named fragment's declaration with its type condition.
 func (o *ObjectSelection) inferOn(ctx context.Context, receiverType hm.Type, env hm.Env, fresh hm.Fresher) (hm.Type, error) {
+	o.gqlMember = false
 	// Handle inline fragments (union/interface selection)
 	if len(o.InlineFragments) > 0 {
 		return o.inferInlineFragments(ctx, receiverType, env, fresh)
@@ -3463,6 +3469,7 @@ func (o *ObjectSelection) inferFieldType(ctx context.Context, field *FieldSelect
 			return nil, fieldInferError(err, field)
 		}
 		field.InferredCall = funCall
+		o.gqlMember = o.gqlMember || readsGraphQL(funCall)
 	} else {
 		// No arguments - use symbol directly as before. The name is the
 		// receiver's field, not one in scope, so no type body's field-default
@@ -3503,6 +3510,7 @@ func (o *ObjectSelection) inferFieldType(ctx context.Context, field *FieldSelect
 				return nil, err
 			}
 		}
+		o.gqlMember = o.gqlMember || readsGraphQL(symbol)
 		field.receiverType, _ = rec.(*Type)
 		field.keepCallable = symbol.keepCallable
 		field.callSite = symbol.callSite
@@ -3518,26 +3526,12 @@ func (o *ObjectSelection) inferFieldType(ctx context.Context, field *FieldSelect
 		// Set the receiver for the nested selection to match the field we're selecting from
 		field.Selection.Receiver = nil // Will be inferred from the receiver type
 
-		if len(field.Selection.InlineFragments) > 0 {
-			// Nested inline fragments: infer as union/interface type
-			t, err := field.Selection.inferInlineFragments(ctx, ret, env, fresh)
-			if err != nil {
-				return nil, err
-			}
-			return t, nil
-		}
-
-		t, err := field.Selection.inferSelectionType(ctx, ret, env, fresh)
+		t, err := field.Selection.inferOn(ctx, ret, env, fresh)
 		if err != nil {
 			return nil, err
 		}
-
-		// A selection on a nullable field is null when the field is, as
-		// evaluation has it (see ObjectSelection.nullResult).
-		selType := selectedType(ret, t)
-		// Recorded by the lists it builds (see recordedElemType).
-		field.Selection.SetInferredType(selType)
-		return selType, nil
+		o.gqlMember = o.gqlMember || field.Selection.gqlMember || selectsGraphQL(ret)
+		return t, nil
 	}
 
 	return ret, nil
