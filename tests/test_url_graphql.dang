@@ -1,0 +1,11 @@
+import Test
+
+let u = URL("https://foo:1234/bar")
+
+# A URL is handed to GraphQL as its text.
+assert { hello(name: u) == "Hello, https://foo:1234/bar!" }
+
+# The builtin does not replace a schema's nominal URL scalar.
+let schemaURL: Test.URL! = homepage
+assert { (schemaURL :: URL!).hostname == "danglang.org" }
+assert { fetchURL(url: u :: Test.URL!) == "Fetched: https://foo:1234/bar" }

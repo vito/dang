@@ -1,8 +1,8 @@
 # A query or a mutation is a value as any other: describing one, showing it,
 # comparing it and encoding it send nothing (TestOperationValuesPrinted counts),
-# and only GraphQL.run and GraphQL.send do. SECRET is in no text of one, which
-# has its document's variables in place of its arguments, and in what reads
-# them: .variables, .request and an encoder.
+# and only GraphQL.run and GraphQL.send do (see test_operation_send.dang).
+# SECRET is in no text of one, which has its document's variables in place of
+# its arguments, and in what reads them: .variables, .request and an encoder.
 import Other
 import Test
 
@@ -160,7 +160,7 @@ assert { Annotated.queue("a") == Annotated.queue("a") }
 assert { Annotated.queue("a") != Annotated.queue("b") }
 assert { Batch.last == null }
 assert { Batch.queue("a").last != null }
-assert { Batch.queue("ann").queue("bo").pending.map { q => GraphQL.run(q) } == ["Hello, ann!", "Hello, bo!"] }
+assert { Batch.queue("ann").queue("bo").pending == ["ann", "bo"].map { name => greets(name) } }
 
 # In a loop, a local is read before what fills it.
 let seen = []
@@ -258,19 +258,6 @@ encoded[a](value: a): String! {
 }
 
 assert { (JSON.decode(encoded(creates)) :: Queued!) == Queued("two", [request, request]) }
-assert {
-  (YAML.decode(toString(YAML.encode({{note: "one", ops: [creates]}}))) :: Queued!) == Queued(
-    "one",
-    [request],
-  )
-}
-assert {
-  (TOML.decode(toString(TOML.encode({{note: "one", ops: [creates]}}))) :: Queued!) == Queued(
-    "one",
-    [request],
-  )
-}
-assert { (YAML.decode(toString(YAML.encode(ask)))) == YAML.decode(ask.request) }
 assert { (JSON.decode(toString(JSON.encode(ask, indent: "  ", sortKeys: true)))) == JSON.decode(ask.request) }
 assert { toString(JSON.encode(Batch.queue("SECRET"))) == "{\"pending\":[${ask.request}],\"last\":${ask.request}}" }
 
@@ -281,17 +268,16 @@ assert { ask.variables == "{\"v0\":\"SECRET\"}" }
 assert { ask.decode("{\"data\":{\"f0\":\"hi\"}}") == "hi" }
 
 # A query and a mutation join as any two types do: into a union, which case
-# narrows. Neither run nor send takes one that isn't narrowed (see
-# errors/operation_mixed.dang).
-let performed = [true, false].map { write =>
+# narrows (test_operation_send.dang sends what it narrows).
+let told = [true, false].map { write =>
   let op = if (write) { deletes("User:1") } else { greets("ann") }
   case (op) {
-    q: GraphQL.Query[String!]! => "${q}: ${GraphQL.run(q)}"
-    m: GraphQL.Mutation[Boolean!]! => "${m}: ${GraphQL.send(m)}"
+    q: GraphQL.Query[String!]! => "query ${q}: ${q.variables}"
+    m: GraphQL.Mutation[Boolean!]! => "mutation ${m}: ${m.variables}"
   }
 }
 
-assert { performed == ["${dropText}: true", "${askText}: Hello, ann!"] }
+assert { told == ["mutation ${dropText}: {\"v0\":\"User:1\"}", "query ${askText}: {\"v0\":\"ann\"}"] }
 
 let chosen = case (batch.length) {
   1 => ask

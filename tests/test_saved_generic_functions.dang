@@ -1,0 +1,76 @@
+# A generic function held in a value is called at each call's own types, however
+# it came to be held: how the numbers it takes are shown, and what an empty list
+# of them adds up to, are that call's.
+shown[a](x: a!): String! { "${[x]}" }
+
+twice[a](x: a!): String! { "${[x, x]}" }
+
+type Holder[a] {
+  value: a
+
+  call(&f(x: Float!): String!): String! { f(3.0) }
+}
+
+calls(flag: Boolean!): [[String!]!]! {
+  let joined = if (flag) { &shown } else { &twice }
+  let chosen = case (flag) {
+    true => &shown
+    else => &twice
+  }
+  let again = &joined
+  let listed = [&twice, &shown]
+  let mapped = ["shown": &shown]
+  let rec = {{f: &shown}}
+  let held = Holder(&twice)
+  [
+    [joined(3.0), chosen(3.0), again(3.0)],
+    [listed[1]!(3.0), mapped["shown"]!(3.0), rec.f(3.0), held.value(3.0)],
+    listed.map { f => f(3.0) },
+    [held.call(f: &joined), Holder(1).call(f: &shown), Holder(1).call { x => rec.f(x) }],
+  ]
+}
+
+assert {
+  calls(true) == [
+    ["[3.0]", "[3.0]", "[3.0]"],
+    ["[3.0]", "[3.0]", "[3.0]", "[3.0, 3.0]"],
+    ["[3.0, 3.0]", "[3.0]"],
+    ["[3.0]", "[3.0]", "[3.0]"],
+  ]
+}
+assert {
+  calls(false) == [
+    ["[3.0, 3.0]", "[3.0, 3.0]", "[3.0, 3.0]"],
+    ["[3.0]", "[3.0]", "[3.0]", "[3.0, 3.0]"],
+    ["[3.0, 3.0]", "[3.0]"],
+    ["[3.0, 3.0]", "[3.0]", "[3.0]"],
+  ]
+}
+
+# Saved at the top of the file, and saved again.
+let saved = shown
+let savedAgain = saved
+assert { [saved(3.0), savedAgain(4.0)] == ["[3.0]", "[4.0]"] }
+
+half[a: Numeric](xs: [a!]!): String! { "${(xs.sum + 1) / 2}" }
+
+none[a: Numeric](xs: [a!]!): String! { "none" }
+
+halves(flag: Boolean!): [String!]! {
+  let ofFloats = if (flag) { &half } else { &none }
+  let ofInts = if (flag) { &half } else { &none }
+  let again = &ofFloats
+  let noFloats: [Float!]! = []
+  let noInts: [Int!]! = []
+  [ofFloats(noFloats), ofInts(noInts), again(noFloats)]
+}
+
+assert { halves(true) == ["0.5", "0", "0.5"] }
+assert { halves(false) == ["none", "none", "none"] }
+
+# A number is shown as what the call has it as.
+let show = toString
+let showInt = toString
+assert { [show(3.0), showInt(3)] == ["3.0", "3"] }
+
+print("Saved generic function tests passed!")

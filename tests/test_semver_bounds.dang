@@ -1,0 +1,3 @@
+# A component is an Int up to the largest there is.
+assert { SemVer("9223372036854775807.0.0").major == 9223372036854775807 }
+assert { (SemVer("9223372036854775808.0.0").major rescue null) == null }

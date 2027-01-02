@@ -264,7 +264,7 @@ q.document
 - arguments are **data**, not GraphQL objects: a field whose `ID` argument the schema reads as an object (`@expectedType`) takes one in an ordinary call, which fetches its ID, but not in a block. Nor does a block take an input object whose type has such a field, at any depth, even one left out or null: the schema's parameter decides, not the value. All it takes for either is an argument written as `null` or `[]`, not a local holding one
 - arguments are evaluated **before there is a response**, so none can read a field of the block's record: in `{{ id: ..., posts: posts(authorId: id) }}`, `id` is a compile error, even with an `id` outside the block. Rename the field to mean that one. A field's own name is the outer one, as in any record: `{{ id: user(id: id).id }}`
 - a root field is what the **name is bound to**: a parameter, local or field named like one, `primaryUser: User!`, is an object of yours, which a block doesn't select from. Write the root field as `Demo.primaryUser` there
-- it only describes: computing with the data in it (`users.{{ name }}.length`), statements, and an object without a selection are compile errors
+- it only describes: computing with the data in it (`users.{{ name }}.length`), statements, and an object without a selection are compile errors, in every backend
 - a `GraphQL.Query` holds its `api` (the import), `document`, `variables` (JSON), the `request` a host sends, and `decode(response)`, which makes its data of a response, raising a `GraphQLError` for an error in it. They describe one request together, so they are read-only: `q.variables = ...` is a compile error, while assigning another query to `q` isn't
 
 `GraphQL.run` sends one, from the interpreter, and returns its data:
@@ -313,6 +313,9 @@ JSON.encode({{ note: "nightly", query: again }})
 That goes for whatever holds a query, too: encoding the object writes the
 arguments that printing it leaves out. `batch.map { _.document }` has none of
 them.
+
+Compiled to JS (see [#js-contract]), a program never runs a query itself: its
+host sends them.
 
 ## Lists of objects
 

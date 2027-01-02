@@ -73,7 +73,7 @@ func (t *RescueExpr) Body() hm.Expression { return t }
 func (t *RescueExpr) GetSourceLocation() *SourceLocation { return t.Loc }
 
 func (t *RescueExpr) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.Type, error) {
-	return WithInferErrorHandling(t, func() (hm.Type, error) {
+	return inferRecorded(t, func() (hm.Type, error) {
 		if t.Legacy {
 			EmitInferWarning(ctx, t, "try/catch was replaced by postfix `rescue`; attach `rescue` to an expression or block — run `dang fmt -w` to migrate")
 		}

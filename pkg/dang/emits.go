@@ -406,6 +406,13 @@ func routeEmit(sc *emitScope, el emitElem, report func(Node, string)) {
 			case !el.direct():
 				// The function says nothing of what it calls emitting this:
 				// it stops here.
+				if eff := sc.eff; eff != nil {
+					eff.stopsEmits = true
+				} else if sc.parent != nil && sc.parent.eff != nil {
+					// The body of a new(), within its constructor's effect
+					// (see withNewBody).
+					sc.parent.eff.stopsEmits = true
+				}
 			case sc.noRow != "":
 				report(el.node, fmt.Sprintf("%s but %s: handle it (%s)", el.subject(), sc.noRow, el.handleHint("…")))
 			case sc.hasRow:

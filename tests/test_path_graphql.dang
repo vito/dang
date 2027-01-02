@@ -1,0 +1,9 @@
+import Test
+
+# A Path is handed to a GraphQL argument as its text.
+let greeting = hello(name: Path("World//x").parent)
+assert { greeting == "Hello, World!" }
+
+# schema scalars degrade uniformly (URL! -> String!)
+let page: String! = homepage
+assert { page.hasPrefix("https://") }

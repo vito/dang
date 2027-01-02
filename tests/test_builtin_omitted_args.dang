@@ -28,25 +28,6 @@ assert { json == "null" }
 assert { json() == "null" } #nofmt
 assert { json(sortKeys: true) == "null" }
 
-let yaml(value: Int, sortKeys: Boolean): String! { "unset" }
-
-yaml = &YAML.encode
-assert { yaml == "null" }
-assert { yaml() == "null" } #nofmt
-
-let toml(value: Int, indent: String): String! { "unset" }
-
-toml = &TOML.encode
-let notATable = "TOML.encode: TOML requires a table (record) at the top level, got null"
-assert {
-  (
-    toml rescue {
-      e: Error! => e.message
-    }
-  ) == notATable
-}
-assert { (toml() rescue { e: Error! => e.message }) == notATable } #nofmt
-
 # concurrent calls
 assert { {{a: show, b: "${show}"}} == {{a: "null", b: "null"}} }
 

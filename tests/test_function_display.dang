@@ -1,0 +1,97 @@
+# A function shows what it is and its parameters' names: as it was declared,
+# wherever it has been since, whatever name it was saved under.
+import Test
+
+need(x: Int!, y: Int = 3): Int! { x }
+
+withBlock(x: Int!, &f(y: Int!): Int!): Int! { f(x) }
+
+interface Named {
+  method(z: Int!): Int!
+}
+
+type P implements Named {
+  x: Int! = 1
+  &callback(q: Int!): Int! = { q => q }
+
+  method(z: Int!): Int! { z }
+
+  zero: Int! { 0 }
+
+  bare: String! { toString(&method) }
+
+  viaSelf: String! { toString(&self.method) }
+
+  self {
+    static(k: Int!): Int! { k }
+  }
+}
+
+scalar Tag {
+  new(raw: String!) { raw }
+
+  method(z: Int!): Int! { z }
+}
+
+let named: Named! = P(1)
+
+assert { toString(&need) == "function([x y])" }
+assert { toString(&withBlock) == "function([x])" }
+assert { toString(&P(1).method) == "bound_method(function([z]))" }
+assert { toString(&P(1).zero) == "bound_method(function([]))" }
+assert { toString(&named.method) == "bound_method(function([z]))" }
+assert { [P(1).bare, P(1).viaSelf] == ["function([z])", "function([z])"] }
+assert { toString(&P(1).callback) == "bound_method(function([q]))" }
+assert { toString(&P.static) == "bound_method(function([k]))" }
+assert { toString(&P) == "constructor:P" }
+assert { toString(&Tag) == "scalar:Tag" }
+assert { toString(&Tag("x").method) == "bound_scalar_method(function([z]))" }
+
+# Builtins
+assert { toString(&toString) == "builtin:toString" }
+assert { toString(&[1].contains) == "bound_builtin_method(builtin:contains)" }
+assert { toString(&"abc".padLeft) == "bound_builtin_method(builtin:padLeft)" }
+assert { toString(&JSON.encode) == "builtin:encode" }
+
+# A block has its parameters' names.
+show(&f(x: Int!): Int!): String! { toString(&f) }
+
+assert { show { y => y } == "function([x])" }
+
+# Through a type variable, and in values that hold one
+quoted[a](x: a): String! { "${x}" }
+
+type Box[a] {
+  value: a
+}
+
+local: String! {
+  let inner(j: Int!): Int! { j }
+  let saved = &inner
+  toString(&saved)
+}
+
+assert { [quoted(&need), quoted(&P(1).method)] == ["function([x y])", "bound_method(function([z]))"] }
+assert { toString([&need]) == "[function([x y])]" }
+assert { toString([&P(1).method]) == "[bound_method(function([z]))]" }
+assert { toString(Box(&need)) == "Box()" }
+assert { toString({{f: &need, n: 1}}) == "{{n: 1}}" }
+assert { local == "function([j])" }
+
+# The constructor of a GraphQL input object, in a program that shows functions
+let update = &Test.UpdateUserInput
+let create = &CreateUserInput
+let held = {{f: &Test.CreateUserInput}}
+
+assert { toString(update(name: "q")) == "UpdateUserInput(name: \"q\")" }
+assert { quoted(update(name: "q")) == "UpdateUserInput(name: \"q\")" }
+assert {
+  quoted(create(name: "q", email: "r")) == "CreateUserInput(name: \"q\", email: \"r\")"
+}
+assert { quoted(&update) == "input:UpdateUserInput" }
+assert { quoted(&create) == "input:CreateUserInput" }
+assert { quoted(&held.f) == "input:CreateUserInput" }
+assert { toString([&Test.UpdateUserInput]) == "[input:UpdateUserInput]" }
+
+print(update(name: "q"))
+print("Function display tests passed!")

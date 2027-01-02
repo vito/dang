@@ -1,5 +1,3 @@
-import Test
-
 # Test the Path scalar: construction, normalization, methods, coercion in
 # (literals -> Path), and degrade coercion out (Path -> String).
 
@@ -176,14 +174,6 @@ assert { cast == "src/app/main.go" }
 strJoin(xs: [String!]!): String! { xs.join(",") }
 
 assert { strJoin([Path("a"), Path("b")]) == "a,b" }
-
-# GraphQL argument boundary
-let greeting = hello(name: Path("World//x").parent)
-assert { greeting == "Hello, World!" }
-
-# schema scalars degrade uniformly (URL! -> String!)
-let page: String! = homepage
-assert { page.hasPrefix("https://") }
 
 # =============================================================================
 # Interpolation, toString, case clauses, decode

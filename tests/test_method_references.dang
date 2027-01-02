@@ -1,0 +1,52 @@
+# A reference to a method that needs arguments is bound to its receiver as it
+# was when the reference was made.
+type Point {
+  x: Int!
+
+  plus(y: Int!): Int! { x + y }
+
+  double: Int! { x * 2 }
+
+  offset(by: Int = 5): Int! { x + (by ?? 0) }
+
+  bare: Int! {
+    let f = &plus
+    x = 100
+    f(1)
+  }
+
+  throughSelf: Int! {
+    let f = &self.plus
+    x = 100
+    f(1)
+  }
+}
+
+# Selected, it is a reference too; one that needs none is called.
+let selected = Point(1).{{plus}}
+let ref = &selected.plus
+assert { ref(2) == 3 }
+assert { selected.plus(2) == 3 }
+assert { Point(1).{{double, offset}} == {{double: 2, offset: 6}} }
+assert { Point(1).{{offset(by: 7), plus(y: 1)}} == {{offset: 8, plus: 2}} }
+assert { [Point(1), Point(2)].{{plus}}.map { p => p.plus(10) } == [11, 12] }
+
+type Box[a] {
+  value: a
+
+  holds(x: a): Boolean! { x == value }
+}
+
+let box: Box[Int]! = Box(1)
+let holds = &box.{{holds}}.holds
+assert { [holds(1), holds(2), holds(null)] == [true, false, false] }
+
+# A write makes a copy: a reference made before it keeps the first.
+let point = Point(1)
+let before = &point.plus
+point.x = 10
+assert { [before(1), point.plus(1)] == [2, 11] }
+let written = Point(1)
+assert { [written.bare, written.throughSelf] == [101, 101] }
+
+print("Method reference tests passed!")

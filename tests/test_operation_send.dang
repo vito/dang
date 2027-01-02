@@ -1,0 +1,87 @@
+# What GraphQL.run and GraphQL.send do with operations held as values, and the
+# YAML and TOML of one: test_operation_values.dang has the rest.
+import Test
+
+let greets(name: String!): GraphQL.Query[String!]! {
+  GraphQL.query { Test.hello(name: name) }
+}
+
+let deletes(id: ID!): GraphQL.Mutation[Boolean!]! {
+  GraphQL.mutation { Test.Mutation.deleteUser(id: id) }
+}
+
+let ask: GraphQL.Query[String!]! = greets("SECRET")
+
+let askText = "<Test: query Query($v0: String!) { f0: hello(name: $v0) }>"
+let dropText = "<Test: mutation Mutation($v0: ID!) { f0: deleteUser(id: $v0) }>"
+
+type Batch {
+  pub pending = []
+
+  queue(name: String!): Batch! {
+    self.pending += [greets(name)]
+    self
+  }
+}
+
+assert { Batch.queue("ann").queue("bo").pending.map { q => GraphQL.run(q) } == ["Hello, ann!", "Hello, bo!"] }
+
+type User {
+  name: String!
+  email: String!
+  age: Int
+}
+
+let creates = GraphQL.mutation {
+  Test.Mutation.createUser(
+    input: Test.CreateUserInput(name: "SECRET", email: "a@example.com", age: 7),
+  ).{{name}}
+}
+
+type Request {
+  api: String!
+  query: String!
+  variables: {{v0: User!}}!
+  operationName: String!
+}
+
+type Queued {
+  note: String!
+  ops: [Request!]!
+}
+
+let request = Request(
+  "Test",
+  creates.document,
+  {{v0: User("SECRET", "a@example.com", 7)}},
+  "Mutation",
+)
+
+assert {
+  (YAML.decode(toString(YAML.encode({{note: "one", ops: [creates]}}))) :: Queued!) == Queued(
+    "one",
+    [request],
+  )
+}
+assert {
+  (TOML.decode(toString(TOML.encode({{note: "one", ops: [creates]}}))) :: Queued!) == Queued(
+    "one",
+    [request],
+  )
+}
+assert { (YAML.decode(toString(YAML.encode(ask)))) == YAML.decode(ask.request) }
+
+# A query and a mutation join as any two types do: into a union, which case
+# narrows. Neither run nor send takes one that isn't narrowed (see
+# errors/operation_mixed.dang).
+let performed = [true, false].map { write =>
+  let op = if (write) { deletes("User:1") } else { greets("ann") }
+  case (op) {
+    q: GraphQL.Query[String!]! => "${q}: ${GraphQL.run(q)}"
+    m: GraphQL.Mutation[Boolean!]! => "${m}: ${GraphQL.send(m)}"
+  }
+}
+
+assert { performed == ["${dropText}: true", "${askText}: Hello, ann!"] }
+
+print("operation send tests passed!")

@@ -1,0 +1,80 @@
+# A schema's scalar holds whatever data the server sent, and shows, orders and
+# is sent back as that data.
+import Test
+
+let query = GraphQL.query { opaqueList }
+let xs = query.decode("""{"data": {"f0": [10, 9, {"b": [true], "a": 1.5}, "plain", 1e2]}}""")
+let ten = xs[0]!
+let nine = xs[1]!
+let hundred = xs[4]!
+
+# Numbers order as numbers.
+assert { [ten, nine].sort == [nine, ten] }
+assert { [nine, ten].max == ten }
+assert { [ten, nine, hundred].sortBy { x => x } == [nine, ten, hundred] }
+assert { [ten, nine].sortBy { x => {{x}} } == [nine, ten] }
+assert { nine < ten and ten <= hundred }
+
+# It reads as its JSON on its own, and shows as its data inside a value.
+assert { "${ten} ${xs[2]}" == """10 {"a":1.5,"b":[true]}""" }
+assert { toString(xs) == """[10, 9, ["a": 1.5, "b": [true]], "plain", 1e2]""" }
+assert { toString({{ten}}) == "{{ten: 10}}" }
+
+let text: String! = ten
+let texts: [String!]! = xs
+
+assert { toString([text]) == "[\"10\"]" }
+assert { texts[2] == """{"a":1.5,"b":[true]}""" }
+
+scalar Marked {
+  new(raw: String!) { "<${raw}>" }
+}
+
+scalar Plain
+
+assert { toString([ten :: Marked!]) == "[\"<10>\"]" }
+assert { JSON.encode([ten :: Plain!]) == "[\"10\"]" }
+assert { JSON.encode([ten] :: [Test.BigInt!]!) == "[10]" }
+
+# Equal to its like, and not to the string of its text.
+let same = JSON.decode("[10, \"10\"]") :: [Opaque!]!
+
+assert { ten == same[0]! }
+assert { ten != same[1]! }
+assert { ten != "10" }
+assert { same[1]! == "10" }
+assert { {{ten}} == {{ten: same[0]!}} }
+assert { [ten, same[0]!, nine].uniq == [ten, nine] }
+
+# Encoded, whatever holds it and however encode is reached.
+type Holder {
+  let hidden: Opaque!
+  shown: Opaque
+}
+
+let encode = &JSON.encode
+
+assert { JSON.encode(xs) == """[10,9,{"a":1.5,"b":[true]},"plain",1e2]""" }
+assert { JSON.encode(Holder(hidden: ten, shown: nine)) == "{\"hidden\":10,\"shown\":9}" }
+assert { encode([ten]) == "[10]" }
+
+# Sent back in variables.
+let describes(o: Opaque!): GraphQL.Query[String!]! {
+  GraphQL.query { describeOpaque(o) }
+}
+
+assert { describes(ten).variables == "{\"v0\":10}" }
+assert { describes(xs[2]!).variables == """{"v0":{"a":1.5,"b":[true]}}""" }
+assert { describes(ten) == describes(same[0]!) }
+assert { describes(ten) != describes(same[1]!) }
+
+# No scalar is empty, for omitEmpty.
+type Doc {
+  plain: Plain @JSON.field(omitEmpty: true)
+  data: Opaque @JSON.field(omitEmpty: true)
+}
+
+assert { JSON.encode(JSON.decode("""{"plain": "", "data": 0}""") :: Doc!) == """{"plain":"","data":0}""" }
+assert { JSON.encode(Doc) == "{}" }
+
+print("GraphQL scalar data tests passed!")

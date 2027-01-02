@@ -91,7 +91,7 @@ func (c *Case) clauseFacts(ctx context.Context, env hm.Env, clause *CaseClause, 
 func (c *Case) GetSourceLocation() *SourceLocation { return c.Loc }
 
 func (c *Case) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.Type, error) {
-	return WithInferErrorHandling(c, func() (hm.Type, error) {
+	return inferRecorded(c, func() (hm.Type, error) {
 		exprType, err := c.Expr.Infer(ctx, env, fresh)
 		if err != nil {
 			return nil, err
@@ -925,7 +925,7 @@ func (c *Case) Eval(ctx context.Context, scope ValueScope) (Value, error) {
 			}
 			// A value of none of the operand's type's members or values: a
 			// GraphQL response's union member or enum value the schema
-			// grew (see unmatchedMember).
+			// grew (see unmatchedMember), as under the JS backend.
 			return nil, fmt.Errorf("no case matched")
 		}
 
