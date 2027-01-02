@@ -1,4 +1,42 @@
 ===
+Direct and selected calls
+===
+
+history(xs) @memoize
+row.panel @Web.memoize
+
+---
+
+(dang
+  (symbol_or_call
+    (call
+      (symbol
+        (id
+          (word_token)))
+      (arg_values
+        (immediate_paren)
+        (argument
+          (positional_value
+            (symbol_or_call
+              (auto_call_symbol
+                (id
+                  (word_token)))))))
+      (call_directive)))
+  (form_sep)
+  (select_or_call
+    (symbol_or_call
+      (auto_call_symbol
+        (id
+          (word_token))))
+    (dot_token)
+    (field_id)
+    (call_directive
+      (named_type
+        (upper_id
+          (upper_token)))
+      (dot_token))))
+
+===
 Plain directive
 ===
 

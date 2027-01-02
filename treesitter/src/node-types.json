@@ -1040,12 +1040,48 @@
           }
         ]
       },
+      "mark": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "call_directive",
+            "named": true
+          }
+        ]
+      },
       "name": {
         "multiple": false,
         "required": true,
         "types": [
           {
             "type": "symbol",
+            "named": true
+          }
+        ]
+      }
+    }
+  },
+  {
+    "type": "call_directive",
+    "named": true,
+    "fields": {
+      "s": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "named_type",
+            "named": true
+          }
+        ]
+      },
+      "scope": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "dot_token",
             "named": true
           }
         ]
@@ -4653,6 +4689,10 @@
             "named": true
           },
           {
+            "type": "call_directive",
+            "named": true
+          },
+          {
             "type": "object_selection",
             "named": true
           }
@@ -6436,6 +6476,10 @@
   {
     "type": "let_token",
     "named": true
+  },
+  {
+    "type": "memoize",
+    "named": false
   },
   {
     "type": "minus_equal_token",

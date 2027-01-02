@@ -4,6 +4,12 @@
 import HTML
 
 """
+Ask the page to reuse a checked call that builds a view. Written on the
+call, not the definition: `history(lines) @memoize`.
+"""
+directive @memoize on CALL
+
+"""
 A piece of UI that holds its own state: it updates itself with each message
 its view sends, and views itself as HTML.
 

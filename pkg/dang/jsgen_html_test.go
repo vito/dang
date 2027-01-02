@@ -41,6 +41,72 @@ func nodeOutput(t *testing.T, js string) string {
 	return string(out)
 }
 
+// Exercise the page's publication boundary without having to make a Dang
+// function impure to count calls, or corrupt its type descriptors.
+func TestJSViewMemoFrames(t *testing.T) {
+	nodeOutput(t, "const $rt = {};\n"+jsMemo+`
+const assert = require("node:assert/strict");
+const page = $rt.memo(), other = $rt.memo();
+const build = (value) => ({value});
+const type = {};
+const call = (value, fn = build, t = type) => $memoCall(1, fn, value, t);
+const draw = (page, r, make) => page.take(() => ({tree: $memoView(make)}), r);
+const pair = () => [call(0), call(0)];
+const first = draw(page, {}, pair);
+page.commit();
+const [a, b] = first.tree;
+assert.notEqual(a, b);
+assert.notEqual(call(0), a);
+assert.notEqual(draw(other, first, pair).tree[0], a);
+other.commit();
+assert.notEqual(draw(page, {}, pair).tree[0], a);
+page.discard();
+assert.notEqual(draw(page, first, () => call(-0)).tree, a);
+page.discard();
+assert.notEqual(draw(page, first, () => call(0, build, {})).tree, a);
+page.discard();
+assert.notEqual(draw(page, first, () => call(0, x => build(x))).tree, a);
+page.discard();
+assert.throws(() => draw(page, first, () => { call(1); throw Error("view"); }), /view/);
+const again = draw(page, first, () => {
+  assert.notEqual($memoView(() => call(0)), a);
+  assert.notEqual(draw(other, first, pair).tree[0], a);
+  return pair();
+});
+assert.equal(again.tree[0], a);
+assert.equal(again.tree[1], b);
+assert.ok(page.has(a));
+page.commit();
+const rescued = draw(page, again, () => {
+  assert.throws(() => call(1, () => { throw Error("part"); }), /part/);
+  return call(0);
+});
+assert.equal(rescued.tree, b);
+page.commit();
+const removed = draw(page, rescued, () => []);
+page.commit();
+const back = draw(page, removed, pair);
+assert.notEqual(back.tree[1], b);
+page.commit();
+
+// Whether the parent misses or hits, the next sibling keeps its slot.
+const parent = tail => [call(0), tail];
+const nested = tail => () => [$memoCall(2, parent, tail), call(0)];
+const before = draw(page, back, nested(1));
+page.commit();
+const miss = draw(page, before, nested(2));
+assert.notEqual(miss.tree[0][0], before.tree[0][0]);
+assert.equal(miss.tree[1], before.tree[1]);
+assert.equal(page.counts.misses, 1);
+assert.equal(page.counts.hits, 1);
+page.commit();
+const hit = draw(page, miss, nested(2));
+assert.equal(hit.tree[0], miss.tree[0]);
+assert.equal(hit.tree[1], miss.tree[1]);
+assert.equal(page.counts.hits, 2);
+`)
+}
+
 // A program does the same with its HTML planned, without, and interpreted: here
 // one that asserts all that could tell, and prints the order of what it does.
 func TestJSPlannedHTML(t *testing.T) {

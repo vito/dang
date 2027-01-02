@@ -98,6 +98,127 @@ type Counter implements Component[Up!] {
 
 `
 
+// Both hosts must reject an unproved mark, even when the server would
+// evaluate the view eagerly or the JS bundle wouldn't need the declaration.
+func TestCheckMemo(t *testing.T) {
+	for name, tc := range map[string]struct{ src, want string }{
+		"declaration": {`@memoize panel(s: String!): View[String!]! { p(s) }`, "not the declaration"},
+		"lookalike": {`directive @memoize on CALL
+panel(s: String!): View[String!]! { p(s) }
+let probe = panel("x") @memoize`, "only Web's"},
+		"custom": {`type Other implements View[String!] {
+  render: String! { "other" }
+  map[b](&f(msg: String!): b): View[b]! { p("x") }
+}
+panel(other: Other!): View[String!]! { other }
+let probe = panel(Other) @memoize`, "immutable data"},
+		"reassigned": {`panel(s: String!): View[String!]! { p(s) }
+other(s: String!): View[String!]! { print(s); p(s) }
+panel = &other
+print(panel("x") @memoize.render)`, "fixed module function"},
+		"result": {`label(s: String!): String! { s }
+let probe = label("x") @memoize`, "non-null HTML View"},
+		"scalar payload": {`scalar Pick { new(s: String!) { print(s); UUID.v4 } }
+panel(s: String!): View[Pick!]! { button("go", onClick: s :: Pick!) }
+let probe = panel("x") @memoize`, "conversion to Pick"},
+		"scalar return": {`scalar Pick { new(s: String!) { print(s); UUID.v4 } }
+msg(): Pick! { "x" }
+panel(s: String!): View[Pick!]! { button(s, onClick: msg()) }
+let probe = panel("x") @memoize`, "conversion to Pick"},
+		"scalar discarded": {`scalar Pick { new(s: String!) { print(s); UUID.v4 } }
+msg(): Pick! { "x" }
+panel(s: String!): View[String!]! { msg(); button(s, onClick: s) }
+let probe = panel("x") @memoize`, "msg: conversion to Pick"},
+		"scalar list": {`scalar Pick { new(s: String!) { print(s); UUID.v4 } }
+msgs(xs: [[String!]!]!): [[Pick!]!]! { xs :: [[Pick!]!]! }
+panel(s: String!): View[[[Pick!]!]!]! { button(s, onClick: msgs([[s]])) }
+let probe = panel("x") @memoize`, "conversion to Pick"},
+		"effect": {`title(s: String!): String! { print(s); s }
+panel(s: String!): View[String!]! { p(title(s)) }
+let probe = panel("x") @memoize`, "panel: title: cannot prove call to print"},
+		"captured": {`let other = "outside"
+panel(s: String!): View[String!]! { button(s, onClick: other) }
+let probe = panel("x") @memoize`, "read of other"},
+		"default": {`panel(s: String!, t: String! = "default"): View[String!]! { p(t) }
+let probe = panel("x") @memoize`, "pass all arguments"},
+		"generic": {`panel[a](s: a!): View[a!]! { button("x", onClick: s) }
+let probe = panel("x") @memoize`, "non-generic"},
+		"indirect": {`panel(s: String!): View[String!]! { p(s) }
+let f = &panel
+let probe = f("x") @memoize`, "directly"},
+		"shadowed": {`panel(s: String!): View[String!]! { p(s) }
+probe: View[String!]! { let panel = &panel; panel("x") @memoize }`, "direct module call"},
+		"foreign": {`@js(module: "./time.js")
+tick(s: String!): String! { s }
+panel(s: String!): View[String!]! { p(tick(s)) }
+let probe = panel("x") @memoize`, "tick"},
+		"callback": {`type Box { &get(): String! }
+panel(b: Box!): View[String!]! { p(b.get) }
+let probe = panel(Box { "x" }) @memoize`, "immutable data"},
+		"getter": {`type Box { row: View[String!]! { print("x"); p("x") } }
+let probe = Box.row @memoize`, "call to print"},
+		"stored": {`type Box { row: View[String!]! }
+let probe = Box(p("x")).row @memoize`, "fixed module function"},
+		"static": {`type Source { self { title: String! = "outside" } }
+panel(s: String!): View[String!]! { p(Source.title) }
+let probe = panel("x") @memoize`, "stored data field"},
+		"map": {`panel(xs: [String!]!): View[String!]! { div { xs.map { x => print(x); p(x) } } }
+let probe = panel(["x"]) @memoize`, "call to print"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir := writeApp(t, map[string]string{
+				"app/main.dang": "import JS\n" + counterApp + tc.src + "\nlet app = start(Counter)\n",
+				"app/time.js":   "export function tick(s) { return Date.now().toString(); }",
+			})
+			for _, run := range commands {
+				refuses(t, run(t, dir), "@memoize", tc.want)
+			}
+		})
+	}
+}
+
+func TestCheckMemoImport(t *testing.T) {
+	// The builder itself stays fixed, but a call inside it would now
+	// print. Checking only the module containing the mark would miss it.
+	files := map[string]string{
+		"app/dang.toml": "[imports.Lib]\npath = \"../lib\"\n",
+		"lib/main.dang": `import HTML
+import Web
+
+display(s: String!): String! { s }
+panel(s: String!): View[String!]! { p(display(s)) }
+show(s: String!): View[String!]! { panel(s) @memoize }
+`,
+		"app/main.dang": `import HTML
+import Web
+import Lib
+
+other(s: String!): String! { print(s); s }
+type App implements Component[String!] {
+  update(msg: String!): App! { self }
+  view: View[String!]! { Lib.show("x") }
+}
+let app = start(App)
+`,
+	}
+	app := files["app/main.dang"]
+	dir := writeApp(t, with(files, "app/main.dang", app+`display = &other`))
+	copyDir := writeApp(t, with(files, "app/main.dang", app+`
+let display = &Lib.display
+display = &other
+let leaf = &text
+leaf = &text
+let a = panel("a") @memoize
+let b = Lib.panel("b") @memoize
+`))
+	for name, run := range commands {
+		refuses(t, run(t, dir), "@memoize", "display")
+		if err := run(t, copyDir); err != nil {
+			t.Errorf("%s rejected writes to copies: %v", name, err)
+		}
+	}
+}
+
 // Every command running a web app holds its `app` to being a Runtime of std
 // Web, as the checker types it, whatever the module compiles to.
 func TestCheckApp(t *testing.T) {

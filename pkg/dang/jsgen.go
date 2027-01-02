@@ -500,6 +500,9 @@ func (g *jsGen) addModule(name string, files []*FileBlock) *jsModule {
 		}
 		f.Walk(func(n Node) bool {
 			g.refuseProto(n)
+			if callDirective(n) != nil {
+				g.html.memo = true
+			}
 			switch n := n.(type) {
 			case *HandleExpr:
 				g.handles = true

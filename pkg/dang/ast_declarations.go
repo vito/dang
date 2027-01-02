@@ -54,6 +54,7 @@ type FunctionBase struct {
 	owners map[hm.TypeVariable]*rigidOwner
 
 	InferredScope TypeScope
+	declFrame     TypeScope // enclosing frame, before binding parameters
 
 	// ExpectedReturnType is set by checkArgumentType for bidirectional type inference
 	ExpectedReturnType hm.Type
@@ -521,6 +522,7 @@ func (f *FunctionBase) inferFunctionType(ctx context.Context, env hm.Env, fresh 
 		ctx = withoutTypeBody(ctx)
 	}
 	// Clone environment for closure semantics
+	f.declFrame = envFrame(env)
 	newEnv := env.Clone()
 	f.declared = nil
 	f.enclosingVars = weakScope(ctx)
@@ -913,6 +915,7 @@ type Reassignment struct {
 	// targetType is set during inference to the static type of the target,
 	// which a list built by `+=` records its element type from.
 	targetType hm.Type
+	writeFrame TypeScope // the binding written by a direct assignment
 
 	// addendAs is set where `+=` made the functions of the list added the
 	// target's function type (see BinaryOperator.rightAs).
@@ -966,6 +969,9 @@ func (r *Reassignment) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) 
 		targetType, err := inferNodeWithoutAutoCall(targetCtx, env, fresh, r.Target)
 		if err != nil {
 			return nil, err
+		}
+		if sym, ok := r.Target.(*Symbol); ok {
+			r.writeFrame = declarationFrame(resolveBinding(env, sym.Name), sym.Name)
 		}
 		if err := r.checkReadOnlyFieldWrite(); err != nil {
 			return nil, err
@@ -1934,6 +1940,7 @@ type DirectiveDecl struct {
 	// module's types (its own scalar JSON), not whatever the applying
 	// file's scope binds to those names. Nil resolves them where applied.
 	declScope TypeScope
+	webMemo   bool // the directive declared by the standard Web module
 
 	// Validate, when set, checks a type whose fields apply the directive,
 	// once per type however many of its fields do. Directives checked
@@ -1998,6 +2005,8 @@ func (d *DirectiveDecl) Hoist(ctx context.Context, env hm.Env, fresh hm.Fresher,
 		// Add directive to environment during hoisting so it's available for later use
 		if e, ok := env.(TypeScope); ok {
 			d.declScope = e
+			m := moduleScopeFromContext(ctx)
+			d.webMemo = d.Name == "memoize" && m != nil && m.dang != nil && m.dang.std && m.dang.dir == "std/web"
 			e.AddDirective(d.Name, d)
 		}
 	}
@@ -2045,11 +2054,14 @@ func (d *DirectiveDecl) Walk(fn func(Node) bool) {
 // DirectiveApplication represents the application of a directive
 type DirectiveApplication struct {
 	InferredTypeHolder
-	Scope    *NamedTypeNode
-	Name     string
-	Args     []Keyed[Node]
-	IsPrefix bool // True if directive appeared before the name (prefix position)
-	Loc      *SourceLocation
+	Scope       *NamedTypeNode
+	Name        string
+	Args        []Keyed[Node]
+	IsPrefix    bool // True if directive appeared before the name (prefix position)
+	OnCall      bool
+	memoFrame   TypeScope     // binding of an unqualified callee
+	memoBuilder *FunctionBase // exact declaration proved safe at this call
+	Loc         *SourceLocation
 
 	// scopeType and decl are what Scope and Name resolved to when the
 	// application was inferred, so readers match a directive by identity
@@ -2094,7 +2106,11 @@ func (d *DirectiveApplication) Infer(ctx context.Context, env hm.Env, fresh hm.F
 			if err != nil {
 				return nil, fmt.Errorf("DirectiveApplication.Infer: scope type: %w", err)
 			}
-			env = scopeType.(TypeScope)
+			scope, ok := scopeType.(TypeScope)
+			if !ok {
+				return nil, fmt.Errorf("directive @%s.%s not declared", d.Scope.Name, d.Name)
+			}
+			env = scope
 			d.scopeType, _ = scopeType.(*Type)
 		}
 
@@ -2124,6 +2140,12 @@ func (d *DirectiveApplication) Infer(ctx context.Context, env hm.Env, fresh hm.F
 			return nil, fmt.Errorf("DirectiveApplication.Infer: directive @%s not declared", d.Name)
 		}
 
+		if d.OnCall && !directiveDecl.webMemo {
+			return nil, fmt.Errorf("only Web's @memoize may annotate a call")
+		}
+		if !d.OnCall && directiveDecl.webMemo {
+			return nil, fmt.Errorf("write @memoize on the call, not the declaration")
+		}
 		// Validate arguments match the directive declaration
 		err := d.validateArguments(ctx, directiveDecl, env, fresh)
 		if err != nil {

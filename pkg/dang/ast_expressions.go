@@ -60,10 +60,11 @@ func (g *Grouped) Walk(fn func(Node) bool) {
 // FunCall represents a function call expression
 type FunCall struct {
 	InferredTypeHolder
-	Fun      Node
-	Args     Record
-	BlockArg *BlockArg // Optional block argument for bidirectional inference
-	Loc      *SourceLocation
+	CallDirective *DirectiveApplication
+	Fun           Node
+	Args          Record
+	BlockArg      *BlockArg // Optional block argument for bidirectional inference
+	Loc           *SourceLocation
 
 	// selectedThrough marks a call whose result is immediately selected from
 	// (`.field`, `.method(...)` or `.{{ }}`), which defers the null probe of
@@ -119,6 +120,18 @@ func (c *FunCall) GetSourceLocation() *SourceLocation { return c.Loc }
 func (c *FunCall) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.Type, error) {
 	return WithInferErrorHandling(c, func() (hm.Type, error) {
 		c.implicit, c.host = nil, nil
+		if d := c.CallDirective; d != nil {
+			if _, err := d.Infer(ctx, env, fresh); err != nil {
+				return nil, err
+			}
+			if sym, ok := c.Fun.(*Symbol); ok {
+				frame := resolveBinding(env, sym.Name)
+				d.memoFrame = declarationFrame(frame, sym.Name)
+				if frame != nil && !isTopLevelFrame(frame, topLevelFrameFrom(ctx)) && !localValueBindingIsUnqualifiedImport(frame, sym.Name) {
+					return nil, NewInferError(fmt.Errorf("@memoize requires a direct module call or an explicit method receiver"), d)
+				}
+			}
+		}
 		// The callee is a call position: a function value here does not escape.
 		markCalled(c.Fun)
 		funCtx := withAllowedFn(ctx, unwrapGrouped(c.Fun))
@@ -1701,6 +1714,9 @@ func (c *FunCall) Walk(fn func(Node) bool) {
 	if c.BlockArg != nil {
 		c.BlockArg.Walk(fn)
 	}
+	if c.CallDirective != nil {
+		c.CallDirective.Walk(fn)
+	}
 }
 
 // Symbol represents a symbol/variable reference
@@ -1921,6 +1937,7 @@ func (s *Symbol) Walk(fn func(Node) bool) {
 // Select represents field selection or method call
 type Select struct {
 	InferredTypeHolder
+	CallDirective    *DirectiveApplication
 	Receiver         Node
 	Field            *Symbol
 	AutoCall         bool
@@ -2041,6 +2058,11 @@ func checkMemberAccessible(ctx context.Context, rec TypeScope, name string) erro
 
 func (d *Select) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.Type, error) {
 	d.implicit = nil
+	if mark := d.CallDirective; mark != nil {
+		if _, err := mark.Infer(ctx, env, fresh); err != nil {
+			return nil, err
+		}
+	}
 	t, err := d.infer(ctx, env, fresh)
 	if err != nil {
 		return nil, err
@@ -2574,6 +2596,9 @@ func (d *Select) Walk(fn func(Node) bool) {
 	}
 	if d.Receiver != nil {
 		d.Receiver.Walk(fn)
+	}
+	if d.CallDirective != nil {
+		d.CallDirective.Walk(fn)
 	}
 }
 

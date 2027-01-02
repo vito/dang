@@ -473,7 +473,7 @@ func (s *Session) Check(ctx context.Context, filename, source string) (*Snippet,
 		return nil, withSourceText(errs, sources)
 	}
 	env := &OverlayTypeScope{primary: snippet.types, lexical: snippet.importTypes}
-	t, err := InferTopLevel(ctx, forms, env, fresh)
+	t, err := inferTopLevel(ctx, forms, env, fresh, s.module.Files, imports)
 	if err != nil {
 		return nil, withSourceText(err, sources)
 	}

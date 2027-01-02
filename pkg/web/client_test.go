@@ -139,6 +139,155 @@ func (p *clientPage) noErrors() {
 	}
 }
 
+// Event paths in a chapter go through both the row and the embedding that
+// were shown then, even if the current button says exactly the same thing.
+func TestClientHistory(t *testing.T) {
+	src, err := os.ReadFile("testdata/history/main.dang")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Keep the server round trips small. The browser example has 1,000 rows.
+	program := strings.NewReplacer("1, 501", "1, 4", "501, 1001", "4, 7").Replace(string(src))
+	var want []string
+	eager := strings.NewReplacer(" @memoize", "", " @Web.memoize", "").Replace(program)
+	for _, source := range []string{eager, program} {
+		onHosts(t, writeApp(t, map[string]string{"app/main.dang": source}), func(t *testing.T, name string, h http.Handler) {
+			p := open(t, h)
+			var got []string
+			show := func(text string) {
+				t.Helper()
+				p.until(text)
+				got = append(got, p.run(`return html()`).(string))
+			}
+			show("Entry 6.")
+			p.run(`fire("2", "click")`)
+			show("Live 1")
+			p.run(`fire("3", "input", {value: "Edited"})`)
+			show(`value="Edited"`)
+			p.run(`fire("4", "click")`)
+			show("<p>Edited</p>")
+			p.run(`fire("0.0.0.2", "click")`)
+			show("1: Edited")
+			p.run(`fire("2", "click")`)
+			show("Live 2")
+			// Version 2 reused both chapters. Keep its message and its
+			// parent mapper, not today's, and not the initial view's.
+			p.run(`fire("0.0.0.2", "click", {version: 2})`)
+			show("1: Entry 1.")
+			p.run(`fire("0.0.0.2", "click", {version: 0})`)
+			show("0: Entry 1.")
+			p.run(`fire("0.1", "keydown", {key: "Enter"})`)
+			show("2: Page 2")
+			if name == "js" && source == program {
+				// Cold build; a hit while typing; just the edited half misses.
+				counts := p.strings(`return dangStats.updates.slice(0, 3).map(({memo: m}) => [m.hits, m.misses, m.fitSkips, m.patchSkips].join("/"))`)
+				if !slices.Equal(counts, []string{"0/2/0/0", "2/0/2/2", "1/1/1/1"}) {
+					t.Errorf("hits/misses/fit skips/patch skips: %q", counts)
+				}
+			}
+			p.noErrors()
+			if want == nil {
+				want = got
+			} else if !slices.Equal(got, want) {
+				t.Errorf("history differs between hosts: %q vs %q", got, want)
+			}
+		})
+	}
+}
+
+// The same call can move in the page, and the same button can stand for
+// a new message. Fields have to be synchronized even on a builder hit.
+func TestClientMemoPlacement(t *testing.T) {
+	dir := writeApp(t, map[string]string{
+		"app/dang.toml": "[imports.Lib]\npath = \"../lib\"\n",
+		"lib/main.dang": `import HTML
+
+fields(value: String!, flag: Boolean!): View[String!]! {
+  div {[
+    input(id: "text", value: value),
+    input(id: "check", type: CHECKBOX, checked: flag),
+  ]}
+}
+`,
+		"app/main.dang": `import Web
+import HTML
+import Lib
+
+type Row {
+  id: String!
+  payload: String!
+  pick: View[String!]! { button("Pick", id: id, key: id, onClick: payload) }
+}
+
+note(s: String!): String! { print(s); s }
+flag: Boolean! { print("flag"); true }
+
+type App implements Component[String!] {
+  row: Row! = Row("one", "old")
+  swapped: Boolean! = false
+  selected: String! = ""
+
+  update(msg: String!): App! {
+    if (msg == "swap") { swapped = !swapped }
+    if (msg == "edit") { row.payload = "new" }
+    emit saveItem("selected", msg).discard
+    selected = msg
+    self
+  }
+
+  view: View[String!]! {
+    let pick = row.pick @memoize
+    let other = button("Other", key: "two", onClick: "two")
+    main {[
+      div { if (swapped) { [other, pick] } else { [pick, other] } },
+      button("swap", onClick: "swap"),
+      button("edit", onClick: "edit"),
+      Lib.fields(flag: flag, value: note("text")) @Web.memoize,
+      p(selected),
+    ]}
+  }
+}
+
+let app = start(App)
+`,
+	})
+	onHosts(t, dir, func(t *testing.T, name string, h http.Handler) {
+		p := open(t, h)
+		p.until("Pick")
+		p.run(`window.original = document.getElementById("one");
+			window.calls = []; window.Dang?.$rt.setStdout(s => calls.push(s));
+			fire("0.0", "click")`)
+		p.until("<p>old</p>")
+		p.run(`document.getElementById("text").value = "dirty";
+			document.getElementById("check").checked = false;
+			fire("1", "click")`)
+		p.until("<p>swap</p>")
+		if p.run(`return original === document.getElementById("one") && original.dataset.path === "0.1" &&
+			document.getElementById("text").value === "text" && document.getElementById("check").checked`) != true {
+			t.Fatal("lost the keyed node, its new path or a field value")
+		}
+		if name == "js" {
+			if got := p.strings(`return calls`); !slices.Equal(got, []string{"flag", "text", "flag", "text"}) {
+				t.Fatalf("argument evaluations %q", got)
+			}
+			if p.run(`const m = dangStats.updates.at(-1).memo; return m.hits === 2 && !m.patchSkips && !m.fitSkips`) != true {
+				t.Fatal("expected two hits but no shortcuts after moving the button")
+			}
+		}
+		p.run(`fire("2", "click")`)
+		p.until("<p>edit</p>")
+		p.run(`fire("0.1", "click")`)
+		p.until("<p>new</p>")
+		p.run(`fire("0.1", "click", {version: 2})`)
+		p.until("<p>old</p>")
+		want := []string{"save selected=old", "save selected=swap", "save selected=edit", "save selected=new", "save selected=old"}
+		if got := p.strings(`return effects`); !slices.Equal(got, want) {
+			t.Errorf("performed %q, want %q", got, want)
+		}
+		p.noErrors()
+	})
+}
+
 // orderFiles are an app whose Go sends a batch of commands that includes two
 // loads, the first of whose answers sends a batch too. It shows what each
 // load saw, in the order the answers came.

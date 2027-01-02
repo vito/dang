@@ -406,6 +406,13 @@ before(async () => {
   await writeFile(join(dir, "main.dang"), app);
   await promisify(execFile)(DANG, ["build", "--target", "web", dir, "-o", join(root, "site")]);
   compiled = await readFile(join(root, "site", "app.js"), "utf8");
+  const history = await readFile("pkg/web/testdata/history/main.dang", "utf8");
+  for (const variant of ["history", "eager"]) {
+    const src = join(root, variant);
+    await mkdir(src);
+    await writeFile(join(src, "main.dang"), variant === "history" ? history : history.replaceAll(/ @(Web\.)?memoize/g, ""));
+    await promisify(execFile)(DANG, ["build", "--target", "web", src, "-o", join(root, "site", variant)]);
+  }
   Object.assign(at, {
     static: `http://127.0.0.1:${await listen(files)}/`,
     js: await serve(dir),
@@ -487,6 +494,68 @@ for (const name of (process.env.BROWSERS ?? "chromium,firefox,webkit").split(","
     let browser;
     before(async () => (browser = await playwright[name].launch()));
     after(() => browser?.close());
+
+    test("the full history remains searchable, selectable and live", async (t) => {
+      const page = await browser.newPage();
+      t.after(() => page.close());
+      const errors = [];
+      page.on("pageerror", (err) => errors.push(String(err)));
+      let eager;
+      for (const variant of ["eager", "history"]) {
+        await page.goto(at.static + variant + "/");
+        const rows = page.locator("article");
+        assert.equal(await rows.count(), 1000);
+        const result = await page.evaluate(() => {
+          const main = document.querySelector("main");
+          const stream = () => main.children[2].click();
+          const lines = document.querySelectorAll("article p");
+          stream();
+          const selection = getSelection();
+          selection.setBaseAndExtent(lines[0].firstChild, 0, lines[999].firstChild, 11);
+          stream();
+          const selected = selection.toString();
+          selection.removeAllRanges();
+          // Ask the browser to find the last entry and search backwards to
+          // the first, not just whether the text is in the DOM.
+          const find = (s, back) => window.find(s, false, back, true) && selection.toString() === s;
+          const found = typeof window.find === "function" && find("Entry 1000.", false) && find("Entry 1.", true);
+          selection.removeAllRanges();
+          const input = main.querySelector("input");
+          input.focus();
+          input.value = "Correction";
+          input.setSelectionRange(2, 4);
+          input.dispatchEvent(new Event("input", { bubbles: true }));
+          const kept = document.activeElement === input && input.selectionStart === 2 && input.selectionEnd === 4;
+          const clean = dangStats.updates.at(-1).memo;
+          lines[0].firstChild.nodeValue = "changed from outside";
+          lines[999].setAttribute("title", "stray");
+          stream();
+          const repaired = lines[0].textContent.startsWith("Entry 1.") && !lines[999].hasAttribute("title");
+          const dirty = dangStats.updates.at(-1).memo;
+          main.children[4].click();
+          const saved = dangStats.updates.at(-1).memo;
+          return { found, kept, repaired, clean, dirty, saved,
+            selection: selected.startsWith("Entry 1.") && selected.includes("Entry 500.") && selected.endsWith("Entry 1000.") };
+        });
+        assert.ok(result.selection && result.kept && result.repaired, JSON.stringify(result));
+        if (name === "chromium") assert.ok(result.found);
+        if (variant === "history") {
+          assert.deepEqual(result.clean, { hits: 2, misses: 0, fitSkips: 2, patchSkips: 2 });
+          assert.deepEqual(result.dirty, { hits: 2, misses: 0, fitSkips: 2, patchSkips: 0 });
+          assert.deepEqual(result.saved, { hits: 1, misses: 1, fitSkips: 1, patchSkips: 1 });
+        }
+        await rows.first().locator("button").click();
+        assert.equal(await text(page, "main > p:last-child"), "3: Correction");
+        await page.locator("main > div > button").press("Enter");
+        assert.equal(await text(page, "main > p:last-child"), "3: Page 3");
+        await rows.last().locator("a").click();
+        await page.waitForURL("**/#notes");
+        const shown = await page.locator("main").innerHTML();
+        if (variant === "eager") eager = shown;
+        else assert.ok(shown === eager, "the two histories differ");
+      }
+      assert.deepEqual(errors, []);
+    });
 
     async function open(t, mode) {
       const context = await browser.newContext();

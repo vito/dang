@@ -144,7 +144,7 @@ ParenForm <- '(' _ expr:Form _ ')' {
 
 // Handle Symbol followed by optional ()
 SymbolOrCall <- Call / SymbolBlock / AutoCallSymbol
-Call <- name:Symbol args:ArgValues blockArg:(_ b:BlockArg { return b, nil })? {
+Call <- name:Symbol args:ArgValues blockArg:(_ b:BlockArg { return b, nil })? mark:CallDirective? {
   // Symbol followed by () - create FunCall
   argRecord := Record(args.([]Keyed[Node]))
 
@@ -153,7 +153,9 @@ Call <- name:Symbol args:ArgValues blockArg:(_ b:BlockArg { return b, nil })? {
     block = blockArg.(*BlockArg)
   }
 
+  directive, _ := mark.(*DirectiveApplication)
   return &FunCall{
+    CallDirective: directive,
     Fun: name.(*Symbol),
     Args: argRecord,
     BlockArg: block,
@@ -177,7 +179,7 @@ AutoCallSymbol <- name:Id {
 }
 
 // Handle Select followed by optional (), or ObjectSelection
-SelectOrCall <- left:Term _ DotToken _ selection:(ObjectSelection / DotBlockArg / name:FieldId args:ArgValues? blockArg:(_ b:BlockArg { return b, nil })?) {
+SelectOrCall <- left:Term _ DotToken _ selection:(ObjectSelection / DotBlockArg / name:FieldId args:ArgValues? blockArg:(_ b:BlockArg { return b, nil })? CallDirective?) {
   switch sel := selection.(type) {
   case *ObjectSelection:
     // Object selection: obj.{{field1, field2}}
@@ -195,6 +197,7 @@ SelectOrCall <- left:Term _ DotToken _ selection:(ObjectSelection / DotBlockArg 
     name := sel[0].(*Symbol)
     args := sel[1]
     blockArg := sel[2]
+    directive, _ := sel[3].(*DirectiveApplication)
     if args != nil || blockArg != nil {
       // Select followed by () and/or block - create FunCall
       var argRecord Record
@@ -208,6 +211,7 @@ SelectOrCall <- left:Term _ DotToken _ selection:(ObjectSelection / DotBlockArg 
       }
 
       return &FunCall{
+        CallDirective: directive,
         Fun: &Select{
           Receiver: left.(Node),
           Field:    name,
@@ -220,6 +224,7 @@ SelectOrCall <- left:Term _ DotToken _ selection:(ObjectSelection / DotBlockArg 
     } else {
       // Just a Select
       return &Select{
+        CallDirective: directive,
         Receiver: left.(Node),
         Field:    name,
         AutoCall: true,
@@ -1761,6 +1766,12 @@ DirectiveDecl <- DirectiveToken _ name:DirectiveName _ args:ArgTypes? _ OnToken 
     Locations: locations.([]DirectiveLocation),
     Loc: c.Loc(),
   }, nil
+}
+
+// A directive starting the next line belongs to the next declaration.
+CallDirective <- _inlineSpace '@' scope:(s:NamedType DotToken { return s, nil })? "memoize" !WordChar {
+  qualifier, _ := scope.(*NamedTypeNode)
+  return &DirectiveApplication{Scope: qualifier, Name: "memoize", OnCall: true, Loc: c.Loc()}, nil
 }
 
 DirectiveApplication <- _ '@' scope:(s:NamedType DotToken { return s, nil })? name:Id args:ArgValues? {
