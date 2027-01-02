@@ -37,10 +37,10 @@ union Msg {
   StopWaiting
   # What came of a read, by the number of the attempt.
   Read { attempt: Int!; outcome: Result[Listing!]! }
-  # What came of a write, by the number of the submission. Only the service's own
-  # word is that it saved it. It is refused if the service says so, or nothing was
-  # sent. Unsure is anything else.
-  Saved { submission: Int!; id: String! }
+  Keyed { submission: Int!; outcome: Result[String!]! }
+  # Any attempt with the same key can confirm a save. Only the most
+  # recent attempt can report failure, and only until confirmation.
+  Saved { key: String!; id: String! }
   Refused { submission: Int!; why: String! }
   Unsure { submission: Int!; why: String! }
 }
@@ -63,6 +63,8 @@ type Sightings implements Component[Msg!] {
   draft: Draft! = Draft
   sent: Draft! = Draft
   submission: Int! = 0
+  # Empty until the host answers. Keep it through an uncertain outcome.
+  key: String! = ""
   waiting: Boolean! = false
   outcome: String! = ""
 
@@ -91,21 +93,30 @@ type Sightings implements Component[Msg!] {
         if (waiting or draft.species.trimSpace == "") { return self }
         submission += 1
         waiting = true
+        if (draft != sent) { key = "" }
         sent = draft
         outcome = "Saving ${sent.species}…"
+        if (key != "") { return submit }
         let n = submission
-        emit posting(UUID.v4, sent.species, sent.place)
-          .map { res => written(n, res) }
-          .attempt(
-            onSuccess: { m => m },
-            onError: { e =>
-              if (unsent(e)) { Refused(n, why(e)) } else { Unsure(n, why(e)) }
-            },
-          )
+        emit hostCommand("./id.mjs", "submissionID", {{}}, rendered: false) { r => r :: String! }
+          .result { r => Keyed(n, r) }
+      }
+      k: Keyed! => {
+        if (!waiting or k.submission != submission or key != "") { return self }
+        case (k.outcome) {
+          ok: Ok[String!]! => {
+            key = ok.value
+            if (key != "") { return submit }
+            outcome = "Not saved: empty submission key."
+          }
+          err: Err! => { outcome = "Not saved: ${why(err.error)}." }
+        }
+        waiting = false
       }
       s: Saved! => {
-        if (s.submission == submission) {
+        if (key != "" and s.key == key) {
           waiting = false
+          key = ""
           outcome = "Saved ${sent.species} as ${s.id}."
           # What was typed since stays.
           if (draft == sent) { draft = Draft }
@@ -113,19 +124,38 @@ type Sightings implements Component[Msg!] {
         return look
       }
       r: Refused! => {
-        if (r.submission == submission) {
+        if (key != "" and r.submission == submission) {
           waiting = false
           outcome = "Not saved: ${r.why}."
         }
       }
       u: Unsure! => {
+        if (key == "") { return self }
         if (u.submission == submission) { return unsure(u.why) }
         return look
       }
       s: StopWaiting! => {
+        if (waiting and key == "") {
+          waiting = false
+          outcome = "Not saved: you stopped waiting before it was sent."
+        }
         if (waiting) { return unsure("you stopped waiting") }
       }
     }
+    self
+  }
+
+  let submit: Sightings! emits Cmd[Msg!]! {
+    let n = submission
+    let postedKey = key
+    emit posting(postedKey, sent.species, sent.place)
+      .map { res => written(n, postedKey, res) }
+      .attempt(
+        onSuccess: { m => m },
+        onError: { e =>
+          if (unsent(e)) { Refused(n, why(e)) } else { Unsure(n, why(e)) }
+        },
+      )
     self
   }
 
@@ -233,11 +263,11 @@ let read(res: Response!): Listing! {
 }
 
 # What a write's response says: a 500, say, may come of one that was saved.
-let written(submission: Int!, res: Response!): Msg! {
+let written(submission: Int!, key: String!, res: Response!): Msg! {
   case (res.status) {
     201 => {
       let made: Created! = JSON.decode(res.body)
-      Saved(submission, made.id)
+      Saved(key, made.id)
     }
     422 => {
       let no: Refusal! = JSON.decode(res.body)

@@ -10,9 +10,19 @@ to the declaring .dang file); name defaults to the function's own. Compiled to
 JS, a call converts the arguments to plain JS values, calls the export, and
 checks and decodes its result by the declared return type; the interpreter
 runs the function's body instead. With only: true, the function exists only
-in JS, and interpreted code that reaches it is a compile error
+in JS, and interpreted code that reaches it is a compile error.
+
+With pure: true you promise that the JS export is deterministic given its
+arguments, without hidden inputs or effects. Web applications require this
+promise. Only the foreign implementation is trusted: the Dang body,
+callbacks, argument defaults and conversions are still checked.
 """
-directive @js(module: String!, name: String, only: Boolean! = false) on FIELD_DEFINITION
+directive @js(
+  module: String!,
+  name: String,
+  only: Boolean! = false,
+  pure: Boolean! = false,
+) on FIELD_DEFINITION
 
 """
 an exception thrown by the JavaScript code behind a @js binding, or a value it

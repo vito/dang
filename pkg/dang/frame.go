@@ -67,6 +67,9 @@ type evalFrame struct {
 	stdout io.Writer
 	stderr io.Writer
 
+	// webApp restricts ambient builtins throughout an app evaluation.
+	webApp bool
+
 	// typeArgs are what the type variables of the generic calls being
 	// evaluated stand for (see runtime_types.go).
 	typeArgs hm.Subs

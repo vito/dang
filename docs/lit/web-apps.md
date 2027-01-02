@@ -46,6 +46,34 @@ type Counter implements Component[Msg!] {
 let app = start(Counter)
 ```
 
+### Inputs and effects
+
+Put `target = "web"` at the top level of the app's `dang.toml` so `dang check`,
+the editor and `dang <dir>` check the directory as the hosts do. Or use
+`dang check --target web <dir>`. Both modes of `dang serve` and `dang build
+--target web` always check for the web. The application check applies to a
+web-target directory defining `app` of Web's `Runtime` type, not to a file
+script, an ordinary Dang build or just importing `Web`.
+
+Keep the changing world outside the app. Receive data in events, command
+answers and subscriptions. For instance, instead of drawing a random ID in
+`update`, describe a request for one with `hostCommand` and handle its answer
+in another message (see [#web-http-app]). Describe requests in Dang; perform
+them in the host. The checker refuses ambient randomness, printing and
+reassignment of module bindings across **all** the Dang modules in the build,
+including initialization, defaults and unused functions. Split an unrelated
+script helper out of an imported directory to leave it out of the build.
+
+A synchronous `@js` function needs an explicit promise, for example
+`@js(module: "./format.mjs", pure: true)`. Use this only for deterministic
+functions of their arguments. It trusts the foreign implementation alone, not
+the Dang fallback, arguments, callbacks or conversions. DOM, storage and
+clock reads belong in separate host adapters, not formatters. This isn't a
+sandbox: a false promise, side effects when loading a module, or other scripts
+running on the page can invalidate these assumptions. Checking ambient inputs
+alone doesn't prove that commands aren't dropped or that a captured local
+can't change. Nor does it make arbitrary JavaScript replayable.
+
 The apps in these pages run in the page itself: Dang, compiled to
 WebAssembly, runs each as `dang serve --server` would (see below), and the
 GraphQL server the tutorial's apps query (`Demo`) too, and `client.js`
@@ -929,9 +957,12 @@ page that is left closes its requests.
 each command, and never another. But where a browser reuses a connection, and it
 is cut before a response, it may send the request again without a word, as
 Chromium does, and a page can't tell it not to. If saving twice matters, the
-service has to notice: send a key made for each submission, as the app does
-(`UUID.v4`), and have the service keep what comes with one key once. A visitor
-who saves again, not knowing, has another key, and may save twice.
+service has to notice: keep what comes with one key once. The app snapshots
+what was typed, asks the page for a fresh key in a command, then posts only
+if the answer still matches the pending submission. Edits in the meantime
+stay in the draft. Saving the same draft again after an uncertain result
+reuses the key; a different submission or another save after success gets
+a new one.
 
 ### Serving the app and its service {#web-http-serving}
 
@@ -1205,8 +1236,8 @@ for it. Nothing in a browser can wait, so **on the web target a GraphQL
 expression describes a query instead** (see [#graphql-on-the-web-target]),
 or a mutation (see [#web-mutations]), which the app's host sends.
 
-- the target is declared, never guessed: what a module imports or names
-  (`Web`, `app`) decides nothing. A script may import `Web` to build a
+- the target is declared, never guessed: importing `Web` or declaring `app`
+  doesn't select a target. A script may import `Web` to build a
   command or test a component, and keeps reading GraphQL where it likes
 - `target` goes at the top level of `dang.toml`, above its first table: TOML
   reads a key below `[imports.GitHub]` as that import's, which Dang refuses

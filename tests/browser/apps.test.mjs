@@ -453,14 +453,14 @@ for (const button of ["1000", "forever"]) {
   });
 }
 
-test("what an app prints before it fails to start is shown", async () => {
+test("an app cannot print before it starts", async () => {
   const page = await open("web-apps.html");
   const a = app(page);
   await a.editor.fill(counter("prints").replace("    div {[",
     '    print("reached here")\n    if (true) { raise "no view" }\n    div {['));
   await a.error.waitFor();
-  assert.match(await a.error.textContent(), /^Runtime error: .*no view/s);
-  assert.match(await a.log.textContent(), /reached here/);
+  assert.match(await a.error.textContent(), /print writes to stdout/);
+  assert.equal(await a.log.textContent(), "");
   await a.editor.fill(counter("goes well"));
   await a.says("goes well");
   assert.equal(await a.log.textContent(), "");

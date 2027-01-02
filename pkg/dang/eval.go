@@ -2645,6 +2645,10 @@ type Object struct {
 	// encodings don't see it. It is fixed once the object is shared.
 	inst *Type
 
+	// appSource marks a Runtime returned by a checked application's
+	// session. Set on the host's copy only (Session.Rebind).
+	appSource *Module
+
 	// constructors holds the constructors of the types declared in this
 	// frame, keyed by canonical type; nil until one is bound. Guarded by mu.
 	// Imported types are not bound here: constructorFor finds them in their
@@ -4504,6 +4508,9 @@ func evaluateDirectoryFiles(ctx context.Context, blocks []*FileBlock, valueScope
 // initializers, run on first read rather than all up front, and top-level
 // statements don't run at all (see LoadDir).
 func evaluateDirectory(ctx context.Context, blocks []*FileBlock, valueScope ValueScope, eager bool) error {
+	if checkedApp(blocks) {
+		ctx = appExecution(ctx)
+	}
 	type fileEvalScope struct {
 		forms      []Node
 		classified ClassifiedForms
@@ -4580,7 +4587,7 @@ func evaluateDirectory(ctx context.Context, blocks []*FileBlock, valueScope Valu
 	// Without the split, file order would dictate eval order — a consumer file
 	// would force its body before a producer's `pub make = ...` had even been
 	// bound, so cross-file `make` lookups would fail.
-	handlers := currentFrame(ctx).handlers
+	handlers, webApp := currentFrame(ctx).handlers, currentFrame(ctx).webApp
 	for _, fs := range fileScopes {
 		scope := fs.scope
 		for _, form := range fs.classified.Variables {
@@ -4589,6 +4596,11 @@ func evaluateDirectory(ctx context.Context, blocks []*FileBlock, valueScope Valu
 				continue
 			}
 			scope.BindLazy(field.Name.Name, func(ctx context.Context) (Value, error) {
+				// ValueEnv.Lookup can force this with no session. Keep the
+				// restriction, but take cancellation and IO from the reader.
+				if webApp {
+					ctx = appExecution(ctx)
+				}
 				return EvalNode(withHandlers(ctx, handlers), scope, field.Value)
 			}, field.Visibility)
 		}

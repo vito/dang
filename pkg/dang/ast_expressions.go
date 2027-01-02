@@ -3470,6 +3470,11 @@ func (o *ObjectSelection) inferFieldType(ctx context.Context, field *FieldSelect
 		}
 		field.InferredCall = funCall
 		o.gqlMember = o.gqlMember || readsGraphQL(funCall)
+		// The operation's source walk sees a spread, not its arguments.
+		// Inspect them here, inferred with the fragment's bindings.
+		if field.origin != nil && !o.gqlMember {
+			o.gqlMember = graphQLRefIn(funCall) != nil
+		}
 	} else {
 		// No arguments - use symbol directly as before. The name is the
 		// receiver's field, not one in scope, so no type body's field-default
@@ -3510,7 +3515,12 @@ func (o *ObjectSelection) inferFieldType(ctx context.Context, field *FieldSelect
 				return nil, err
 			}
 		}
-		o.gqlMember = o.gqlMember || readsGraphQL(symbol)
+		if readsGraphQL(symbol) {
+			o.gqlMember = true
+			// A native projection evaluates a selection on the receiver,
+			// not the synthetic symbol's implicit query.
+			refuseAppMemberRead(ctx, field, symbol.Name)
+		}
 		field.receiverType, _ = rec.(*Type)
 		field.keepCallable = symbol.keepCallable
 		field.callSite = symbol.callSite

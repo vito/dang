@@ -1,0 +1,14 @@
+import HTML
+import JS
+import Web
+
+@js(module: "./format.mjs")
+let format(s: String!): String! { s }
+
+type App implements Component[String!] {
+  update(msg: String!): App! { self }
+
+  view: View[String!]! { input(onInput: { value => format(value) }) }
+}
+
+let app = start(App)

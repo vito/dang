@@ -39,7 +39,9 @@ var ErrNoWebApp = errors.New("the module doesn't define app")
 // CheckWebApp checks that the module declares `app`, public or private, a
 // value of std Web's Runtime: what a web app's host runs. It returns
 // ErrNoWebApp if there is no `app`, or an error at the declaration of one
-// that a host can't run.
+// that a host can't run. A host using LoadDir must set the web target
+// before inference and pass this check in LoadOptions.Checked. An ordinary
+// module cannot be upgraded to a checked application after the fact.
 func (m *CheckedModule) CheckWebApp() error {
 	scheme, ok := m.types.LocalSchemeOf("app")
 	if !ok {
@@ -60,6 +62,9 @@ func (m *CheckedModule) CheckWebApp() error {
 		return m.appError("`app` is of type %s, not a Runtime of the Web module, which is what a web app's host runs: %s", t, makeOne)
 	case !nonNull:
 		return m.appError("`app` may be null, being of type %s: a web app's host needs a Runtime to run: %s", t, makeOne)
+	}
+	if !checkedApp(m.files) {
+		return m.appError("app wasn't checked as a Web application: load its directory with ContextWithTarget(ctx, TargetWeb) before evaluation")
 	}
 	return m.checkSubscriptions()
 }

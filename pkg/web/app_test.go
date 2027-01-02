@@ -98,6 +98,27 @@ type Counter implements Component[Up!] {
 
 `
 
+// An app doesn't need a config to be checked by a host. Neither host may
+// run an initializer first or ignore a declaration unused by the backend.
+func TestAppBoundary(t *testing.T) {
+	for name, run := range commands {
+		t.Run(name, func(t *testing.T) {
+			for _, tc := range []struct{ code, want string }{
+				{`let seed = UUID.v4`, "UUID.v4"},
+				{`let seed = &Random.float`, "Random.float"},
+				{`let seed = (UUID).{{v7}}`, "UUID.v7"},
+				{`let log = &print`, "writes to stdout"},
+				{"let n = 0\nn += 1", "cannot reassign module binding n"},
+				{`@js(module: "./read.mjs", pure: false)
+let read: Int! { 0 }`, "cannot prove @js pure"},
+			} {
+				dir := writeApp(t, map[string]string{"app/main.dang": "import JS\n" + counterApp + tc.code + "\nlet app = start(Counter)\n"})
+				refuses(t, run(t, dir), tc.want, "main.dang:")
+			}
+		})
+	}
+}
+
 // Both hosts must reject an unproved mark, even when the server would
 // evaluate the view eagerly or the JS bundle wouldn't need the declaration.
 func TestCheckMemo(t *testing.T) {
@@ -250,7 +271,6 @@ show(s: String!): View[String!]! { panel(s) @memoize }
 import Web
 import Lib
 
-other(s: String!): String! { print(s); s }
 type App implements Component[String!] {
   update(msg: String!): App! { self }
   view: View[String!]! { Lib.show("x") }
@@ -259,14 +279,20 @@ let app = start(App)
 `,
 	}
 	app := files["app/main.dang"]
-	dir := writeApp(t, with(files, "app/main.dang", app+`display = &other`))
-	copyDir := writeApp(t, with(files, "app/main.dang", app+`
-let display = &Lib.display
+	dir := writeApp(t, with(files, "app/main.dang", app+`
+other(s: String!): String! { print(s); s }
 display = &other
-let leaf = &text
-leaf = &text
-let a = panel("a") @memoize
-let b = Lib.panel("b") @memoize
+`))
+	copyDir := writeApp(t, with(files, "app/main.dang", app+`
+other(s: String!): String! { s.toUpper }
+copies: View[String!]! {
+  let display = &Lib.display
+  display = &other
+  let leaf = &text
+  leaf = &text
+  let a = panel("a") @memoize
+  Lib.panel("b") @memoize
+}
 `))
 	// A writable block import affects neither the provider (including
 	// its own marked calls) nor the bare binding in another block.
@@ -659,7 +685,7 @@ func TestSiteGraphQL(t *testing.T) {
 			files: with(usersFiles,
 				"app/dang.toml", "",
 				"app/look.js", "// $gqQuery(\"Test\", $gqMutation(\"Test\",\nexport const look = () => '$gqQuery(\"Test\", ...)';\n",
-				"app/main.dang", "import JS\n"+counterApp+"@js(module: \"./look.js\", only: true)\npub look(n: Int!): String! { raise \"JS only\" }\nlet app = start(Counter)\n",
+				"app/main.dang", "import JS\n"+counterApp+"@js(module: \"./look.js\", only: true, pure: true)\npub look(n: Int!): String! { raise \"JS only\" }\nlet app = start(Counter)\n",
 			),
 		},
 	} {

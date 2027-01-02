@@ -1943,6 +1943,7 @@ type DirectiveDecl struct {
 	// file's scope binds to those names. Nil resolves them where applied.
 	declScope TypeScope
 	webMemo   bool // the directive declared by the standard Web module
+	stdJS     bool // declared by the standard JS module
 
 	// Validate, when set, checks a type whose fields apply the directive,
 	// once per type however many of its fields do. Directives checked
@@ -2009,6 +2010,7 @@ func (d *DirectiveDecl) Hoist(ctx context.Context, env hm.Env, fresh hm.Fresher,
 			d.declScope = e
 			m := moduleScopeFromContext(ctx)
 			d.webMemo = d.Name == "memoize" && m != nil && m.dang != nil && m.dang.std && m.dang.dir == "std/web"
+			d.stdJS = m != nil && m.dang != nil && m.dang.std && m.dang.dir == "std/js"
 			e.AddDirective(d.Name, d)
 		}
 	}
@@ -2154,6 +2156,11 @@ func (d *DirectiveApplication) Infer(ctx context.Context, env hm.Env, fresh hm.F
 			return nil, fmt.Errorf("DirectiveApplication.Infer: %w", err)
 		}
 		d.decl = directiveDecl
+		if p := profileOf(ctx); p != nil && isJSDirective(d) {
+			if !jsBindingOf([]*DirectiveApplication{d}, "").pure {
+				p.refuse(d, "cannot prove @js pure; move host reads to events or commands, or explicitly trust a deterministic implementation with pure: true")
+			}
+		}
 
 		// Directive applications don't have a meaningful type for inference
 		return hm.TypeVariable('d'), nil
@@ -2523,7 +2530,10 @@ func (i *ImportDecl) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (h
 		// checked for that one (a std module is the same for both, see
 		// loadStdModule).
 		target := TargetOf(ctx)
-		if i.dangMod != nil && !i.dangMod.std && i.target != target {
+		profile := profileOf(ctx)
+		// The application profile is separate from the GraphQL target.
+		// A cached AST can cross that boundary too (including std).
+		if mod := i.dangMod; mod != nil && (!mod.std && i.target != target || (mod.profile != nil) != profilesImports(ctx)) {
 			i.inferred, i.dangMod = nil, nil
 		}
 		if i.inferred == nil {
@@ -2567,6 +2577,9 @@ func (i *ImportDecl) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (h
 				i.schema = config.Schema
 				i.inferred = mod
 			}
+		}
+		if profile != nil {
+			profile.imported(i)
 		}
 		if i.schema != nil {
 			noteGraphQLImport(ctx, i)

@@ -1,0 +1,10 @@
+Error: in a Web application, cannot prove @js pure; move host reads to events or commands, or explicitly trust a deterministic implementation with pure: true
+  --> web/app_foreign.dang:5:1
+     |
+   3 | import Web
+   4 | 
+   5 | @js(module: "./format.mjs")
+       ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   6 | let format(s: String!): String! { s }
+   7 | 
+     |

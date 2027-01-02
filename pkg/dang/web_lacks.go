@@ -49,6 +49,9 @@ func lackedCodec(t hm.Type) *Type {
 // (`YAML.encode`, `TOML.{{decode}}`). Its other members, the directives
 // (`@YAML.ignore`), and its scalar's literals, the JS backend has.
 func webLacksMember(ctx context.Context, recv hm.Type, name string, n SourceLocatable) error {
+	if p := profileOf(ctx); p != nil {
+		p.member(n, recv, name)
+	}
 	if !isWebTarget(ctx) {
 		return nil
 	}
@@ -65,6 +68,9 @@ func webLacksMember(ctx context.Context, recv hm.Type, name string, n SourceLoca
 // (`let y = YAML`) or fromYAML, and an import held as a value rather than
 // selected from.
 func webSymbol(ctx context.Context, s *Symbol, scheme *hm.Scheme, t hm.Type) error {
+	if p := profileOf(ctx); p != nil {
+		p.symbol(s, scheme, t)
+	}
 	if !isWebTarget(ctx) {
 		return nil
 	}

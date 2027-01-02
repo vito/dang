@@ -24,10 +24,11 @@ type jsBinding struct {
 	module string
 	name   string
 	only   bool
+	pure   bool
 }
 
 // jsDirectiveParams are @js's parameters, in order.
-var jsDirectiveParams = []string{"module", "name", "only"}
+var jsDirectiveParams = []string{"module", "name", "only", "pure"}
 
 // isJSDirective reports whether d, once inferred, applies std JS's @js,
 // rather than one a program declares itself: `@js`, or `@JS.js` qualified.
@@ -35,18 +36,11 @@ func isJSDirective(d *DirectiveApplication) bool {
 	return d.Name == "js" && isStdJSDirective(d.Decl())
 }
 
-// stdJSFile is the file of the std module JS declaring @js.
-const stdJSFile = "std/js/js.dang"
-
 // isStdJSDirective reports whether decl is one of std JS's directives: the
 // JS backend gives only those a meaning, so a program's own @js is plain
 // metadata.
 func isStdJSDirective(decl *DirectiveDecl) bool {
-	if decl == nil {
-		return false
-	}
-	loc := decl.GetSourceLocation()
-	return loc != nil && loc.Filename == stdJSFile
+	return decl != nil && decl.stdJS
 }
 
 // jsBindingOf returns the @js binding among a declaration's inferred
@@ -89,6 +83,7 @@ func jsBindingWhere(dirs []*DirectiveApplication, fallback string, isJS func(*Di
 			continue
 		}
 		b := &jsBinding{app: d, name: fallback}
+		seenPure := false
 		for i, a := range d.Args {
 			key := a.Key
 			if key == "" && a.Positional && i < len(jsDirectiveParams) {
@@ -103,6 +98,11 @@ func jsBindingWhere(dirs []*DirectiveApplication, fallback string, isJS func(*Di
 				if s, ok := literalString(a.Value); ok {
 					b.name = s
 				}
+			case "pure":
+				// Only a single, literal assertion is a trust decision.
+				v, literal := a.Value.(*Boolean)
+				b.pure = literal && v.Value && !seenPure
+				seenPure = true
 			case "only":
 				if v, ok := a.Value.(*Boolean); ok {
 					b.only = v.Value

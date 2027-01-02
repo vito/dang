@@ -244,8 +244,18 @@ func graphQLRefIn(n Node) SourceLocatable {
 // operations for the direct argument-read check. Neither is identified
 // by the spelling of the field or by the wrapper's type.
 func (d *Select) noteGraphQLMember(ctx context.Context, scheme *hm.Scheme) {
-	if entry := gqlEntryOf(scheme); entry != nil && (entry.mutation || inQueryBlock(ctx)) {
-		d.gqlEntry = entry
+	if entry := gqlEntryOf(scheme); entry != nil {
+		if entry.mutation || inQueryBlock(ctx) {
+			d.gqlEntry = entry
+		} else if d.gqlEntry == nil {
+			// A fragment declaration checks calls on a stand-in for
+			// Query. Only the schema's own receiver describes a field;
+			// a native type importing the same scheme reads it directly.
+			if recv, ok := d.Receiver.(*typedNode); ok && unwrapNonNull(recv.Type) == entry.query {
+				return
+			}
+			refuseAppMemberRead(ctx, d, d.Field.Name)
+		}
 	}
 }
 
