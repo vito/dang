@@ -1,0 +1,17 @@
+import HTML
+
+print(ul {
+  items.map { i =>
+    n += 1
+    seen += [i]
+    li(i)
+  }
+})
+print([toString(n)] + seen)
+
+# From a file after it, too.
+items.each { i => items.each { j => n += 10 } }
+assert { n == 44 }
+
+n = 7
+assert { n == 7 }

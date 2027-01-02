@@ -333,7 +333,7 @@ func (g *jsGen) exprAuto(fn *jsFn, sc *jsScope, n Node, auto bool) string {
 	case *FunDecl:
 		return g.closureValue(g.closure(fn, sc, &n.FunctionBase, ""), &n.FunctionBase)
 	case *ObjectDecl:
-		return g.localClass(fn, sc, n, "")
+		return g.localClass(fn, sc, n, "", nil)
 	case *ObjectSelection:
 		if js, ok := g.gqlSelection(fn, sc, n); ok {
 			return js
@@ -1831,8 +1831,13 @@ func (g *jsGen) builtinValue(def *BuiltinDef, js string) string {
 // may be one that another type's body imports, named through that type
 // (`Report.LibPoint.origin`). Naming it runs no import, so the static is
 // unavailable, as in the interpreter, until something has: constructing a
-// Report, say. guarded reports that the reference checks for that, and fails.
+// Report, say. The same goes for a type declared in another's body, whose
+// statics constructing the outer type computes, wherever they are read from.
+// guarded reports that the reference checks for that, and fails.
 func (g *jsGen) staticsRef(fn *jsFn, sc *jsScope, s *Select, st *jsDecl) (js string, guarded bool) {
+	if st.within != nil {
+		return fmt.Sprintf("$loadedStatics(%s$v, %s, %s)", st.js, jsQuote(s.staticOwner.Named), jsQuote(s.Field.Name)), true
+	}
 	path, ok := s.Receiver.(*Select)
 	if !ok || g.declOfType(s.staticOwner).local {
 		return st.js + "()", false
@@ -1959,10 +1964,13 @@ func (g *jsGen) blockArgFn(fn *jsFn, sc *jsScope, b *BlockArg) string {
 	if b.ImplicitUnderscore && len(names) == 0 {
 		names = []string{"_"}
 	}
-	for _, name := range names {
+	for i, name := range names {
 		js := bfn.local(name)
 		v := bsc.bind(name, js)
 		v.ref = true
+		if i < len(b.ExpectedParamTypes) && b.ExpectedParamTypes[i] != nil {
+			js = nullParam(js, b.ExpectedParamTypes[i], nil)
+		}
 		params = append(params, js)
 	}
 	g.functionBody(bfn, bsc, b.BodyNode)
@@ -2538,6 +2546,11 @@ func (g *jsGen) namespaceSelection(fn *jsFn, sc *jsScope, o *ObjectSelection) st
 			nodes[i] = sel
 		}
 		if f.Selection != nil {
+			if len(f.Selection.InlineFragments) > 0 {
+				// As off a value (see selectFields): the interpreter has no
+				// answer for it.
+				return g.failAt(f.Selection, "nested inline fragments (... on T) on values are not supported")
+			}
 			inner := *f.Selection
 			inner.Receiver = nodes[i]
 			nodes[i] = &inner

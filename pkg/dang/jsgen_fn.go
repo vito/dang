@@ -464,8 +464,10 @@ func (g *jsGen) classOfType(t *Type) *jsClass {
 // the scope, and links it to the declaration's base class. It binds the
 // type's name to the class's factory (js, unless nestedTypes already did).
 // A type declared in a type's body sees the instance as it was made (see
-// emitClass), from the code of that type sc belongs to.
-func (g *jsGen) localClass(fn *jsFn, sc *jsScope, od *ObjectDecl, js string) string {
+// emitClass), from the code of that type sc belongs to. eval says that code
+// evaluates the body, and so computes the statics too, and what the type's code
+// is to read a field still to be computed as (see evalTypes); nil for the rest.
+func (g *jsGen) localClass(fn *jsFn, sc *jsScope, od *ObjectDecl, js string, eval *bodyEval) string {
 	d := g.declOfType(od.Inferred)
 	if d == nil || !d.local {
 		return g.failAt(od, "local type %s was not registered", od.Name.Name)
@@ -474,6 +476,9 @@ func (g *jsGen) localClass(fn *jsFn, sc *jsScope, od *ObjectDecl, js string) str
 	inBody := js != ""
 	if !inBody {
 		js = g.bindLocalType(fn, sc, od)
+		for _, st := range d.held {
+			fn.emit("let " + st.js + "$v;")
+		}
 	}
 	outer := sc
 	if classBoundary(sc) != nil {
@@ -493,6 +498,22 @@ func (g *jsGen) localClass(fn *jsFn, sc *jsScope, od *ObjectDecl, js string) str
 		}
 		outer = withSelf(sc, snap+"()")
 	}
+	if eval != nil && len(eval.later) > 0 {
+		outer = newJSScope(outer)
+		for _, f := range eval.later {
+			name := f.Name.Name
+			read := ""
+			if ref := g.resolve(fn, outer.parent, name); ref.kind == refMember {
+				read = ref.self + jsMember(name)
+			} else {
+				read = ref.v.js
+				if nullTakesDefault(f, f.GetInferredType()) {
+					read += " ?? undefined"
+				}
+			}
+			outer.bind(name, "$ready("+read+", "+jsQuote(name)+")")
+		}
+	}
 	prevJS, prevFn, prevSc := c.js, c.outerFn, c.outerSc
 	c.js, c.outerFn, c.outerSc = js, fn, outer
 	code := g.emitClass(d)
@@ -501,7 +522,7 @@ func (g *jsGen) localClass(fn *jsFn, sc *jsScope, od *ObjectDecl, js string) str
 		fn.emit(line)
 	}
 	fn.emit("$localClass(" + js + ", " + d.js + ");")
-	if st := d.statics; st != nil {
+	if st := d.statics; st != nil && (eval != nil || !inBody) {
 		// The statics too, computed now, as the interpreter computes
 		// them with the declaration.
 		stc := st.class
@@ -535,12 +556,54 @@ func withSelf(sc *jsScope, self string) *jsScope {
 // nestedTypes emits, for code of c's running in sc, the classes of the
 // types declared in c's body that the code (or those types) refer to.
 func (g *jsGen) nestedTypes(fn *jsFn, sc *jsScope, c *jsClass, nodes ...Node) {
-	g.nestedTypesIn(fn, sc, sc, c, nodes...)
+	g.nestedTypesIn(fn, sc, sc, c, nil, nodes...)
 }
 
-// nestedTypesIn is nestedTypes binding the types' names in sc, their code
+// bodyEval is the evaluation of a type's body, by its constructor (or of the
+// statics in it, by what computes them): later are the fields computed after the
+// types declared in it.
+type bodyEval struct{ later []*FieldDecl }
+
+// evalTypes is nestedTypes for the code that evaluates c's body, once for each
+// evaluation: it computes the statics of the types declared there too, which
+// nothing else does. They come before the fields with computed defaults (see
+// fieldsAroundTypes), as in the interpreter, where one of those has no value for
+// them yet, and reading it raises. The types' names are bound in sc, their code
 // closing over codeSc.
-func (g *jsGen) nestedTypesIn(fn *jsFn, sc, codeSc *jsScope, c *jsClass, nodes ...Node) {
+func (g *jsGen) evalTypes(fn *jsFn, sc, codeSc *jsScope, c *jsClass, nodes ...Node) {
+	eval := &bodyEval{}
+	if g.nestedStatics(c) {
+		_, eval.later = g.fieldsAroundTypes(c)
+	}
+	g.nestedTypesIn(fn, sc, codeSc, c, eval, nodes...)
+}
+
+// nestedStatics reports whether a type declared in c's body has statics.
+func (g *jsGen) nestedStatics(c *jsClass) bool {
+	return slices.ContainsFunc(c.nested, func(od *ObjectDecl) bool { return len(staticForms(od.Value)) > 0 })
+}
+
+// fieldsAroundTypes are c's stored fields, each after those its default reads:
+// first the ones that get their values before the types declared in c's body are
+// evaluated, as EvaluateFormsWithPhases orders them, and then the rest. That is
+// only told apart where evaluating the types runs code.
+func (g *jsGen) fieldsAroundTypes(c *jsClass) (first, rest []*FieldDecl) {
+	fields := g.defaultOrder(c.stored)
+	if !g.nestedStatics(c) {
+		return nil, fields
+	}
+	for _, f := range fields {
+		if classifyForm(f) == phaseConstant {
+			first = append(first, f)
+		} else {
+			rest = append(rest, f)
+		}
+	}
+	return first, rest
+}
+
+// nestedTypesIn is nestedTypes or evalTypes, as eval says (see localClass).
+func (g *jsGen) nestedTypesIn(fn *jsFn, sc, codeSc *jsScope, c *jsClass, eval *bodyEval, nodes ...Node) {
 	if len(c.nested) == 0 {
 		return
 	}
@@ -561,6 +624,13 @@ func (g *jsGen) nestedTypesIn(fn *jsFn, sc, codeSc *jsScope, c *jsClass, nodes .
 			mark(n.ReferencedSymbols())
 		}
 	}
+	if eval != nil {
+		for _, od := range c.nested {
+			if len(staticForms(od.Value)) > 0 {
+				mark([]string{od.Name.Name})
+			}
+		}
+	}
 	// Bound before any is emitted: they may refer to each other.
 	names := map[*ObjectDecl]string{}
 	for _, od := range c.nested {
@@ -570,7 +640,7 @@ func (g *jsGen) nestedTypesIn(fn *jsFn, sc, codeSc *jsScope, c *jsClass, nodes .
 	}
 	for _, od := range c.nested {
 		if need[od.Name.Name] {
-			g.localClass(fn, codeSc, od, names[od])
+			g.localClass(fn, codeSc, od, names[od], eval)
 		}
 	}
 }
@@ -778,8 +848,7 @@ func (g *jsGen) emitFactory(c *jsClass) string {
 		values[f.Name.Name] = js
 		fn.emit("let " + js + ";")
 	}
-	g.nestedTypes(fn, sc, c, fieldNodes(c.stored)...)
-	for _, f := range g.defaultOrder(c.stored) {
+	setField := func(f *FieldDecl) {
 		js := values[f.Name.Name]
 		if f.Value == nil {
 			if isParam[f.Name.Name] == nil {
@@ -787,7 +856,7 @@ func (g *jsGen) emitFactory(c *jsClass) string {
 			} else {
 				fn.emit(fmt.Sprintf("if (%s === undefined) %s = null;", js, js))
 			}
-			continue
+			return
 		}
 		var v string
 		lines := fn.capture(func() {
@@ -803,7 +872,7 @@ func (g *jsGen) emitFactory(c *jsClass) string {
 		}
 		if isParam[f.Name.Name] != nil && len(lines) == 0 {
 			fn.emit(fmt.Sprintf("if (%s) %s = %s;", missing, js, v))
-			continue
+			return
 		}
 		lines = append(lines, js+" = "+v+";")
 		if isParam[f.Name.Name] != nil {
@@ -813,6 +882,14 @@ func (g *jsGen) emitFactory(c *jsClass) string {
 		} else {
 			fn.emitLines(lines, 0)
 		}
+	}
+	first, rest := g.fieldsAroundTypes(c)
+	for _, f := range first {
+		setField(f)
+	}
+	g.evalTypes(fn, sc, sc, c, fieldNodes(c.stored)...)
+	for _, f := range rest {
+		setField(f)
 	}
 	args := make([]string, len(c.stored))
 	for i, f := range c.stored {
@@ -875,11 +952,28 @@ func (g *jsGen) emitNewFactory(c *jsClass, fn *jsFn, sc *jsScope, name string) s
 	// Field defaults see each other, but not the parameters.
 	fieldScope := newJSScope(typeScope)
 	values := map[string]string{}
+	first, rest := g.fieldsAroundTypes(c)
 	for _, f := range c.stored {
 		js := fn.local(f.Name.Name)
 		fieldScope.bind(f.Name.Name, js)
 		values[f.Name.Name] = js
-		fn.emit("let " + js + " = null;")
+		if g.nestedStatics(c) {
+			// Unset until computed, for the statics that read it first (see
+			// evalTypes).
+			fn.emit("let " + js + ";")
+		} else {
+			fn.emit("let " + js + " = null;")
+		}
+	}
+	setField := func(f *FieldDecl) {
+		v := "null"
+		if f.Value != nil {
+			v = g.expr(fn, fieldScope, f.Value)
+		}
+		fn.emit(values[f.Name.Name] + " = " + v + ";")
+	}
+	for _, f := range first {
+		setField(f)
 	}
 	// Parameters are declared up front.
 	fb := &FunctionBase{Args: nd.Args, BlockParam: nd.BlockParam}
@@ -899,7 +993,7 @@ func (g *jsGen) emitNewFactory(c *jsClass, fn *jsFn, sc *jsScope, name string) s
 		fn.emit("let self;")
 		letSelf = "self = " + made + ";"
 		typeCode := &jsScope{parent: typeScope, vars: map[string]*jsVar{}, class: c, self: "(self ?? " + made + ")"}
-		g.nestedTypesIn(fn, typeScope, typeCode, c, append(fieldNodes(c.stored), nd)...)
+		g.evalTypes(fn, typeScope, typeCode, c, append(fieldNodes(c.stored), nd)...)
 	}
 	if g.handles {
 		// It has no row to declare what it emits.
@@ -909,12 +1003,10 @@ func (g *jsGen) emitNewFactory(c *jsClass, fn *jsFn, sc *jsScope, name string) s
 		// As a function's: an explicit null takes the default too.
 		params = g.params(fn, paramScope, fb)
 	})
-	for _, f := range g.defaultOrder(c.stored) {
-		if f.Value == nil {
-			continue
+	for _, f := range rest {
+		if f.Value != nil || g.nestedStatics(c) {
+			setField(f)
 		}
-		v := g.expr(fn, fieldScope, f.Value)
-		fn.emit(values[f.Name.Name] + " = " + v + ";")
 	}
 	fn.class = c
 	fn.emit(letSelf)
@@ -942,17 +1034,17 @@ func (g *jsGen) emitNewFactory(c *jsClass, fn *jsFn, sc *jsScope, name string) s
 // takes the default, a constructor's included.
 func (g *jsGen) params(fn *jsFn, sc *jsScope, fb *FunctionBase) string {
 	var names []string
-	for _, a := range fb.Args {
+	bind := func(a *FieldDecl) {
 		js := fn.local(a.Name.Name)
 		v := sc.bind(a.Name.Name, js)
 		v.ref = true
-		names = append(names, js)
+		names = append(names, nullParam(js, a.GetInferredType(), a.Value))
+	}
+	for _, a := range fb.Args {
+		bind(a)
 	}
 	if fb.BlockParam != nil {
-		js := fn.local(fb.BlockParam.Name.Name)
-		v := sc.bind(fb.BlockParam.Name.Name, js)
-		v.ref = true
-		names = append(names, js)
+		bind(fb.BlockParam)
 	}
 	names = append(names, g.bindTypeParams(fn, sc, fb)...)
 	// A default sees the parameters before its own, not its own or later
@@ -969,8 +1061,7 @@ func (g *jsGen) params(fn *jsFn, sc *jsScope, fb *FunctionBase) string {
 			continue
 		}
 		if isNullLiteral(a.Value) {
-			// A null default is what a missing argument reads as anyway:
-			// undefined is null to every null check the compiler emits.
+			// What a missing argument is already (see nullParam).
 			dsc.vars[a.Name.Name] = sc.vars[a.Name.Name]
 			continue
 		}
@@ -1000,6 +1091,17 @@ func (g *jsGen) params(fn *jsFn, sc *jsScope, fb *FunctionBase) string {
 		g.defaultBlock(fn, dsc, fb.BlockParam.Value, sc.vars[fb.BlockParam.Name.Name].js)
 	}
 	return strings.Join(names, ", ")
+}
+
+// nullParam declares js, a parameter of type t with the default def, if any, in a
+// JS parameter list. One that a call may leave out, with no default but null, is
+// null then and not undefined: passed on, undefined would be an argument left out
+// again, and take the default of the field or parameter it is passed for.
+func nullParam(js string, t hm.Type, def Node) string {
+	if def == nil && isNonNull(hm.ResolveWeak(t)) || def != nil && !isNullLiteral(def) {
+		return js
+	}
+	return js + " = null"
 }
 
 // defaultBlock emits the default block def of the block parameter js, made

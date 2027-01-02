@@ -1,0 +1,103 @@
+# A nullable parameter the caller omits is null, and passing it on passes that
+# null: only a field or parameter omitted where the call is written takes its
+# default.
+type Held {
+  n: Int = 5
+}
+
+type Made {
+  n: Int
+
+  new(n: Int = 5) {
+    self.n = n
+    self
+  }
+}
+
+assert { Held.n == 5 }
+assert { Made.n == 5 }
+assert { Held(null).n == null }
+
+# Positional and named, to a type's fields and to its new().
+hold(n: Int = null): Int { Held(n).n }
+
+holdNamed(n: Int = null): Int { Held(n: n).n }
+
+plain(n: Int): Int { Held(n).n }
+
+assert { hold == null }
+assert { hold(n: null) == null }
+assert { hold(n: 1) == 1 }
+assert { holdNamed == null }
+assert { holdNamed(null) == null }
+assert { holdNamed(2) == 2 }
+assert { plain == null }
+assert { plain(3) == 3 }
+
+# new() takes its default for an explicit null too, omitted or not.
+make(n: Int = null): Int { Made(n).n }
+
+assert { make == Made(null).n }
+assert { make(n: null) == Made(null).n }
+assert { make(1) == 1 }
+
+# Through another function that omits it, or passes it on.
+again(n: Int = null): [Int]! { [hold(n), holdNamed(n: n), hold] }
+
+assert { again == [null, null, null] }
+assert { again(4) == [4, 4, null] }
+
+print([hold, hold(n: null), hold(n: 1), Held.n])
+
+# In a method, a static, a constructor and a local function.
+type Box {
+  held: Held!
+
+  new(n: Int = null) {
+    self.held = Held(n)
+    self
+  }
+
+  hold(n: Int = null): Int { Held(n).n }
+
+  self {
+    holdStatic(n: Int = null): Int { Held(n).n }
+  }
+}
+
+assert { Box.held.n == null }
+assert { Box(6).held.n == 6 }
+assert { Box(6).hold == null }
+assert { Box(6).hold(7) == 7 }
+assert { Box.holdStatic == null }
+assert { Box.holdStatic(7) == 7 }
+
+local: [Int]! {
+  let inner(n: Int = null): Int { Held(n).n }
+  [inner, inner(null), inner(8)]
+}
+
+assert { local == [null, null, 8] }
+
+# Through a reference to the function, and a block's own parameter.
+let ref = &hold
+
+assert { ref == null }
+assert { ref(9) == 9 }
+
+given(&block(n: Int): Int): Int { block }
+
+assert { given { n => Held(n).n } == null }
+
+# A block parameter takes its default for null too, passed on or not.
+type Scaled {
+  by: Int! = 2
+
+  &scale(n: Int!): Int = { n => n * 10 }
+}
+
+scaled(&scale(n: Int!): Int = null): Int { Scaled(1, scale: &scale).scale(3) }
+
+assert { Scaled.scale(3) == 30 }
+assert { scaled == 30 }
+assert { scaled { n => n + 1 } == 4 }

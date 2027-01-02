@@ -158,7 +158,7 @@ func CompileJS(ctx context.Context, path string, opts JSOptions) (string, error)
 	g := newJSGen(opts)
 	for {
 		g.host = checked.host
-		out, err := g.program(blocks, !info.IsDir())
+		out, err := g.program(blocks)
 		if g.recordTypes == g.needsTypes && g.passSites == g.needsSites && g.nameFns == g.needsNames && g.fuseBytes == g.needsFuse && g.blockExprs == g.needsExprs {
 			return out, err
 		}
@@ -192,11 +192,11 @@ type jsModule struct {
 	// deps are the native modules its files import, in the order they
 	// import them (files in name order), and load the function loading it
 	// (see emitLoad), once used.
-	deps   []*jsModule
-	load   *jsDecl
-	script bool
-	// assigned are the names that statements in the module assign: a
-	// function declared under one may be replaced by another.
+	deps []*jsModule
+	load *jsDecl
+	// assigned are the names that statements in the module assign, in a
+	// block too: a function declared under one may be replaced by another,
+	// and a constant isn't one.
 	assigned map[string]bool
 }
 
@@ -265,6 +265,12 @@ type jsDecl struct {
 	// local marks a type declared in a function, block or type body: js
 	// names its base class.
 	local bool
+	// within is the type whose body declares it, for a type declared in one,
+	// and its statics. Those are kept beside the outermost type's class, which
+	// is where naming one through the other is in scope: at the top of the
+	// program, or for a local type, where held lists them.
+	within *jsDecl
+	held   []*jsDecl
 	// schemaType is the GraphQL type of a schema declaration.
 	schemaType *introspection.Type
 }
@@ -474,13 +480,12 @@ func isNilNode(n SourceLocatable) bool {
 
 // addModule registers a module and, recursively, the native modules it
 // imports.
-func (g *jsGen) addModule(name string, files []*FileBlock, script bool) *jsModule {
+func (g *jsGen) addModule(name string, files []*FileBlock) *jsModule {
 	m := &jsModule{
-		id:     len(g.modules),
-		name:   name,
-		files:  files,
-		decls:  map[string]*jsDecl{},
-		script: script,
+		id:    len(g.modules),
+		name:  name,
+		files: files,
+		decls: map[string]*jsDecl{},
 
 		assigned: moduleAssigns(files),
 	}
@@ -547,7 +552,7 @@ func (g *jsGen) refuseProto(n Node) {
 func (g *jsGen) importedModule(n *ImportDecl) *jsModule {
 	sub, ok := g.byDang[n.dangMod]
 	if !ok {
-		sub = g.addModule(n.Name.Name, n.dangMod.blocks, false)
+		sub = g.addModule(n.Name.Name, n.dangMod.blocks)
 		g.byDang[n.dangMod] = sub
 	}
 	return sub
@@ -559,24 +564,50 @@ func (g *jsGen) importedModule(n *ImportDecl) *jsModule {
 // class emitted here, which type tests use.
 func (g *jsGen) addLocalTypes(file *jsFile, f *FileBlock) {
 	m := file.mod
+	within := map[*ObjectDecl]*jsDecl{}
+	nest := func(d *jsDecl, body *Block) {
+		for _, form := range append(slices.Clone(body.Forms), staticForms(body)...) {
+			if od, ok := form.(*ObjectDecl); ok {
+				within[od] = d
+			}
+		}
+	}
 	f.Walk(func(n Node) bool {
+		if s, ok := n.(*ScalarDecl); ok {
+			if d := g.types[s.Inferred]; d != nil {
+				nest(d, s.Value)
+			}
+			return true
+		}
 		od, ok := n.(*ObjectDecl)
 		if !ok || od.Inferred == nil {
 			return true
 		}
-		if _, top := g.types[od.Inferred]; top {
+		if d, top := g.types[od.Inferred]; top {
+			nest(d, od.Value)
 			return true
 		}
 		js := fmt.Sprintf("%s%s$L%d", m.prefix, od.Name.Name, len(g.bases))
 		g.bases = append(g.bases, fmt.Sprintf("class %s {}\n", js))
 		// Emitted where it's declared, not as a top-level declaration.
-		d := &jsDecl{mod: m, file: file, name: od.Name.Name, node: od, kind: jsDeclClass, js: js, emitted: true, local: true}
+		d := &jsDecl{mod: m, file: file, name: od.Name.Name, node: od, kind: jsDeclClass, js: js, emitted: true, local: true, within: within[od]}
 		g.types[od.Inferred] = d
+		nest(d, od.Value)
 		g.addStatics(d, od.Inferred, od.Value)
-		if d.statics != nil {
+		if st := d.statics; st != nil {
 			// Emitted with the class, per evaluation.
-			d.statics.emitted = true
-			g.bases = append(g.bases, fmt.Sprintf("class %s$B {}\n", d.statics.js))
+			st.emitted = true
+			g.bases = append(g.bases, fmt.Sprintf("class %s$B {}\n", st.js))
+			if outer := d.within; outer != nil {
+				for outer.within != nil {
+					outer = outer.within
+				}
+				if outer.local {
+					outer.held = append(outer.held, st)
+				} else {
+					g.bases = append(g.bases, fmt.Sprintf("let %s$v;\n", st.js))
+				}
+			}
 		}
 		return true
 	})
@@ -707,11 +738,11 @@ func isJSConstant(n Node) bool {
 }
 
 // program compiles the main module (and what it imports).
-func (g *jsGen) program(blocks []*FileBlock, script bool) (string, error) {
-	main := g.addModule("main", blocks, script)
+func (g *jsGen) program(blocks []*FileBlock) (string, error) {
+	main := g.addModule("main", blocks)
 	// The Dang-source prelude (Path, URL, ...) is a module every other one
 	// sees; like an import, it contributes what is used.
-	g.prelude = g.addModule("prelude", []*FileBlock{PreludeFile()}, false)
+	g.prelude = g.addModule("prelude", []*FileBlock{PreludeFile()})
 
 	// Everything the main module declares is reachable (it's the API the
 	// host calls); imported modules contribute what is used.
@@ -833,8 +864,8 @@ func (g *jsGen) emitDecl(d *jsDecl) string {
 		fn := g.newFn(nil, d.file, false)
 		v := g.expr(fn, newJSScope(nil), f.Value)
 		decl := "const"
-		if d.mod.script {
-			// A script's statements may reassign it.
+		if d.mod.assigned[d.name] {
+			// A top-level statement, or a block in one, may reassign it.
 			decl = "let"
 		}
 		return fmt.Sprintf("%s %s = %s;\n", decl, d.js, v)
@@ -910,7 +941,8 @@ func (g *jsGen) loadOf(m *jsModule) string {
 // source order, so a `let` sees the statements above it, whether or not the
 // module has any. A `let` read from above has run already, and so has one a
 // statement above assigned: the assignment sets its value, which its
-// initializer then leaves alone.
+// initializer then leaves alone. A failure is what loading it comes to from then
+// on: every import of it after that raises the same error, running nothing.
 func (g *jsGen) emitLoad(d *jsDecl) string {
 	m := d.mod
 	fn := g.newFn(nil, &jsFile{mod: m}, false)
@@ -937,8 +969,8 @@ func (g *jsGen) emitLoad(d *jsDecl) string {
 		fn.file = s.file
 		g.stmt(fn, sc, s.node)
 	}
-	return fmt.Sprintf("let %s$done = false;\nfunction %s() {\n  if (%s$done) return;\n  %s$done = true;\n%s}\n",
-		d.js, d.js, d.js, d.js, fn.body(1))
+	return fmt.Sprintf("let %s$done = false, %s$failed;\nfunction %s() {\n  if (%s$failed) throw %s$failed.error;\n  if (%s$done) return;\n  %s$done = true;\n  try {\n%s  } catch ($e) {\n    %s$failed = { error: $e };\n    throw $e;\n  }\n}\n",
+		d.js, d.js, d.js, d.js, d.js, d.js, d.js, fn.body(2), d.js)
 }
 
 func (g *jsGen) topFunction(d *jsDecl, f *FunDecl) string {

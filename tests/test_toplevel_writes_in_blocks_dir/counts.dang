@@ -1,0 +1,13 @@
+# The same as test_toplevel_writes_in_blocks, in a module's directory: its
+# files share these.
+let n = 0
+
+let seen = ["start"]
+
+let items = ["a", "b"]
+
+print(items.map { i =>
+  n += 1
+  i
+})
+print(n)

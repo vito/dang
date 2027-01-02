@@ -1243,8 +1243,10 @@ What it refuses to build, among what it can't compile yet:
 - reading a scalar declared in a type's body, or what an import there brings in,
   off a value of the type (`Report.answer`), except an imported enum, interface
   or union. An imported type's statics can be read through the type
-  (`Report.LibPoint.origin`): as in the interpreter, that is an error until the
-  import has run, as it does when a `Report` is made
+  (`Report.LibPoint.origin`): as in the interpreter, that is an error until
+  something has imported the module: making a `Report` does, and so does an
+  import at the top level of any of the program's files, which loads it before
+  the program's own code runs
 - a `@js` binding that emits: JavaScript has no way to
 - YAML's and TOML's encoding and decoding, an Int literal past 2^53, and a
   member named `__proto__`

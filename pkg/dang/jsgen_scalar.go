@@ -62,7 +62,7 @@ func (g *jsGen) addStatics(owner *jsDecl, t *Type, body *Block) {
 	if len(forms) == 0 || t == nil {
 		return
 	}
-	st := &jsDecl{mod: owner.mod, file: owner.file, name: owner.name, kind: jsDeclStatics, js: owner.js + "$statics"}
+	st := &jsDecl{mod: owner.mod, file: owner.file, name: owner.name, kind: jsDeclStatics, js: owner.js + "$statics", within: owner.within}
 	c := &jsClass{decl: st, methods: map[string]*FunDecl{}, meta: t.MetaType()}
 	for _, form := range forms {
 		f, ok := form.(*FieldDecl)
@@ -305,6 +305,11 @@ func (g *jsGen) emitScalarMethod(d *jsDecl) string {
 // emitStatics emits a type's statics: their class, and the function
 // returning the namespace, which initializes it on first use. The stored
 // fields are computed in dependency order, seeing the namespace as self.
+//
+// For a type declared in another's body, the function computes them each time
+// that body is evaluated, once the outer type's constructor calls it: what reads
+// them reads the latest ones whole (see staticsRef), as the interpreter keeps
+// them with the type (see evalStatics).
 func (g *jsGen) emitStatics(d *jsDecl) string {
 	c := d.class
 	cls := d.js + "$C"
@@ -356,22 +361,35 @@ func (g *jsGen) emitStatics(d *jsDecl) string {
 	// The namespace is set before its fields are computed, so that they may
 	// reach it (Type.member) as they would in the interpreter; a failure
 	// leaves it unset.
-	fn.emit(fmt.Sprintf("let self = %s$v = new %s();", d.js, cls))
+	if d.within != nil {
+		fn.emit(fmt.Sprintf("let self = new %s();", cls))
+	} else {
+		fn.emit(fmt.Sprintf("let self = %s$v = new %s();", d.js, cls))
+	}
 	g.loadImports(fn, c)
+	compute := func(fields []*FieldDecl) {
+		for _, f := range fields {
+			fn.emit("self" + jsMember(f.Name.Name) + " = null;")
+		}
+		for _, f := range fields {
+			if f.Value == nil {
+				continue
+			}
+			v := g.expr(fn, sc, f.Value)
+			fn.emit("self" + jsMember(f.Name.Name) + " = " + v + ";")
+		}
+	}
+	first, rest := g.fieldsAroundTypes(c)
+	compute(first)
 	if len(c.nested) > 0 {
 		// The types declared among them see the namespace (see localClass).
 		fn.emit("self.$init = self;")
-		g.nestedTypes(fn, sc, c, fieldNodes(c.stored)...)
+		g.evalTypes(fn, sc, sc, c, fieldNodes(c.stored)...)
 	}
-	for _, f := range c.stored {
-		fn.emit("self" + jsMember(f.Name.Name) + " = null;")
-	}
-	for _, f := range g.defaultOrder(c.stored) {
-		if f.Value == nil {
-			continue
-		}
-		v := g.expr(fn, sc, f.Value)
-		fn.emit("self" + jsMember(f.Name.Name) + " = " + v + ";")
+	compute(rest)
+	if d.within != nil {
+		fmt.Fprintf(&b, "function %s() {\n%s  %s$v = self;\n}\n", d.js, fn.body(1), d.js)
+		return b.String()
 	}
 	fmt.Fprintf(&b, "let %s$v;\nfunction %s() {\n  if (%s$v === undefined) {\n    try {\n%s    } catch ($e) {\n      %s$v = undefined;\n      throw $e;\n    }\n  }\n  return %s$v;\n}\n",
 		d.js, d.js, d.js, fn.body(3), d.js, d.js)

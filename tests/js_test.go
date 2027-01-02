@@ -465,6 +465,100 @@ func TestJSRefusesBodyNames(t *testing.T) {
 	}
 }
 
+// TestJSRefusesNestedFragments: an inline fragment nested in a selection off an
+// import of native Dang doesn't compile, as off any value: the interpreter fails
+// on it. What it does select, it selects in JS too.
+func TestJSRefusesNestedFragments(t *testing.T) {
+	const lib = `interface Node { n: Int! }
+
+type Leaf implements Node { n: Int! }
+
+type Branch implements Node {
+  n: Int!
+
+  kid: Either!
+}
+
+union Either = Leaf | Branch
+
+either: Either! { Leaf(3) }
+
+node: Node! { Leaf(4) }
+
+nodes: [Node!]! { [Leaf(1), Branch(2, Leaf(9))] }
+
+of(n: Int!): Either! {
+  if (n > 5) {
+    Branch(n, Leaf(1))
+  } else {
+    Leaf(n)
+  }
+}
+`
+	const refused = "nested inline fragments (... on T) on values are not supported"
+	node, _ := exec.LookPath("node")
+	// refused is where, or empty for one that runs and prints want.
+	for name, tc := range map[string]struct{ src, refused, want string }{
+		"union":             {"import Lib\n\nprint(Lib.{{either.{{... on Leaf {{n}}}}}})\n", "main.dang:3:20", ""},
+		"interface":         {"import Lib\n\nprint(Lib.{{node.{{... on Leaf {{n}}}}}})\n", "main.dang:3:18", ""},
+		"by another name":   {"import Alias\n\nprint(Alias.{{either.{{... on Leaf {{n}}}}}})\n", "main.dang:3:22", ""},
+		"list, among more":  {"import Lib\n\nprint(Lib.{{either, node.{{n}}, nodes.{{... on Leaf {{n}}}}}})\n", "main.dang:3:39", ""},
+		"renamed, a call":   {"import Lib\n\nprint(Lib.{{small: of(2).{{... on Leaf {{n}}}}}})\n", "main.dang:3:26", ""},
+		"in a block":        {"f: String! {\n  import Lib\n  toString(Lib.{{either.{{... on Leaf {{n}}}}}})\n}\n\nprint(f)\n", "main.dang:3:25", ""},
+		"deeper":            {"import Lib\n\ntype Tree {\n  top: Lib.Either!\n}\n\nprint({{t: Tree(Lib.either)}}.{{t.{{top.{{... on Leaf {{n}}}}}}}})\n", "main.dang:7:41", ""},
+		"direct":            {"import Lib\n\nprint(Lib.either.{{... on Leaf {{n}}}})\nprint(Lib.of(7).{{... on Leaf {{n}}, ... on Branch {{n}}}})\n", "", "{{n: 3}}\n{{n: 7}}\n"},
+		"direct, in a list": {"import Lib\n\nprint(Lib.nodes.{{... on Leaf {{n}}}})\n", "", "[{{n: 1}}, null]\n"},
+		"nested fields":     {"import Alias\n\nprint(Alias.{{big: of(9), node.{{n}}, nodes.{{n}}}})\n", "", "{{big: Branch(n: 9, kid: Leaf(n: 1)), node: {{n: 4}}, nodes: [{{n: 1}}, {{n: 2}}]}}\n"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			ctx := context.Background()
+			dir := t.TempDir()
+			for name, content := range map[string]string{
+				"dang.toml":     "[imports.Lib]\npath = \"./lib\"\n\n[imports.Alias]\npath = \"./lib\"\n",
+				"lib/tree.dang": lib,
+				"main.dang":     tc.src,
+			} {
+				file := filepath.Join(dir, name)
+				if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(file, []byte(content), 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			file := filepath.Join(dir, "main.dang")
+			var got bytes.Buffer
+			runErr := dang.RunFile(ioctx.StdoutToContext(ctx, &got), file, false)
+			js, err := dang.CompileJS(ctx, file, dang.JSOptions{})
+			if tc.refused != "" {
+				if runErr == nil {
+					t.Errorf("the interpreter runs it, printing %q: it needs no refusal", got.String())
+				}
+				if want := tc.refused + ": " + refused; err == nil || !strings.Contains(err.Error(), want) {
+					t.Fatalf("want it refused with %q, got %v", want, err)
+				}
+				return
+			}
+			if runErr != nil || got.String() != tc.want {
+				t.Fatalf("interpreter: want %q, got %q, %v", tc.want, got.String(), runErr)
+			}
+			if err != nil {
+				t.Fatalf("compiling to JS: %v", err)
+			}
+			if node == "" {
+				t.Skip("node is not installed")
+			}
+			bundle := filepath.Join(dir, "main.js")
+			if err := os.WriteFile(bundle, []byte(js), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			if out, err := exec.Command(node, bundle).CombinedOutput(); err != nil || string(out) != tc.want {
+				t.Fatalf("js: want %q, got %q, %v", tc.want, out, err)
+			}
+		})
+	}
+}
+
 // TestJSRefusesProto: a member named __proto__, which in JS is what an object
 // inherits from, doesn't compile, wherever it is named.
 func TestJSRefusesProto(t *testing.T) {

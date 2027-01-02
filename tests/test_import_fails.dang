@@ -1,0 +1,79 @@
+# A module that raises as it loads: every import of it raises that error, which
+# is remembered, and none runs it again or goes on with what it had loaded.
+type Direct {
+  import Fails
+
+  x: Int! = 1
+}
+
+# The same module by another name.
+type Alias {
+  import AlsoFails
+
+  x: Int! = 1
+}
+
+# Through a module that imports it.
+type Through {
+  import NeedsFails
+
+  x: Int! = 1
+}
+
+inBlock: Int! {
+  import Fails
+  answer
+}
+
+# What reading gives, or the error it raises, whole.
+said(&read: Int!): String! {
+  toString(read) rescue {
+    e: Error! => toString(e)
+  }
+}
+
+let boom = "FailsError(message: \"boom\", code: 7)"
+
+# It prints that it is loading, once.
+print("first")
+print(said { Direct.x })
+print("again")
+print(said { Direct.x })
+assert { said { Direct(5).x } == boom }
+assert { said { Alias.x } == boom }
+assert { said { Alias.x } == boom }
+assert { said { Through.x } == boom }
+assert { said { Through.x } == boom }
+assert { said { inBlock } == boom }
+assert { said { inBlock } == boom }
+assert { [1, 2].map { i => said { Direct.x } } == [boom, boom] }
+
+# In what a handler is around, too.
+type Note {
+  text: String!
+}
+
+noted: String! emits Note! {
+  emit Note("before")
+  said { Direct.x }
+}
+
+let notes: [String!]! = []
+
+print(noted handle {
+  n: Note! => notes += [n.text]
+})
+assert { notes == ["before"] }
+
+# One that loads is shared, and runs once.
+type Loaded {
+  import Util
+
+  x: Int! = 1
+
+  count: Int! { Util.count }
+}
+
+assert { Loaded.x == 1 }
+assert { Loaded.count == 0 }
+assert { said { Loaded.x } == "1" }

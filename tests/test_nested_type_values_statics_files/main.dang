@@ -1,0 +1,14 @@
+# As test_nested_type_values_statics, but another file of the program imports Lib
+# at its top level, which loads it before any of the program's own code runs: the
+# statics are there from the start, with no Report made.
+type Report {
+  import Lib
+
+  x: Int! = 1
+}
+
+print(Report.LibPoint.origin)
+assert { Report.LibTag.sep == "-" }
+assert { Report.Lib.LibTag.sep == "-" }
+assert { toString(Report.LibPoint.origin) == "LibPoint(x: 0, y: 0)" }
+assert { Report.LibLamp.label(60) == "60W" }
