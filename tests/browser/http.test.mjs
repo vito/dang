@@ -129,9 +129,9 @@ function hold(then = ({ work, reply }) => reply(work())) {
 
 // lab sends the request its input holds, and shows what came of each, in order.
 const lab = {
-  "dang.toml": `[imports.Http]\npath = "${DEMOS}/http"\n`,
+  "dang.toml": `[imports.HTTP]\npath = "${DEMOS}/http"\n`,
   "main.dang": `import HTML
-import Http
+import HTTP
 import Web
 
 type Ask {
@@ -139,7 +139,7 @@ type Ask {
   method: String! = "GET"
   path: String! = "/api/x"
   query: Map[[String!]!]! = [:]
-  bodyJSON: String! = "{}"
+  bodyJson: String! = "{}"
   # A note to post instead, its title.
   note: String = null
   timeoutMs: Int! = 20000
@@ -149,7 +149,7 @@ type Ask {
   idAs: String! = ""
 }
 let item(id: String!): Cmd[Response!] {
-  if (id == "") { null } else { Http.get(URL("/api/x").appendPath([id]).escapedPath) }
+  if (id == "") { null } else { HTTP.get(URL("/api/x").appendPath([id]).escapedPath) }
 }
 type Numbered { id: Int! }
 type Named { id: String! }
@@ -182,7 +182,7 @@ type Note {
 }
 let noting(note: Note!): Cmd[Response!]! {
   let spots = note.spots.map { s => {{x: s.x, y: s.y}} }
-  Http.post("/api/x", bodyJSON: JSON.encode({{title: note.title, in: {{spots, tags: note.tags}}}}))
+  HTTP.post("/api/x", bodyJson: JSON.encode({{title: note.title, in: {{spots, tags: note.tags}}}}))
 }
 
 type Lab implements Component[Msg!] {
@@ -198,9 +198,9 @@ type Lab implements Component[Msg!] {
         } else if (id != null) {
           item(id)
         } else if (ask.method == "GET") {
-          Http.get(ask.path, query: ask.query, timeoutMs: ask.timeoutMs)
+          HTTP.get(ask.path, query: ask.query, timeoutMs: ask.timeoutMs)
         } else {
-          Http.post(ask.path, bodyJSON: ask.bodyJSON, timeoutMs: ask.timeoutMs)
+          HTTP.post(ask.path, bodyJson: ask.bodyJson, timeoutMs: ask.timeoutMs)
         }
         if (request == null) {
           rows += ["\${ask.n} no id"]
@@ -872,7 +872,7 @@ for (const mode of ["static", "own", "js", "server"]) {
         await busy("POST");
         // What isn't sent for another reason takes no place, nor gives one.
         assert.match(await came(await send({ path: "/api/../x" })), /RequestError: the path/);
-        assert.match(await came(await send({ method: "POST", bodyJSON: "{" })), /RequestError: bodyJSON/);
+        assert.match(await came(await send({ method: "POST", bodyJson: "{" })), /RequestError: bodyJson/);
         await busy("POST");
         assert.equal(it.open, 4);
         for (const res of all) end(res);
@@ -947,18 +947,18 @@ for (const mode of ["static", "own", "js", "server"]) {
       const texts = [
         ' {"b" : 1.50, "a": 12345678901234567890, "b": 1e999,\n\t"c": "\\u00e9é</script>\u2028\\/"}\n', '[ ]', '"text"', '"{\\"a\\":1}"', "-0.0", "null",
       ];
-      for (const [n, bodyJSON] of texts.entries()) {
-        await ask({ method: "POST", bodyJSON });
+      for (const [n, bodyJson] of texts.entries()) {
+        await ask({ method: "POST", bodyJson });
         assert.equal(it.sends.length, n + 1);
-        assert.equal(it.sends[n].body, bodyJSON);
+        assert.equal(it.sends[n].body, bodyJson);
         assert.equal(it.sends[n].type, "application/json");
       }
     });
 
     test("sends nothing that isn't JSON, and says none of it", async (t) => {
       await start(t);
-      for (const bodyJSON of ["", " ", "s3cret", "{", '{"a": 1,}', "{'a': 1}", '{"a": 1} {}', "NaN", "undefined", "\ufeff{}", '"a\nb"', "Note(title: 1)"]) {
-        assert.equal(await ask({ method: "POST", bodyJSON }), "RequestError: bodyJSON must be JSON text", bodyJSON);
+      for (const bodyJson of ["", " ", "s3cret", "{", '{"a": 1,}', "{'a': 1}", '{"a": 1} {}', "NaN", "undefined", "\ufeff{}", '"a\nb"', "Note(title: 1)"]) {
+        assert.equal(await ask({ method: "POST", bodyJson }), "RequestError: bodyJson must be JSON text", bodyJson);
       }
       await settle(page);
       assert.deepEqual(it.sends, []);
@@ -1019,7 +1019,7 @@ for (const mode of ["static", "own", "js", "server"]) {
       // Closing a request undoes nothing, nor stops what is yet to be done.
       let work;
       it.always = (asked) => ({ work } = asked);
-      assert.match(await ask({ method: "POST", path: "/api/sightings", timeoutMs: 100, bodyJSON: '{"key": "k", "species": "Coot", "place": "pond"}' }), /^TimeoutError/);
+      assert.match(await ask({ method: "POST", path: "/api/sightings", timeoutMs: 100, bodyJson: '{"key": "k", "species": "Coot", "place": "pond"}' }), /^TimeoutError/);
       await until(() => it.sends.at(-1).cut, "closed the request");
       assert.equal(it.commits().length, 0);
       work();

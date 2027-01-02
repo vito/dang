@@ -495,7 +495,7 @@ beside your app, and import them:
 [sightings]: https://github.com/vito/dang/tree/main/demos/web/sightings
 
 ```toml
-[imports.Http]
+[imports.HTTP]
 path = "../http"
 ```
 
@@ -504,7 +504,7 @@ type Listing { sightings: [Sighting!]!; warnings: [String!]! }
 
 # The path is fixed here, and what is typed only fills in the query.
 let fetching(places: [String!]!): Cmd[Response!]! {
-  Http.get("/api/sightings", query: ["place": places])
+  HTTP.get("/api/sightings", query: ["place": places])
 }
 
 let read(attempt: Int!, res: Response!): Msg! {
@@ -520,9 +520,9 @@ let read(attempt: Int!, res: Response!): Msg! {
 emit fetching(places).map { res => read(attempt, res) }.rescuing { e => NotListed(attempt, why(e)) }
 ```
 
-- `Http.get(path, query:, timeoutMs:)` sends each value of `query`, encoded, a
-  name's several in order. `Http.post(path, bodyJSON:, timeoutMs:)` sends
-  `bodyJSON`, JSON text, as it is written (see below).
+- `HTTP.get(path, query:, timeoutMs:)` sends each value of `query`, encoded, a
+  name's several in order. `HTTP.post(path, bodyJson:, timeoutMs:)` sends
+  `bodyJson`, JSON text, as it is written (see below).
 - **The page sends it, to its own origin,** with its cookies, also with
   `--server`: the server asks for nothing itself, and can add no credentials.
   `path` starts with `/`, wherever the app is, and has to be written as it is
@@ -541,7 +541,7 @@ let item(id: String!): Cmd[Response!] {
   if (id == "") {
     null
   } else {
-    Http.get(URL("/api/items").appendPath([id]).escapedPath)
+    HTTP.get(URL("/api/items").appendPath([id]).escapedPath)
   }
 }
 ```
@@ -562,7 +562,7 @@ service needs, and encodes a record of it:
 
 ```dang
 let posting(key: String!, species: String!, place: String!): Cmd[Response!]! {
-  Http.post("/api/sightings", bodyJSON: JSON.encode({{key, species, place}}))
+  HTTP.post("/api/sightings", bodyJson: JSON.encode({{key, species, place}}))
 }
 ```
 
@@ -576,7 +576,7 @@ What comes of a request is one of three things, which `why` can tell apart:
 | | In | Is |
 |---|---|---|
 | The service answered, whatever its status | `map` | a `Response`: `status`, `statusText` (empty over HTTP/2) and `body`, its text, `""` if it had none |
-| No whole response came | `rescuing` | a `HostError`, whose `name` is `NetworkError` (none, or it was cut off), `TimeoutError` (not all of it within `timeoutMs`, 30 seconds unless given) or `RedirectError`. `RequestError` is a path or a timeout it doesn't take, a `bodyJSON` that isn't JSON, or a page that is busy: nothing was sent, nor will be |
+| No whole response came | `rescuing` | a `HostError`, whose `name` is `NetworkError` (none, or it was cut off), `TimeoutError` (not all of it within `timeoutMs`, 30 seconds unless given) or `RedirectError`. `RequestError` is a path or a timeout it doesn't take, a `bodyJson` that isn't JSON, or a page that is busy: nothing was sent, nor will be |
 | The body isn't what it should be | `rescuing`, if `map` decodes it | an error of `JSON.decode`'s, no `HostError` (but see above for large numbers) |
 
 So look at the status before decoding: a proxy's 502 is seldom JSON.
@@ -712,7 +712,7 @@ type Search implements Component[Msg!] {
       s: Start! => { emit Page.here.map { h => Arrived(h) } }
       a: Arrived! => {
         here = a.here
-        emit Http.get("/api/sightings", query: ["place": [a.here.param("place") ?? ""]]).map { … }
+        emit HTTP.get("/api/sightings", query: ["place": [a.here.param("place") ?? ""]]).map { … }
       }
       # …
     }

@@ -1,12 +1,12 @@
 import Birds
-import Http
+import HTTP
 import Web
 
-# The Http library and the app using it, with the page and its service played
+# The HTTP library and the app using it, with the page and its service played
 # here: tests/browser/http.test.mjs has them for real.
 
 # What a request asks of the page. None of them waits for a view.
-let got = Http.get(
+let got = HTTP.get(
   "/api/x",
   query: ["b": ["1", "", "&"], "a": ["2"], "none": []],
   timeoutMs: 5,
@@ -15,9 +15,9 @@ assert { got.name == "get" and !got.rendered and got.answers }
 assert {
   got.args == '{"path":"/api/x","query":[["b","1"],["b",""],["b","\u0026"],["a","2"]],"timeoutMs":5}'
 }
-let posted = Http.post("/api/x", bodyJSON: '{"n": 1}')
+let posted = HTTP.post("/api/x", bodyJson: '{"n": 1}')
 assert { posted.name == "post" and !posted.rendered }
-assert { posted.args == '{"path":"/api/x","bodyJSON":"{\"n\": 1}","timeoutMs":30000}' }
+assert { posted.args == '{"path":"/api/x","bodyJson":"{\"n\": 1}","timeoutMs":30000}' }
 
 # A response is an answer whatever its status; no response is an error; and what
 # can't be decoded is another.
@@ -26,7 +26,7 @@ let answered(status: Int!, text: String!, body: String!): String! {
 }
 
 type Count { n: Int! }
-let counted = Http
+let counted = HTTP
   .get("/api/x")
   .map { res =>
     if (res.status == 200) {
@@ -89,12 +89,12 @@ let typed = shown.dispatch(Birds.TypedSpecies("Coot")).dispatch(
 let saving = typed.dispatch(Birds.Save)
 assert { saving.sent.map { s => s.cmd.name } == ["post"] }
 assert { saving.dispatch(Birds.Save).sent.isEmpty }
-type Sent { path: String!; bodyJSON: String! }
+type Sent { path: String!; bodyJson: String! }
 type Body { key: String!; species: String!; place: String! }
 
 let body(args: String!): Body! {
   let sent: Sent! = JSON.decode(args)
-  JSON.decode(sent.bodyJSON, strict: true)
+  JSON.decode(sent.bodyJson, strict: true)
 }
 
 let key = body(saving.sent[0]!.cmd.args).key
