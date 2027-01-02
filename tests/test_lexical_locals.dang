@@ -419,4 +419,22 @@ beforeConflict: String! {
 
 assert { beforeConflict == "CHECKBOXCHECKBOXTEXT" }
 
+# Bare and qualified spreads evaluate their arguments in the same
+# declaration scope, not the caller's, even after another import.
+importedFragment(count: Int!): [Int!]! {
+  import Two
+  let read: Int! { Post.{{...Short}}.excerpt }
+  let first = read
+  import Two
+  let nested = {
+    let count = "caller"
+    import Two
+    Post.{{...Short}}.excerpt
+  }
+  [first, read, Post.{{...Two.Short}}.excerpt, nested, count]
+}
+
+assert { importedFragment(1) == [42, 42, 42, 42, 1] }
+assert { importedFragment(2) == [42, 42, 42, 42, 2] }
+
 print("lexical locals passed")

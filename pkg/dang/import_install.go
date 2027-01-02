@@ -42,6 +42,21 @@ func (i *ImportDecl) planBlockImport(frame TypeScope) error {
 		}
 		bindings[name] = b
 	}
+	// A fragment is installed as a type, not a value scheme. Its
+	// arguments still need the exporting module's declaration scope.
+	// The hidden export is already keyed by declaration identity; keep
+	// that key so spreadOrigin.scope finds the original fragmentValue.
+	for name, typ := range frame.NamedTypes() {
+		alias, ok := typ.(*Type)
+		if !ok || alias.fragment == nil {
+			continue
+		}
+		origin, _ := frame.LocalTypeOrigin(name)
+		if origin.IsUnqualifiedImport() && len(origin.ImportNames) == 1 {
+			key := fragmentValueName(alias.fragment)
+			bindings[key] = blockImportBinding{slot: key}
+		}
+	}
 	i.blockBindings = bindings
 	return nil
 }
