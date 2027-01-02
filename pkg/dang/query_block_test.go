@@ -738,6 +738,80 @@ print(T.add)`})
 	require.Equal(t, map[string]any{"v0": "Ada"}, answer.requests[0].Variables)
 }
 
+// Describing an operation must not execute another one through the arguments
+// of a native selection, including fields contributed by a named fragment.
+func TestOperationExpandedArguments(t *testing.T) {
+	schema, err := SchemaFromSDL(`schema { query: Query mutation: RootMutation }
+type Query { hello: String! echo(name: String!): String! }
+type RootMutation { create(name: String!): User! }
+type User { id: String! }`, "api.graphqls")
+	require.NoError(t, err)
+	const pre = `import Api
+type T { import Api }
+type P { say(n: String!): String! { n } }
+type Wrapper { inner: P! = P }
+`
+	for _, op := range []struct{ name, expr, execute, doc, reply string }{
+		{"query", `GraphQL.query { echo(name: ARG) }`, "run", `query Query($v0: String!) { f0: echo(name: $v0) }`, `{"f0":"Ada"}`},
+		{"mutation", `GraphQL.mutation { RootMutation.create(name: ARG).id }`, "send", `mutation Mutation($v0: String!) { f0: create(name: $v0) { id } }`, `{"f0":{"id":"created"}}`},
+	} {
+		for name, read := range map[string]string{"query": `T.hello`, "mutation": `RootMutation.create(name: "Joe").id`} {
+			for form, arg := range map[string]string{
+				"inline": `P.{{say(` + read + `)}}.say`,
+				"spread": `P.{{...Args}}.say`,
+				"nested": `Wrapper.{{inner.{{...More}}}}.inner.say`,
+			} {
+				t.Run(op.name+"/"+name+"/"+form, func(t *testing.T) {
+					src := pre
+					if form != "inline" {
+						src += `fragment Args on P {{say(` + read + `)}}
+fragment More on P {{...Args}}
+`
+					}
+					src += `print(` + strings.Replace(op.expr, "ARG", arg, 1) + `.document)`
+					path := filepath.Join(writeFiles(t, map[string]string{"main.dang": src}), "main.dang")
+					client := &scriptClient{handle: func(context.Context, string) (any, error) {
+						return map[string]any{"hello": "read", "create": map[string]string{"id": "written"}}, nil
+					}}
+					ctx := ContextWithImportConfigs(context.Background(), ImportConfig{Name: "Api", Schema: schema, Client: client})
+					for _, target := range []Target{"", TargetWeb} {
+						err := RunFile(ContextOverridingTarget(ctx, target), path, false)
+						require.Empty(t, client.sent(), "target %q", target)
+						want := "an argument is evaluated where the " + op.name
+						if target == TargetWeb && name == "mutation" && form != "inline" {
+							// Already refused at the fragment declaration on Web.
+							want = "cannot use GraphQL.Mutation[String!]! as String!"
+						}
+						require.ErrorContains(t, err, want, "target %q", target)
+						if target == TargetWeb {
+							_, err = CompileJS(ctx, path, JSOptions{})
+							require.ErrorContains(t, err, want)
+							require.Empty(t, client.sent())
+						}
+					}
+				})
+			}
+		}
+		t.Run(op.name+"/data", func(t *testing.T) {
+			client := &cannedClient{data: map[string]string{op.doc: op.reply}}
+			ctx := ContextWithImportConfigs(context.Background(), ImportConfig{Name: "Api", Schema: schema, Client: client})
+			src := pre + `type Data { hello: String! = "Ada" }
+fragment Args on P {{say(Data.hello)}}
+fragment More on P {{...Args}}
+let op = ` + strings.Replace(op.expr, "ARG", `Wrapper.{{inner.{{...More}}}}.inner.say`, 1) + "\n"
+			dir := writeFiles(t, map[string]string{"main.dang": src + `print(op.document)`})
+			for _, target := range []Target{"", TargetWeb} {
+				require.Equal(t, op.doc, runMain(ContextOverridingTarget(ctx, target), t, dir))
+				require.Empty(t, client.requests)
+			}
+			dir = writeFiles(t, map[string]string{"main.dang": src + `print(GraphQL.` + op.execute + `(op))`})
+			runMain(ctx, t, dir)
+			require.Len(t, client.requests, 1)
+			require.Equal(t, map[string]any{"v0": "Ada"}, client.requests[0].Variables)
+		})
+	}
+}
+
 // What a block does take, an input of data and a literal null or [], is
 // described without a request and sent in one, and an ordinary call takes an
 // input holding a handle, whose ID it fetches.

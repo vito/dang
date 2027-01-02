@@ -3470,6 +3470,11 @@ func (o *ObjectSelection) inferFieldType(ctx context.Context, field *FieldSelect
 		}
 		field.InferredCall = funCall
 		o.gqlMember = o.gqlMember || readsGraphQL(funCall)
+		// The operation's source walk sees a spread, not its arguments.
+		// Inspect them here, inferred with the fragment's bindings.
+		if field.origin != nil && !o.gqlMember {
+			o.gqlMember = graphQLRefIn(funCall) != nil
+		}
 	} else {
 		// No arguments - use symbol directly as before. The name is the
 		// receiver's field, not one in scope, so no type body's field-default
