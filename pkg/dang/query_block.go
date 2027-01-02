@@ -663,13 +663,11 @@ func (b *queryBuilder) useImport(n SourceLocatable, query *Type) error {
 	if b.plan.api == "" {
 		b.plan.api = api
 		b.plan.schema = schema
-		if frame, ok := typeBindingFrame(b.env, api).(*Type); ok {
-			b.plan.types, _ = frame.LocalNamedType(api)
-			b.plan.graphqlSlot = frame.graphqlSlots[api]
-		}
-		if b.plan.graphqlSlot == "" || importQueryRoot(b.plan.types) != query {
+		imp, ok := lookupGraphQLImport(b.env, query)
+		if !ok {
 			return queryError(n, "the GraphQL import %s isn't in scope", api)
 		}
+		b.plan.types, b.plan.graphqlSlot = imp.types, imp.slot
 		return nil
 	}
 	if b.plan.api != api || b.plan.schema != schema {

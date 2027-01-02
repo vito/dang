@@ -2580,7 +2580,7 @@ func (i *ImportDecl) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (h
 		if typeScope, ok := env.(TypeScope); ok {
 			installImportedTypeScope(typeScope, i.Name.Name, i.inferred, locallyDeclared(ctx))
 			if i.schema != nil {
-				i.graphqlSlot = registerGraphQLSlot(typeScope, i.Name.Name, i.graphqlSlot)
+				i.graphqlSlot = registerGraphQLSlot(typeScope, i.inferred, i.graphqlSlot)
 			}
 			if blockImportDecl(typeScope) == i {
 				if err := i.planBlockImport(envFrame(env)); err != nil {

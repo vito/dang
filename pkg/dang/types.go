@@ -156,18 +156,6 @@ func (t *NamedTypeNode) resolve(ctx context.Context, env hm.Env, fresh hm.Freshe
 // in env resolves to, when more than one does. The scope whose own type of
 // that name the lookup finds decides, so a declaration shadows the imports.
 func typeConflicts(env hm.Env, name string) []string {
-	switch frame := typeBindingFrame(env, name).(type) {
-	case *Type:
-		origin, _ := frame.LocalTypeOrigin(name)
-		return origin.ConflictingImports()
-	case TypeScope:
-		return frame.CheckTypeConflict(name)
-	}
-	return nil
-}
-
-// typeBindingFrame follows NamedType, independently of value shadows.
-func typeBindingFrame(env hm.Env, name string) TypeScope {
 	for env != nil {
 		switch e := env.(type) {
 		case *OverlayTypeScope:
@@ -178,11 +166,15 @@ func typeBindingFrame(env hm.Env, name string) TypeScope {
 			}
 		case *Type:
 			if _, found := e.LocalNamedType(name); found {
-				return e
+				origin, _ := e.LocalTypeOrigin(name)
+				return origin.ConflictingImports()
+			}
+			if e.Parent == nil {
+				return nil
 			}
 			env = e.Parent
 		case TypeScope:
-			return e
+			return e.CheckTypeConflict(name)
 		default:
 			return nil
 		}

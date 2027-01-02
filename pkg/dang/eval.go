@@ -662,8 +662,9 @@ func BuildScopesFromImports(name string, configs []ImportConfig) (TypeScope, Val
 			continue
 		}
 		importValueScope := ValueScopeFromSchema(schemaModule, config.Client, config.Schema)
-		slot := registerGraphQLSlot(typeScope, config.Name, "")
-		valueScope.Bind(slot, importValueScope, importedBindingVisibility)
+		if slot := registerGraphQLSlot(typeScope, schemaModule, ""); slot != "" {
+			valueScope.Bind(slot, importValueScope, importedBindingVisibility)
+		}
 		installImportedValueScope(valueScope, config.Name, importValueScope, nil)
 	}
 

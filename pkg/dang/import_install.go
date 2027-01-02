@@ -61,18 +61,54 @@ func (i *ImportDecl) planBlockImport(frame TypeScope) error {
 	return nil
 }
 
-// registerGraphQLSlot pairs an operation with the namespace installed by
-// this import, even when a parameter hides the namespace's public name.
-// The slot holds the invocation's exports, not a cached client.
-func registerGraphQLSlot(scope TypeScope, name, slot string) string {
+// A checked GraphQL import pairs the types used for decoding with a
+// private slot holding this invocation's namespace, not a cached client.
+type graphqlImport struct {
+	types TypeScope
+	slot  string
+}
+
+func registerGraphQLSlot(scope, namespace TypeScope, slot string) string {
+	frame, ok := envFrame(scope).(*Type)
+	query := importQueryRoot(namespace)
+	if !ok || query == nil {
+		return ""
+	}
 	if slot == "" {
 		slot = fmt.Sprintf("$graphql.%d", nextLocal.Add(1))
 	}
-	if frame, ok := envFrame(scope).(*Type); ok {
-		setIn(&frame.graphqlSlots, name, slot)
-		return slot
+	setIn(&frame.graphqlImports, query, graphqlImport{namespace, slot})
+	// In a type body the private namespace, like its visible name, is
+	// scope only, not a stored field to encode (see isScopeName).
+	frame.SetValueOrigin(slot, ImportedBindingOrigin(query.Qualifier, true))
+	return slot
+}
+
+// Follow the checked root through the lexical frames. A type or parameter
+// may hide the namespace's spelling without hiding the imported fields.
+func lookupGraphQLImport(env hm.Env, query *Type) (graphqlImport, bool) {
+	for env != nil {
+		switch e := env.(type) {
+		case *OverlayTypeScope:
+			if imp, ok := lookupGraphQLImport(e.primary, query); ok {
+				return imp, true
+			}
+			env = e.lexical
+		case *Type:
+			e = e.Origin()
+			if imp, ok := e.graphqlImports[query]; ok {
+				return imp, true
+			}
+			if e.extends != nil {
+				env = e.extends.receiver
+			} else {
+				env = e.Parent
+			}
+		default:
+			return graphqlImport{}, false
+		}
 	}
-	return ""
+	return graphqlImport{}, false
 }
 
 // installValues replays the checked plan without consulting outer names.

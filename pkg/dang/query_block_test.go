@@ -410,6 +410,23 @@ print(f)`})
 	}
 }
 
+// The namespace needed to send from a method isn't a data field.
+func TestTypeBodyImportClient(t *testing.T) {
+	schema, err := SchemaFromSDL(`type Query { hello: String! }`, "api.graphqls")
+	require.NoError(t, err)
+	client := &cannedClient{data: map[string]string{`query Query { f0: hello }`: `{"f0":"ok"}`}}
+	ctx := ContextWithImportConfigs(context.Background(), ImportConfig{Name: "Api", Schema: schema, Client: client})
+	dir := writeFiles(t, map[string]string{"main.dang": `type T {
+  import Api
+  n: Int! = 1
+  ask: String! { GraphQL.run(GraphQL.query { hello }) }
+}
+print(JSON.encode(T))
+print(T.ask)`})
+	require.Equal(t, "{\"n\":1}\nok", runMain(ctx, t, dir))
+	require.Len(t, client.requests, 1)
+}
+
 // Reusing one checked plan (and its schema types) must not reuse its
 // first client's namespace, or retain a client from preparation.
 func TestPreparedBlockImportClients(t *testing.T) {
@@ -419,7 +436,14 @@ func TestPreparedBlockImportClients(t *testing.T) {
 		return ContextWithImportConfigs(context.Background(), ImportConfig{Name: "Api", Schema: schema, Client: client})
 	}
 	dir := preparedSource(t, `
-make: GraphQL.Query[String!]! { import Api; GraphQL.query { hello } }
+make: GraphQL.Query[String!]! {
+  import Api
+  let describe: GraphQL.Query[String!]! {
+    type Api { n: Int! }
+    GraphQL.query { hello }
+  }
+  describe
+}
 result: String! = GraphQL.run(make)`)
 	program, err := PrepareDir(ctxFor(nil), dir)
 	require.NoError(t, err)

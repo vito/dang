@@ -198,7 +198,7 @@ type Type struct {
 
 	// GraphQL namespace slots belong to the importing frame, never to
 	// the schema types shared by imports of different services.
-	graphqlSlots map[string]string
+	graphqlImports map[*Type]graphqlImport
 
 	objects          map[string]TypeScope
 	vars             map[string]*hm.Scheme
