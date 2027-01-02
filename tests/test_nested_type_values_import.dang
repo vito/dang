@@ -1,0 +1,48 @@
+# The names in the body of an imported type, read off a value of it (see
+# test_nested_type_values).
+import Lib
+
+assert { Lib.LibLamp.warm == Lib.LibLamp.Glow.WARM }
+assert { Lib.LibLamp.warm != Lib.LibLamp.Glow.COLD }
+assert { LibLamp.warm == Lib.LibLamp.Glow.WARM }
+assert { toString(Lib.LibLamp.Glow.values) == "[Glow.WARM, Glow.COLD]" }
+assert { toString(Lib.LibLamp.State) == "module State" }
+assert { JSON.encode({{glow: Lib.LibLamp.Glow.COLD}}) == """{"glow":"COLD"}""" }
+assert { JSON.encode(Lib.LibLamp.{{State, x}}) == """{"State":{},"x":1}""" }
+assert { toString(Lib.{{LibLamp.{{Glow, x}}}}) == "{{LibLamp: {{Glow: module Glow, x: 1}}}}" }
+
+let glow: String! {
+  case (Lib.LibLamp.warm) {
+    Lib.LibLamp.Glow.COLD => "cold"
+    Lib.LibLamp.Glow.WARM => "warm"
+    else => "neither"
+  }
+}
+
+assert { glow == "warm" }
+
+# A type's body may import such a name, too: it is the one it imports, unless the
+# body declares its own.
+type Report {
+  import Lib
+
+  x: Int! = 1
+
+  red: Lib.Color! { RED }
+}
+
+assert { Report.red == Report.Color.RED }
+assert { Report.Color.RED == Lib.Color.RED }
+assert { toString(Report.{{Color, Shape, x}}) == "{{Color: module Color, Shape: module Shape, x: 1}}" }
+assert { toString(Report) == "Report(x: 1)" }
+
+type Own {
+  import Lib
+
+  enum Color { PINK }
+}
+
+assert { toString(Own.Color.values) == "[Color.PINK]" }
+
+print(Lib.LibLamp.Glow.values)
+print(Report.Color)

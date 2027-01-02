@@ -1,0 +1,11 @@
+# A scalar declared in a type's body, read off a value of the type, is its
+# namespace too (see test_nested_type_values). The JavaScript backend has no
+# value for a scalar's name, so it refuses to build this.
+type W {
+  scalar Id
+
+  x: Int! = 1
+}
+
+assert { toString(W.{{Id, x}}) == "{{Id: module Id, x: 1}}" }
+assert { JSON.encode({{k: W.Id}}) == """{"k":{}}""" }

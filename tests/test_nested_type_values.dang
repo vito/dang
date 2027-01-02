@@ -1,0 +1,176 @@
+# The name of an enum, union or interface declared in a type's body, read off a
+# value of the type, is its namespace: the one the body's code sees. An object's
+# own output leaves such names out (see test_nested_type_data); here the program
+# asks for one.
+type W {
+  union S { Off }
+
+  enum C { RED BLUE }
+
+  interface Named { name: String! }
+
+  x: Int! = 1
+
+  red: C! { C.RED }
+
+  viaSelf: C! { self.C.BLUE }
+
+  shown: String! { "${self.C} ${C.values}" }
+
+  plus(n: Int!): Int! { x + n }
+}
+
+# An enum's values are the values the body's code has.
+assert { W.red == W.C.RED }
+assert { W.red != W.C.BLUE }
+assert { W.C.RED != W.C.BLUE }
+assert { W.viaSelf == W.C.BLUE }
+assert { W.C.RED < W.C.BLUE }
+assert { W.C.values == [W.C.RED, W.C.BLUE] }
+assert { toString(W.C.RED) == "RED" }
+assert { toString(W.C.values) == "[C.RED, C.BLUE]" }
+assert { W.shown == "module C [C.RED, C.BLUE]" }
+assert { JSON.encode({{c: W.C.RED}}) == """{"c":"RED"}""" }
+
+let name(w: W!): String! {
+  case (w.red) {
+    W.C.BLUE => "blue"
+    W.C.RED => "red"
+    else => "neither"
+  }
+}
+
+assert { name(W) == "red" }
+
+# The namespace itself is a value like a top-level enum's.
+assert { toString(W.C) == "module C" }
+assert { toString(W.S) == "module S" }
+assert { toString(W.Named) == "module Named" }
+assert { W(1).C == W(2).C }
+assert { W(1).S == W(2).S }
+assert { JSON.encode({{k: W.C}}) == """{"k":{"RED":"RED","BLUE":"BLUE","values":["RED","BLUE"]}}""" }
+assert { JSON.encode([W.C]) == """[{"RED":"RED","BLUE":"BLUE","values":["RED","BLUE"]}]""" }
+assert { JSON.encode(["s": W.S]) == """{"s":{}}""" }
+
+let kept = W.C
+assert { kept.BLUE == W.viaSelf }
+
+let same[a](v: a): a { v }
+
+assert { same(W.C).RED == W.red }
+
+# A selection has the names it asks for.
+assert { toString(W.{{S, x}}) == "{{S: module S, x: 1}}" }
+assert { toString(W.{{C, Named, x}}) == "{{C: module C, Named: module Named, x: 1}}" }
+assert { JSON.encode(W.{{S, x}}) == """{"S":{},"x":1}""" }
+assert { JSON.encode(W.{{C, x}}) == """{"C":{"RED":"RED","BLUE":"BLUE","values":["RED","BLUE"]},"x":1}""" }
+assert { toString(W.{{hue: C.{{RED}}}}) == "{{hue: {{RED: C.RED}}}}" }
+assert { toString([W(1), W(2)].{{C, x}}) == "[{{C: module C, x: 1}}, {{C: module C, x: 2}}]" }
+
+# The rest of what the type has is what it was: its own output, its methods, and
+# the constructors of the object types in its body.
+assert { toString(W) == "W(x: 1)" }
+assert { JSON.encode(W) == """{"x":1}""" }
+let plus = &W(3).plus
+assert { plus(4) == 7 }
+assert { W.{{plus}}.plus(1) == 2 }
+assert { toString(W.Off) == "Off()" }
+
+# The value the name is read off is computed, once each time, and may be null.
+let made(n: Int!): W! {
+  print("made ${n}")
+  W(n)
+}
+
+let failing: W! { raise "no W" }
+
+let maybe(there: Boolean!): W { if (there) { W } else { null } }
+
+print([made(1).C.RED, made(2).C.BLUE])
+print({{ns: made(3).C, x: 3}})
+let failed = toString(failing.C.RED) rescue {
+  err: Error! => err.message
+}
+assert { failed == "no W" }
+assert { maybe(true).C.RED == W.red }
+assert { maybe(false).C == null }
+assert { maybe(false).C.RED == null }
+
+# The same in a generic type, a nested type, a type in a function, and a type's
+# statics.
+type Crate[a] {
+  enum C { RED }
+
+  item: a
+
+  red: C! { C.RED }
+}
+
+assert { Crate("s").red == Crate(1).C.RED }
+assert { toString(Crate("s").{{C, item}}) == """{{C: module C, item: "s"}}""" }
+
+type Outer {
+  type Inner {
+    enum C { RED }
+
+    y: Int! = 2
+  }
+}
+
+assert { toString(Outer.Inner.C.RED) == "RED" }
+assert { JSON.encode(Outer.Inner.{{C, y}}) == """{"C":{"RED":"RED","values":["RED"]},"y":2}""" }
+
+let local: String! {
+  type L {
+    enum C { RED }
+
+    red: C! { C.RED }
+  }
+
+  "${L.red == L.C.RED} ${L.C}"
+}
+
+assert { local == "true module C" }
+
+type Static {
+  self {
+    enum Kind { ONE TWO }
+
+    union Choice { Yes }
+
+    one: Kind! { Kind.ONE }
+  }
+}
+
+assert { Static.one == Static.Kind.ONE }
+assert { Static.one != Static.Kind.TWO }
+assert { toString(Static.Kind.values) == "[Kind.ONE, Kind.TWO]" }
+assert { toString(Static.Choice) == "module Choice" }
+
+# Two enums declared alike are two enums.
+type Twin {
+  enum C { RED BLUE }
+}
+
+let whose(w: Boolean!): String! {
+  case (if (w) { W.C.RED } else { Twin.C.RED }) {
+    c: W.C! => "W's"
+    c: Twin.C! => "Twin's"
+  }
+}
+
+assert { whose(true) == "W's" }
+assert { whose(false) == "Twin's" }
+
+# A top-level enum is as it was.
+enum Color { RED }
+
+type Box[a] { item: a }
+
+assert { toString({{ns: Color}}) == "{{ns: module Color}}" }
+assert { toString(Box(Color)) == "Box(item: module Color)" }
+assert { toString(Box(W.C)) == "Box(item: module C)" }
+
+print(W.C.values)
+print(W.{{S, C, x}})
+print(JSON.encode(W.{{S, C, x}}))

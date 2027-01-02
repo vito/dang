@@ -805,6 +805,9 @@ func (g *jsGen) member(sc *jsScope, n SourceLocatable, recv string, c *jsClass, 
 		}
 		return read
 	}
+	if !c.isMethod(name) {
+		return g.bodyName(sc, n, recv, c, name)
+	}
 	if c.getter(name) {
 		if called {
 			return recv + jsMember(name)
@@ -820,6 +823,31 @@ func (g *jsGen) member(sc *jsScope, n SourceLocatable, recv string, c *jsClass, 
 		return "((...a) => self" + jsMember(name) + "(...a))"
 	}
 	return "$bind(" + recv + ", " + jsQuote(name) + ")"
+}
+
+// bodyName reads name off recv, a value of c's type, where it is no field or
+// method of it but a name that the type's body declares or imports: an enum,
+// interface or union is its namespace, the one the body's code sees. recv runs
+// all the same, for what it does. Anything else is refused: JS's object has no
+// such member, and reading it would give undefined.
+func (g *jsGen) bodyName(sc *jsScope, n SourceLocatable, recv string, c *jsClass, name string) string {
+	var ref jsRef
+	if v, ok := c.inner[name]; ok {
+		ref = v.target()
+	} else {
+		ref, _ = importedName(c.imports, name)
+	}
+	if ref.kind == refTop {
+		switch ref.decl.kind {
+		case jsDeclEnum, jsDeclNS:
+			ns := g.topRef(sc, n, ref.decl, false, nil)
+			if pure(recv) {
+				return ns
+			}
+			return "(" + recv + ", " + ns + ")"
+		}
+	}
+	return g.failAt(n, "%s.%s is not supported by the JS backend: it is no field or method, but a scalar or an import's name in the type's body", c.decl.name, name)
 }
 
 func (g *jsGen) topRef(sc *jsScope, n SourceLocatable, d *jsDecl, called bool, site *callSite) string {
@@ -899,7 +927,12 @@ func (g *jsGen) selectExpr(fn *jsFn, sc *jsScope, s *Select, auto bool) string {
 	called := auto && s.AutoCall && !s.keepCallable
 	if s.staticOwner != nil {
 		if st := g.staticsOf(s.staticOwner); st != nil {
-			return g.member(sc, s, st.js+"()", st.class, s.Field.Name, called, &s.callSite)
+			recv, guarded := g.staticsRef(fn, sc, s, st)
+			if guarded && !called && st.class.getter(s.Field.Name) {
+				// `&Report.LibPoint.origin` fails here, not where it's called.
+				recv = g.spill(fn, recv)
+			}
+			return g.member(sc, s, recv, st.class, s.Field.Name, called, &s.callSite)
 		}
 		if called {
 			return g.staticCall(fn, sc, s, nil)
@@ -1255,6 +1288,10 @@ func (g *jsGen) methodCall(fn *jsFn, sc *jsScope, c *FunCall, f *Select, recv st
 	var callee *FunctionBase
 	if cls != nil {
 		callee = funcBase(cls.methods[f.Field.Name])
+		if namedType(recvType).Canonical == nil && !cls.isStored(f.Field.Name) && !cls.isMethod(f.Field.Name) {
+			// The constructor of a type the body imports.
+			return g.bodyName(sc, f, recv, cls, f.Field.Name)
+		}
 	}
 	types := g.typesFor(sc, c, callee, ft)
 	if tt := namedType(recvType); cls == nil && tt != nil && tt.Kind == InterfaceKind {
@@ -1771,17 +1808,43 @@ func (g *jsGen) builtinValue(def *BuiltinDef, js string) string {
 	return g.asValue(js, sig.typ, sig.nodes)
 }
 
+// staticsRef is st, the statics namespace that s selects a member of. Its type
+// may be one that another type's body imports, named through that type
+// (`Report.LibPoint.origin`). Naming it runs no import, so the static is
+// unavailable, as in the interpreter, until something has: constructing a
+// Report, say. guarded reports that the reference checks for that, and fails.
+func (g *jsGen) staticsRef(fn *jsFn, sc *jsScope, s *Select, st *jsDecl) (js string, guarded bool) {
+	path, ok := s.Receiver.(*Select)
+	if !ok || g.declOfType(s.staticOwner).local {
+		return st.js + "()", false
+	}
+	if ns, _ := g.namespaceOf(fn, sc, path.Receiver); ns != nil {
+		// `Lib.LibPoint.origin`: importing Lib has loaded it.
+		return st.js + "()", false
+	}
+	return fmt.Sprintf("$loadedStatics(%s$v, %s, %s)", st.js, jsQuote(s.staticOwner.Named), jsQuote(s.Field.Name)), true
+}
+
 func (g *jsGen) staticCall(fn *jsFn, sc *jsScope, s *Select, c *FunCall) string {
 	if st := g.staticsOf(s.staticOwner); st != nil && c != nil {
-		recv := st.js + "()"
+		recv, _ := g.staticsRef(fn, sc, s, st)
 		if st.class.getter(s.Field.Name) {
 			return recv + jsMember(s.Field.Name)
 		}
 		params := paramNames(jsFnType(s.GetInferredType()))
 		if inner := g.nestedClass(st.class, s.Field.Name); inner != nil {
-			return g.wrapBreak(fn, recv+jsMember(s.Field.Name)+"("+g.ctorArgs(fn, sc, c, params, inner)+")")
+			var args string
+			lines := fn.capture(func() { args = g.ctorArgs(fn, sc, c, params, inner) })
+			if len(lines) > 0 {
+				recv = g.spill(fn, recv)
+				fn.emitLines(lines, 0)
+			}
+			return g.wrapBreak(fn, recv+jsMember(s.Field.Name)+"("+args+")")
 		}
-		args := g.calleeArgs(fn, sc, c, params, g.typesFor(sc, c, funcBase(st.class.methods[s.Field.Name]), jsFnType(s.GetInferredType())))
+		if !st.class.isStored(s.Field.Name) && !st.class.isMethod(s.Field.Name) {
+			return g.bodyName(sc, s, recv, st.class, s.Field.Name)
+		}
+		args := g.calleeArgsAfter(fn, sc, c, params, g.typesFor(sc, c, funcBase(st.class.methods[s.Field.Name]), jsFnType(s.GetInferredType())), &recv)
 		return g.wrapBreak(fn, recv+jsMember(s.Field.Name)+"("+args+")")
 	}
 	if def, ok := builtinStaticDef(s.staticOwner, s.Field.Name); ok {
