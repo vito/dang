@@ -271,7 +271,6 @@ show(s: String!): View[String!]! { panel(s) @memoize }
 import Web
 import Lib
 
-other(s: String!): String! { print(s); s }
 type App implements Component[String!] {
   update(msg: String!): App! { self }
   view: View[String!]! { Lib.show("x") }
@@ -280,8 +279,12 @@ let app = start(App)
 `,
 	}
 	app := files["app/main.dang"]
-	dir := writeApp(t, with(files, "app/main.dang", app+`display = &other`))
-	copyDir := writeApp(t, with(files, "app/main.dang", strings.Replace(app, "print(s); s", "s.toUpper", 1)+`
+	dir := writeApp(t, with(files, "app/main.dang", app+`
+other(s: String!): String! { print(s); s }
+display = &other
+`))
+	copyDir := writeApp(t, with(files, "app/main.dang", app+`
+other(s: String!): String! { s.toUpper }
 copies: View[String!]! {
   let display = &Lib.display
   display = &other
