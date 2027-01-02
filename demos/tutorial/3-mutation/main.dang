@@ -4,12 +4,13 @@ import Web
 
 # What can happen: the name is typed, the form is submitted, the list is
 # asked for, and the server answers, or fails.
-type Draft { name: String! }
-type Add {}
-type Load {}
-type Loaded { names: [String!]! }
-type Failed { message: String! }
-union Msg = Draft | Add | Load | Loaded | Failed
+union Msg {
+  Draft { name: String! }
+  Add
+  Load
+  Loaded { names: [String!]! }
+  Failed { message: String! }
+}
 
 # Everyone's names, as a command: the answer comes back as Loaded.
 let everyone: Cmd[Msg!]! {

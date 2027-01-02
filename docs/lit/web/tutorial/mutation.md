@@ -14,7 +14,7 @@ step's.
   `CreateUserInput(...)` (see [#mutation-blocks]).
 - `.andThen { created => everyone }` sends the query once the mutation has
   answered, so it reads what the mutation wrote, and `.rescuing` makes
-  `Failed` of an error in either.
+  `Failed`, the message `Msg` adds here, of an error in either.
 - `everyone` makes `Loaded`, yet is a `Cmd[Msg!]`: `Cmd` is covariant (see
   [#declared-variance]).
 - The host sends each mutation command once, whatever comes back (see

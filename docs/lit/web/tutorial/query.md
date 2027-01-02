@@ -10,7 +10,9 @@ Beneath the app are the requests it took. The editor checks the query
 against `Demo`'s schema, as `dang check` does: misspell a field,
 `users.{{nam}}`, and it says so.
 
-- `start(People, init: Load)` sends `Load` first.
+- `Msg` declares two more messages: `Load`, to ask for the list, and
+  `Loaded`, with the names that came. `start(People, init: Load)` sends
+  `Load` first.
 - `query { users.{{name}} }` is a command fetching what its block
   describes, in one request: the block, a *query block*, sends nothing
   where it's written (see [#query-blocks]). `update` emits it and returns;

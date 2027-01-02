@@ -1,0 +1,7 @@
+dang = "2.5"
+
+[imports.TodoApp]
+path = "../../../demos/web/todo"
+
+[imports.CountersApp]
+path = "../../../demos/web/counters"

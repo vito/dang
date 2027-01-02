@@ -4,11 +4,12 @@ import Web
 
 # What can happen: the name is typed, the form is submitted, the list is
 # asked for, and the server answers.
-type Draft { name: String! }
-type Add {}
-type Load {}
-type Loaded { names: [String!]! }
-union Msg = Draft | Add | Load | Loaded
+union Msg {
+  Draft { name: String! }
+  Add
+  Load
+  Loaded { names: [String!]! }
+}
 
 type People implements Component[Msg!] {
   names: [String!]! = []

@@ -547,15 +547,10 @@ taking one, so a `Button[Add!]` is no `Button[Msg!]` (see
 `Button[Msg!]`:
 
 ```dang
-type Add {
-  amount: Int! = 1
+union Msg {
+  Add { amount: Int! = 1 }
+  Toggle { index: Int! }
 }
-
-type Toggle {
-  index: Int!
-}
-
-union Msg = Add | Toggle
 
 type Button[m] {
   msg: m

@@ -11,9 +11,14 @@ its state, `update` makes the next state from each message, and `view`
 renders the state with `HTML`'s elements, one function per tag (see
 [#std-modules]).
 
-- The messages are types, joined in the union `Msg` (see
-  [#interfaces-unions]), which `Component[Msg!]` is generic in (see
-  [#generics]).
+- `union Msg` declares the messages this component handles. `Add` carries no
+  data; `Draft` carries the name being typed. Each is an ordinary type, so
+  the view can send `Add` or use `Draft` as the input handler (see
+  [#union-bodies]).
+- `People` is a `Component[Msg!]`, a component of those messages (see
+  [#generics]). Its `case` must handle each of them: declare another and the
+  app doesn't check until `update` has an arm for it. For larger apps, see
+  [#web-messages].
 - The view's handlers send them: `onSubmit: Add` when the form is
   submitted, and `onInput: Draft` with the input's text. A handler takes a
   block, `{ text => Draft(text) }`, or a function in its place, like

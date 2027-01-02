@@ -5,11 +5,12 @@ import Web
 # A box as wide as what is typed in it, and how wide that is: which only the page
 # knows, so the app asks with a command of the Layout library (demos/layout).
 
-type Typed { text: String! }
-type Toggle {}
-type Measured { letters: Int!; bounds: Bounds! }
-type Failed { message: String! }
-union Msg = Typed | Toggle | Measured | Failed
+union Msg {
+  Typed { text: String! }
+  Toggle
+  Measured { letters: Int!; bounds: Bounds! }
+  Failed { message: String! }
+}
 
 type Measure implements Component[Msg!] {
   text: String! = ""

@@ -2,9 +2,10 @@ import HTML
 import Web
 
 # What can happen: the name is typed, and the form is submitted.
-type Draft { name: String! }
-type Add {}
-union Msg = Draft | Add
+union Msg {
+  Draft { name: String! }
+  Add
+}
 
 type People implements Component[Msg!] {
   names: [String!]! = []
