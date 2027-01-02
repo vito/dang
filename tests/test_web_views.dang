@@ -127,4 +127,40 @@ let reason = choice(value: failWith("one"), label: failWith("two")) @memoize.ren
 }
 assert { reason == "one" }
 
+# A recursive data type and a recursive builder. Only the outer call is
+# marked. The receiver's old tree and the old view survive a deep edit.
+type Part {
+  kind: String!
+  value: String!
+  kids: [Part!]!
+
+  formatted: View[String!]! { partView(self) }
+}
+
+partView(part: Part!): View[String!]! {
+  case (part.kind) {
+    "strong" => strong { part.kids.map { child => partView(child) } }
+    "em" => em { part.kids.map { child => partView(child) } }
+    else => text(part.value)
+  }
+}
+
+optionalPart(part: Part, visible: Boolean!): View[String!]! {
+  case (part) {
+    item: Part! => if (visible and item.kind != "hidden") { partView(item) } else { span("hidden") }
+    else => text("absent")
+  }
+}
+
+let root = Part("strong", "", [Part("em", "", [Part("text", "inside", [])])])
+let beforeEdit = root
+let formatted = root.formatted @memoize
+root.kids[0].kids[0].value = "<edit>"
+assert { formatted.render == "<strong><em>inside</em></strong>" }
+assert { partView(beforeEdit) @memoize.render == formatted.render }
+assert { root.formatted @memoize.render == "<strong><em>&lt;edit&gt;</em></strong>" }
+assert { optionalPart(root, true) @memoize.render == partView(root).render }
+assert { optionalPart(root, false) @memoize.render == "<span>hidden</span>" }
+assert { optionalPart(null, true) @memoize.render == "absent" }
+
 print("ok")

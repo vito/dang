@@ -1,61 +1,93 @@
 import HTML
 import Web
 
-history(lines: [String!]!): View[String!]! {
-  section {
-    lines.map { line =>
-      article {[
-        p(line),
-        a("Notes", href: "#notes"),
-        button("Quote", onClick: line),
-      ]}
-    }
+type Part { kind: String!; value: String!; kids: [Part!]! }
+
+type Line {
+  key: String!
+  author: String!
+  featured: Boolean!
+  parts: [Part!]!
+}
+
+type Run { rows: [Line!]! }
+
+prose(parts: [Part!]!): [View[String!]!]! {
+  parts.map { part => showPart(part) }
+}
+
+showPart(part: Part!): View[String!]! {
+  case (part.kind) {
+    "paragraph" => p { prose(part.kids) }
+    "strong" => strong { prose(part.kids) }
+    "em" => em { prose(part.kids) }
+    "link" => a(href: part.value) { prose(part.kids) }
+    "pre" => pre { prose(part.kids) }
+    "code" => code(part.value)
+    "list" => ul { prose(part.kids) }
+    "item" => li { prose(part.kids) }
+    else => text(part.value)
   }
 }
 
+showLine(line: Line!): View[String!]! {
+  article(key: line.key) {[
+    if (line.featured) { strong(line.author) } else { span(line.author) },
+    div { prose(line.parts) },
+    button("Quote", onClick: line.author),
+  ]}
+}
+
+savedRun(rows: [Line!]!): View[String!]! {
+  section { rows.map { line => showLine(line) } }
+}
+
 type Book implements Component[String!] {
-  first: [String!]!
-  last: [String!]!
+  first: Run!
+  last: Run!
   label: String!
 
   update(msg: String!): Book! { self }
 
   view: View[String!]! {
     div {[
-      history(first) @memoize,
+      savedRun(first.rows) @memoize,
       button(label, onClick: label, onKeydown: ["Enter": label]),
-      history(last) @Web.memoize,
+      savedRun(last.rows) @Web.memoize,
     ]}
   }
 }
 
 union Msg {
-  Quote { from: Int!; line: String! }
+  Quote { from: Int!; author: String! }
   TypeIn { value: String! }
   Stream
   Revise
 }
 
 type Reader implements Component[Msg!] {
-  first: [String!]! = paragraphs(1, 501)
-  last: [String!]! = paragraphs(501, 1001)
+  first: Run! = paragraphs(1, 501)
+  last: Run! = paragraphs(501, 1001)
   tail: Int! = 0
   draft: String! = ""
   quote: String! = ""
 
   update(msg: Msg!): Reader! {
     case (msg) {
-      q: Quote! => { quote = "${q.from}: ${q.line}" }
+      q: Quote! => { quote = "${q.from}: ${q.author}" }
       t: TypeIn! => { draft = t.value }
       s: Stream! => { tail += 1 }
-      r: Revise! => { first[0] = draft }
+      r: Revise! => {
+        first.rows[0].author = draft
+        first.rows[0].parts[0].kids[0].value = "Revised. "
+      }
     }
     self
   }
 
   view: View[Msg!]! {
     main {[
-      embedView(Book(first, last, "Page ${tail}")) { line => Quote(tail, line) },
+      embedView(Book(first, last, "Page ${tail}")) { author => Quote(tail, author) },
       p("Live ${tail}", id: "notes"),
       button("Continue", onClick: Stream),
       input(value: draft, onInput: { value => TypeIn(value) }),
@@ -65,8 +97,21 @@ type Reader implements Component[Msg!] {
   }
 }
 
-paragraphs(lo: Int!, hi: Int!): [String!]! {
-  Int.range(lo, hi).map { i => "Entry ${i}. The tide receded to reveal the harbour steps." }
+paragraphs(lo: Int!, hi: Int!): Run! {
+  Run(
+    Int.range(lo, hi).map { i =>
+      Line("line-${i}", "Writer ${i}", i % 2 == 1, [
+        Part("paragraph", "", [
+          Part("text", "Entry ${i}. ", []),
+          Part("em", "", [Part("strong", "", [Part("text", "Seed log", [])])]),
+          Part("text", ": see ", []),
+          Part("link", "#notes", [Part("text", "notes", [])]),
+        ]),
+        Part("pre", "", [Part("code", "plot <${i}>", [])]),
+        Part("list", "", [Part("item", "", [Part("text", "Water lightly.", [])])]),
+      ])
+    },
+  )
 }
 
 let app = start(Reader)

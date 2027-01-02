@@ -407,11 +407,15 @@ before(async () => {
   await promisify(execFile)(DANG, ["build", "--target", "web", dir, "-o", join(root, "site")]);
   compiled = await readFile(join(root, "site", "app.js"), "utf8");
   const history = await readFile("pkg/web/testdata/history/main.dang", "utf8");
-  for (const variant of ["history", "eager"]) {
-    const src = join(root, variant);
-    await mkdir(src);
-    await writeFile(join(src, "main.dang"), variant === "history" ? history : history.replaceAll(/ @(Web\.)?memoize/g, ""));
-    await promisify(execFile)(DANG, ["build", "--target", "web", src, "-o", join(root, "site", variant)]);
+  for (const size of [50, 1000]) {
+    const program = size === 50 ? history.replace("1, 501", "1, 26").replace("501, 1001", "26, 51") : history;
+    for (const variant of ["history", "eager"]) {
+      const dir = `${variant}-${size}`;
+      const src = join(root, dir);
+      await mkdir(src);
+      await writeFile(join(src, "main.dang"), variant === "history" ? program : program.replaceAll(/ @(Web\.)?memoize/g, ""));
+      await promisify(execFile)(DANG, ["build", "--target", "web", src, "-o", join(root, "site", dir)]);
+    }
   }
   Object.assign(at, {
     static: `http://127.0.0.1:${await listen(files)}/`,
@@ -495,6 +499,69 @@ for (const name of (process.env.BROWSERS ?? "chromium,firefox,webkit").split(","
     before(async () => (browser = await playwright[name].launch()));
     after(() => browser?.close());
 
+    // Count actual calls in the built scripts, not time or just slot hits.
+    // Keep the instrumentation on this page only, out of the shipped loops.
+    if (name === "chromium") test("warm updates don't walk saved prose", async (t) => {
+      const page = await browser.newPage();
+      t.after(() => page.close());
+      await page.route("**/*.js", async (route) => {
+        const response = await route.fetch();
+        const body = (await response.text())
+          .replace(/function \w+\$(showLine|showPart)\([^)]*\) \{/g, "$& if (window.visits) visits.$1++;")
+          .replace(/const (sortOf|lookAt|patch) = \([^)]*\) => \{/g, "$& if (window.visits) visits.$1++;");
+        await route.fulfill({ response, body });
+      });
+      const small = {};
+      for (const size of [50, 1000]) {
+        let eager;
+        for (const variant of ["eager", "history"]) {
+          await page.goto(`${at.static}${variant}-${size}/`);
+          assert.equal(await page.locator("article").count(), size);
+          const counts = await page.evaluate(() => {
+            const main = document.querySelector("main");
+            const stream = () => main.children[2].click();
+            const input = main.querySelector("input");
+            const count = (send) => {
+              window.visits = { showLine: 0, showPart: 0, sortOf: 0, lookAt: 0, patch: 0 };
+              send();
+              return { ...visits, memo: dangStats.updates.at(-1).memo };
+            };
+            stream(); // prime both slots
+            const tail = count(stream);
+            const edit = count(() => {
+              input.value = "New writer";
+              input.dispatchEvent(new Event("input", { bubbles: true }));
+            });
+            const save = count(() => main.children[4].click());
+            return { tail, edit, save };
+          });
+          t.diagnostic(`${variant}, ${size} saved + live: ${JSON.stringify(counts)}`);
+          if (variant === "eager") eager = counts;
+          for (const [event, visits] of Object.entries(counts)) {
+            const changed = event === "save";
+            const built = variant === "eager" ? size : changed ? size / 2 : 0;
+            assert.equal(visits.showLine, built);
+            assert.equal(visits.showPart, 13 * built);
+            if (variant === "history") {
+              const hits = changed ? 1 : 2;
+              assert.deepEqual(visits.memo, { hits, misses: 2 - hits, fitSkips: hits, patchSkips: hits });
+            }
+            for (const visit of ["sortOf", "lookAt", "patch"]) {
+              const key = `${event}-${visit}`;
+              if (variant === "eager") assert.ok(visits[visit] >= size, key);
+              else if (changed) {
+                // The two runs have the same shape: only half of the
+                // eager work above the fixed cost remains on a save.
+                const fixed = counts.edit[visit];
+                assert.equal(visits[visit] - fixed, (eager.save[visit] - fixed) / 2, key);
+              } else if (size === 50) small[key] = visits[visit];
+              else assert.equal(visits[visit], small[key], key);
+            }
+          }
+        }
+      }
+    });
+
     test("the full history remains searchable, selectable and live", async (t) => {
       const page = await browser.newPage();
       t.after(() => page.close());
@@ -502,7 +569,7 @@ for (const name of (process.env.BROWSERS ?? "chromium,firefox,webkit").split(","
       page.on("pageerror", (err) => errors.push(String(err)));
       let eager;
       for (const variant of ["eager", "history"]) {
-        await page.goto(at.static + variant + "/");
+        await page.goto(`${at.static}${variant}-1000/`);
         const rows = page.locator("article");
         assert.equal(await rows.count(), 1000);
         const result = await page.evaluate(() => {
@@ -544,8 +611,18 @@ for (const name of (process.env.BROWSERS ?? "chromium,firefox,webkit").split(","
           assert.deepEqual(result.dirty, { hits: 2, misses: 0, fitSkips: 2, patchSkips: 0 });
           assert.deepEqual(result.saved, { hits: 1, misses: 1, fitSkips: 1, patchSkips: 1 });
         }
+        assert.ok((await rows.first().locator("p").textContent()).startsWith("Revised. "));
+        assert.equal(await rows.last().locator("p em strong").textContent(), "Seed log");
+        assert.equal(await rows.last().locator("pre code").textContent(), "plot <1000>");
+        assert.equal(await rows.last().locator("ul li").textContent(), "Water lightly.");
         await rows.first().locator("button").click();
         assert.equal(await text(page, "main > p:last-child"), "3: Correction");
+        const editor = page.locator("main > input");
+        await editor.press("End");
+        await page.keyboard.insertText("!");
+        await page.getByRole("button", { name: "Save", exact: true }).click();
+        await rows.first().locator("button").click();
+        assert.equal(await text(page, "main > p:last-child"), "3: Correction!");
         await page.locator("main > div > button").press("Enter");
         assert.equal(await text(page, "main > p:last-child"), "3: Page 3");
         await rows.last().locator("a").click();

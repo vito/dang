@@ -84,8 +84,6 @@ func checkMemoSites(files []*FileBlock, sites []Node) error {
 		view:      html.decls["View"].node.(*InterfaceDecl).Inferred,
 		element:   html.decls["Element"].node.(*ObjectDecl).Inferred,
 		functions: map[effTarget]*jsDecl{},
-		seen:      map[*FunctionBase]bool{},
-		dataTypes: map[*Type]bool{},
 	}
 	for _, m := range g.modules {
 		// The emitter's moduleAssigns also includes locals. For this
@@ -133,12 +131,18 @@ type memoProof struct {
 	htmlLib       *jsModule
 	view, element *Type
 	functions     map[effTarget]*jsDecl
-	// In each traversal, false while checking, true when proved.
+	// Visited, NOT individually proved. For these non-generic declarations
+	// the defining file and receiver are fixed, independent of the caller.
 	seen      map[*FunctionBase]bool
 	dataTypes map[*Type]bool
 }
 
-func (p *memoProof) site(n Node) error {
+// Prove the whole reachable graph at once. A back edge adds no work, but
+// every outgoing edge still has to pass: any failure aborts the site. Keep
+// both visited sets local to this walk and publish only the root builder.
+func (p memoProof) site(n Node) error {
+	p.seen = map[*FunctionBase]bool{}
+	p.dataTypes = map[*Type]bool{}
 	if decl := callDirective(n).Decl(); decl == nil || !decl.webMemo {
 		return fmt.Errorf("expected the directive from Web")
 	}
@@ -206,10 +210,10 @@ func (p *memoProof) data(t hm.Type) bool {
 	if isPrimitiveScalar(tt) {
 		return true
 	}
-	if proved, seen := p.dataTypes[tt]; seen {
-		return proved
+	if p.dataTypes[tt] {
+		return true
 	}
-	p.dataTypes[tt] = false
+	p.dataTypes[tt] = true
 	c := p.classOfType(tt)
 	if c == nil || c.decl.local || c.meta != nil || c.scalar || len(c.nested) != 0 || tt.ImplementsInterface(p.view) {
 		return false
@@ -219,7 +223,6 @@ func (p *memoProof) data(t hm.Type) bool {
 			return false
 		}
 	}
-	p.dataTypes[tt] = true
 	return true
 }
 
@@ -230,13 +233,10 @@ func (p *memoProof) function(file *jsFile, cls *jsClass, name string, f *Functio
 	if len(f.Args) != argc {
 		return fmt.Errorf("pass all arguments of %s explicitly", name)
 	}
-	if proved, seen := p.seen[f]; seen {
-		if !proved {
-			return fmt.Errorf("recursive call to %s", name)
-		}
+	if p.seen[f] {
 		return nil
 	}
-	p.seen[f] = false
+	p.seen[f] = true
 	sc := newJSScope(nil)
 	sc.class = cls
 	for _, a := range f.Args {
@@ -249,7 +249,64 @@ func (p *memoProof) function(file *jsFile, cls *jsClass, name string, f *Functio
 	if err := p.expr(p.newFn(nil, file, false), sc, f.Body); err != nil {
 		return fmt.Errorf("%s: %w", name, err)
 	}
-	p.seen[f] = true
+	return nil
+}
+
+func (p *memoProof) sequence(fn *jsFn, sc *jsScope, nodes ...Node) error {
+	for _, n := range nodes {
+		if err := p.expr(fn, sc, n); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// Both operands (including any inserted conversions) must also pass expr.
+func memoComparison(left, right Node) error {
+	if isNullLiteral(left) || isNullLiteral(right) ||
+		isPrimitiveScalar(namedType(comparedType(left))) && isPrimitiveScalar(namedType(comparedType(right))) {
+		return nil
+	}
+	return fmt.Errorf("cannot prove non-primitive comparison is safe to reuse")
+}
+
+func (p *memoProof) branches(fn *jsFn, sc *jsScope, c *Case) error {
+	if !c.NoOperand {
+		if err := p.expr(fn, sc, c.Expr); err != nil {
+			return err
+		}
+		if !p.data(comparedType(c.Expr)) {
+			return fmt.Errorf("expected immutable data as case operand")
+		}
+	}
+	for _, arm := range c.Clauses {
+		inner := newJSScope(sc)
+		switch {
+		case arm.IsTypePattern():
+			// A decoded pattern can materialize a value, not just bind it.
+			if arm.decodedPatternType != nil || arm.byInstance || !p.data(arm.matchType) {
+				return fmt.Errorf("cannot prove case pattern %s is safe to reuse", arm.patternSource())
+			}
+			if arm.Binding != "" {
+				inner.bind(arm.Binding, "")
+			}
+		case !arm.IsElse:
+			if err := p.expr(fn, sc, arm.Value); err != nil {
+				return err
+			}
+			if !c.NoOperand {
+				if err := memoComparison(c.Expr, arm.Value); err != nil {
+					return err
+				}
+			}
+		}
+		if arm.resultAs != nil {
+			return fmt.Errorf("cannot prove case result conversion is safe to reuse")
+		}
+		if err := p.expr(fn, inner, arm.Expr); err != nil {
+			return err
+		}
+	}
 	return nil
 }
 
@@ -278,13 +335,42 @@ func (p *memoProof) expr(fn *jsFn, sc *jsScope, n Node) error {
 			return fmt.Errorf("cannot prove conversion to %s is safe to reuse", x.Target)
 		}
 		return p.expr(fn, sc, x.Expr)
-	case *Block:
-		for _, part := range x.Forms {
-			if err := p.expr(fn, sc, part); err != nil {
-				return err
-			}
+	case *Conditional:
+		if x.thenAs != nil || x.elseAs != nil {
+			return fmt.Errorf("cannot prove if result conversion is safe to reuse")
+		}
+		if err := p.expr(fn, sc, x.Condition); err != nil {
+			return err
+		}
+		if err := p.expr(fn, newJSScope(sc), x.Then); err != nil {
+			return err
+		}
+		if x.Else != nil {
+			return p.expr(fn, newJSScope(sc), x.Else)
 		}
 		return nil
+	case *Case:
+		return p.branches(fn, sc, x)
+	case *UnaryNegation:
+		return p.expr(fn, sc, x.Expr)
+	case *LogicalAnd:
+		return p.sequence(fn, sc, x.Left, x.Right)
+	case *LogicalOr:
+		return p.sequence(fn, sc, x.Left, x.Right)
+	case *Equality:
+		if err := p.sequence(fn, sc, x.Left, x.Right); err != nil {
+			return err
+		}
+		return memoComparison(x.Left, x.Right)
+	case *Inequality:
+		if err := p.sequence(fn, sc, x.Left, x.Right); err != nil {
+			return err
+		}
+		return memoComparison(x.Left, x.Right)
+	case *Emit:
+		return fmt.Errorf("cannot reuse an emit")
+	case *Block:
+		return p.sequence(fn, sc, x.Forms...)
 	case *String, *Boolean, *Int, *Float, *Null:
 		return nil
 	case *Template:
@@ -292,12 +378,7 @@ func (p *memoProof) expr(fn *jsFn, sc *jsScope, n Node) error {
 			return nil
 		}
 	case *List:
-		for _, elem := range x.Elements {
-			if err := p.expr(fn, sc, elem); err != nil {
-				return err
-			}
-		}
-		return nil
+		return p.sequence(fn, sc, x.Elements...)
 	case *SelfKeyword:
 		if p.data(staticType(x)) {
 			return nil
