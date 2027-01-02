@@ -49,6 +49,11 @@ func (h *History) Add(line string) {
 	}
 	h.Entries = append(h.Entries, line)
 	h.Index = -1
+	if len(h.Entries) > MaxHistoryEntries {
+		h.Entries = append([]string(nil), h.Entries[len(h.Entries)-MaxHistoryEntries:]...)
+		h.rewriteFile()
+		return
+	}
 	h.appendToFile(line)
 }
 
@@ -91,8 +96,8 @@ func (h *History) Load() {
 	if err != nil {
 		return
 	}
-	for line := range strings.SplitSeq(strings.TrimSpace(string(data)), "\n") {
-		line = strings.TrimSpace(line)
+	for line := range strings.SplitSeq(string(data), "\n") {
+		line = strings.TrimSuffix(line, "\r")
 		if line != "" {
 			h.Entries = append(h.Entries, HistoryDecode(line))
 		}
