@@ -1,0 +1,214 @@
+import HTML
+import Layout
+import Web
+
+# A library's host commands, with the page played here: the runtime is asked what
+# it sent, and answered.
+
+type Measure {}
+type Measured { width: Float! }
+type Failed { why: String! }
+type Wrote { count: Int! }
+union Msg = Measure | Measured | Failed | Wrote
+
+type Box implements Component[Msg!] {
+  id: String!
+  status: String! = "unmeasured"
+
+  update(msg: Msg!): Box! {
+    case (msg) {
+      m: Measure! => {
+        status = "measuring"
+        emit Layout.measure("#${id}").map { b => Measured(b.width) }.rescuing { e => Failed(e.message) }
+      }
+      m: Measured! => { status = "width ${m.width}" }
+      f: Failed! => { status = "failed: ${f.why}" }
+      w: Wrote! => { status = "wrote ${w.count}" }
+    }
+    self
+  }
+
+  view: View[Msg!]! { p("${id}: ${status}", id: id, onClick: Measure) }
+}
+
+let bounds(width: Float!): String! { hostReply({{width, height: 3.0}}) }
+
+let asked = start(Box("a")).dispatch(Measure)
+assert { asked.sent.length == 1 }
+assert {
+  asked.commands == '[{"id":1,"module":"js:./layout.mjs","name":"measure","args":"{\"selector\":\"#a\"}","rendered":true}]'
+}
+let measured = asked.answer(1, bounds(12.5))
+assert { measured.html.contains("a: width 12.5") }
+
+# It is answered once: a second answer, or one to a command never sent, changes
+# nothing.
+assert { measured.answer(1, bounds(99.0)).html == measured.html }
+assert { measured.answer(1, bounds(99.0)).version == measured.version }
+assert { asked.answer(7, bounds(99.0)).html == asked.html }
+
+# One nothing answers yet stays pending, and holds nothing up.
+let gaveUp = asked.dispatch(Failed("gave up"))
+assert { gaveUp.pending.length == 1 and gaveUp.html.contains("failed: gave up") }
+
+# What the export threw, and an answer that isn't what its type says.
+assert { asked.answer(1, hostFailure("no fonts")).html.contains("a: failed: no fonts") }
+[hostReply({{width: 1.0}}), hostReply("wide"), hostReply([1]), hostReply(null), "null", "{}", "[]"].each { bad =>
+  assert { asked.answer(1, bad).html.contains("a: failed: ") }
+}
+
+# Its error is a HostError, which keeps the JavaScript error's name.
+let named = Layout.measure("#a").map { b => "measured" }.rescuing { e =>
+  case (e) {
+    h: HostError! => "${h.name}: ${h.message}"
+    else => "another"
+  }
+}
+assert { named.respond(hostFailure("denied", name: "NotAllowedError")) == "NotAllowedError: denied" }
+assert { named.respond(hostFailure("denied")) == "Error: denied" }
+assert { named.respond(bounds(1.0)) == "measured" }
+assert { named.respond(hostReply({{width: "wide", height: 1.0}})) == "another" }
+
+# Unrescued, it is raised to the host, as any command's is.
+assert {
+  (
+    Layout.write("x").respond(hostFailure("full")) rescue {
+      e: Error! => "raised ${e.message}"
+    }
+  ) == "raised full"
+}
+
+# map, rescuing and andThen keep when it is performed, and each command of a
+# chain is performed when it says.
+assert { Layout.measure("#a").map { b => 1 }.rescuing { e => 0 }.rendered }
+assert { !Layout.write("x").map { n => n + 1 }.rescuing { e => 0 }.rendered }
+let sizeThenWrite = Layout.measure("#a").andThen { b => Layout.write("${b.width}") }
+let writeThenSize = Layout.write("x").andThen { n => Layout.measure("#${n}") }
+assert { sizeThenWrite.rendered and !sizeThenWrite.next(bounds(2.0)).rendered }
+assert { !writeThenSize.rendered and writeThenSize.next(hostReply(4)).rendered }
+assert { writeThenSize.map { b => 1 }.rescuing { e => 0 }.next(hostReply(4)).rendered }
+assert { sizeThenWrite.next(bounds(2.5)).args == '{"value":"2.5"}' }
+
+# Notifications: nothing answers one, or follows it.
+let flashing: Cmd[Msg!]! = Layout.flash("#a")
+assert { !flashing.answers and flashing.rendered }
+assert {
+  (
+    flashing.andThen { m => Layout.flash("#b") }.name rescue {
+      e: Error! => e.message
+    }
+  ).contains("has no answer, so andThen can't follow it")
+}
+
+# Two boxes in one component: an answer reaches the one that asked, through the
+# message it is forwarded as.
+type At { index: Int!; msg: Msg! }
+
+type Boxes implements Component[At!] {
+  boxes: [Box!]!
+
+  update(msg: At!): Boxes! {
+    boxes = boxes.map { b, i =>
+      if (i == msg.index) {
+        b.update(msg.msg) handle {
+          cmd: Cmd! => emit cmd.map { m => At(i, m) }
+        }
+      } else { b }
+    }
+    self
+  }
+
+  view: View[At!]! { div { boxes.map { b, i => embedView(b) { m => At(i, m) } } } }
+}
+
+let both = start(Boxes([Box("a"), Box("b")])).dispatch(At(1, Measure)).dispatch(At(
+  0,
+  Measure,
+))
+assert { both.pending.map { s => s.cmd.args } == ['{"selector":"#b"}', '{"selector":"#a"}'] }
+let firstAsked = both.answer(1, bounds(7.0))
+assert { firstAsked.html.contains("a: measuring") and firstAsked.html.contains("b: width 7.0") }
+assert { firstAsked.answer(1, bounds(8.0)).html == firstAsked.html }
+assert { firstAsked.answer(2, bounds(9.0)).html.contains("a: width 9.0") }
+
+# A helper that doesn't say what the function it calls emits loses the command,
+# as it would any effect; one returning the command can't.
+type Direct {}
+type Undeclared {}
+type Returned {}
+union How = Direct | Undeclared | Returned
+
+flashes: Boolean! emits Cmd[How!]! {
+  emit Layout.flash("#a")
+  true
+}
+
+undeclared: Boolean! { flashes }
+
+returned: Cmd[How!]! { Layout.flash("#a") }
+
+type Helped implements Component[How!] {
+  update(msg: How!): Helped! {
+    case (msg) {
+      d: Direct! => flashes
+      u: Undeclared! => undeclared
+      r: Returned! => emit returned
+    }
+    self
+  }
+
+  view: View[How!]! { p("helped") }
+}
+
+assert { start(Helped).dispatch(Direct).sent.length == 1 }
+assert { start(Helped).dispatch(Undeclared).sent.length == 0 }
+assert { start(Helped).dispatch(Returned).sent.length == 1 }
+
+# What the page gets of the commands there were is what it always was: only a
+# host command says more, and of those only what isn't the default.
+type Go {}
+
+type Each implements Component[Go!] {
+  update(msg: Go!): Each! {
+    emit saveItem("k", "v")
+    emit focus("#x")
+    emit after(5, Go)
+    emit Layout.note("hi")
+    emit Layout.flash("#x")
+    emit Layout.write("v").map { n => Go }
+    self
+  }
+
+  view: View[Go!]! { p("each") }
+}
+
+print(start(Each).dispatch(Go).commands)
+
+# A host command is what hostCommand or hostNotify made: nothing set on it since
+# changes what is called, and one built by hand is refused.
+type Do { cmd: Cmd[Msg!]! }
+
+type Doing implements Component[Do!] {
+  update(msg: Do!): Doing! {
+    emit msg.cmd.map { m => msg }
+    self
+  }
+
+  view: View[Do!]! { p("doing") }
+}
+
+let wire(cmd: Cmd[Msg!]!): String! {
+  start(Doing).dispatch(Do(cmd)).commands rescue {
+    e: Error! => e.message
+  }
+}
+
+let changed: Cmd[Msg!]! = Layout.write("v").map { n => Wrote(n) }
+changed.module = "js:elsewhere"
+changed.name = "eval"
+changed.args = "{}"
+print(wire(changed))
+print(wire(Cmd("js:./layout.mjs", "write", args: '{"value":"forged"}')))
+let renamed: Cmd[Msg!]! = saveItem("k", "v")
+renamed.module = "js:./layout.mjs"
+print(wire(renamed))

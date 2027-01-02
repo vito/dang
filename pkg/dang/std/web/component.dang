@@ -175,12 +175,20 @@ type Runtime[m] {
 
   """
   The commands sent, as JSON for the host: [{id, module, name, args}], args
-  a JSON object.
+  JSON text itself, with rendered: true on one that waits for its view (see
+  Cmd.rendered), and silent: true on a host command nothing answers.
   """
   commands: String! {
     JSON.encode(
       sent.map { s =>
-        {{id: s.id, module: s.cmd.module, name: s.cmd.name, args: s.cmd.args}}
+        WireCmd(
+          s.id,
+          s.cmd.module,
+          s.cmd.name,
+          s.cmd.args,
+          rendered: s.cmd.rendered,
+          silent: s.cmd.call != null and !s.cmd.answers,
+        )
       },
     )
   }
@@ -233,6 +241,16 @@ type Sent[m] {
   cmd: Cmd[m]!
 }
 
+# A command as its host gets it: see Runtime.commands.
+type WireCmd {
+  id: Int!
+  module: String!
+  name: String!
+  args: String!
+  rendered: Boolean! @JSON.field(omitEmpty: true) = false
+  silent: Boolean! @JSON.field(omitEmpty: true) = false
+}
+
 # app updated with msg, and the commands it emitted, as the runtime sends them.
 # This is a function of its own, not part of step, for what a command keeps
 # hold of: a block written in update holds the handler of what update emits,
@@ -250,10 +268,19 @@ let updating[m](app: Component[m]!, msg: m): {{app: Component[m]!, cmds: [Cmd[m]
 # the request fetch or send put in it, answered, whatever its public fields
 # were set to since; a command claiming to be one (module "graphql") that
 # neither made is refused, so that no host sends a request no checker saw,
-# and both hosts read every command alike.
+# and both hosts read every command alike. So it is with a host command: it is
+# the call hostCommand or hostNotify put in it.
 let hosted[m](c: Cmd[m]!): Cmd[m]! {
   let request = c.request
-  if (request != null) {
+  let call = c.call
+  if (call != null) {
+    c.module = call.module
+    c.name = call.name
+    c.args = call.args
+    c
+  } else if (c.module.hasPrefix("js:")) {
+    raise "${c.module}.${c.name} is not a command hostCommand or hostNotify made: the JavaScript a page runs is called with those, never with a Cmd built by hand"
+  } else if (request != null) {
     c.module = "graphql"
     c.name = if (c.mutates) { "mutation" } else { "query" }
     c.args = request

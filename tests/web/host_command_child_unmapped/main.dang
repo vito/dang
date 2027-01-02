@@ -1,0 +1,19 @@
+import HTML
+import Layout
+import Web
+
+# A child's command is for the child's messages: emitted by its parent as it is,
+# its answer would reach the parent, which has no such message.
+
+type Sized { width: Float! }
+type FromChild { msg: Sized! }
+
+type Parent implements Component[FromChild!] {
+  update(msg: FromChild!): Parent! {
+    let child: Cmd[Sized!]! = Layout.measure("#child").map { b => Sized(b.width) }
+    emit child
+    self
+  }
+
+  view: View[FromChild!]! { p("parent") }
+}

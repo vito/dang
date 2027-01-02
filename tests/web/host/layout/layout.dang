@@ -1,0 +1,28 @@
+# A library shipping JavaScript of its own, for the host_command cases. Nothing
+# runs it here: the cases play the page.
+import Web
+
+type Bounds {
+  width: Float!
+  height: Float!
+}
+
+measure(selector: String!): Cmd[Bounds!]! {
+  hostCommand("./layout.mjs", "measure", {{selector}}) { r => r :: Bounds! }
+}
+
+"""
+How many times value was written, counting this one: it doesn't look at the
+page.
+"""
+write(value: String!): Cmd[Int!]! {
+  hostCommand("./layout.mjs", "write", {{value}}, rendered: false) { r => r :: Int! }
+}
+
+note[m](text: String!): Cmd[m]! {
+  hostNotify("./layout.mjs", "note", {{text}}, rendered: false)
+}
+
+flash[m](selector: String!): Cmd[m]! {
+  hostNotify("./layout.mjs", "flash", {{selector}})
+}

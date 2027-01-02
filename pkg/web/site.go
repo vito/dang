@@ -13,7 +13,8 @@ import (
 
 // SiteFiles are the files of the static site of the web app in dir, by name:
 // index.html, loading app.js, the app compiled to JS as opts says, client.js
-// and style.css.
+// and style.css, and between the scripts, for an app whose libraries ship
+// JavaScript of their own, commands.js (see bindCommands).
 //
 // An app sending GraphQL, itself or through a module it imports, is refused:
 // its requests post to a host's proxy, which holds the imports' credentials
@@ -28,7 +29,8 @@ func SiteFiles(ctx context.Context, dir string, opts dang.JSOptions) (map[string
 		return nil, err
 	}
 	sends := &dang.QueryManifest{}
-	opts.Queries, opts.Checked = sends, CheckApp(dir)
+	var commands string
+	opts.Queries, opts.Checked = sends, bindCommands(CheckApp(dir), &commands)
 	js, err := dang.CompileJS(ctx, dir, opts)
 	var unsupported *dang.JSCompileError
 	if errors.As(err, &unsupported) {
@@ -47,12 +49,16 @@ func SiteFiles(ctx context.Context, dir string, opts dang.JSOptions) (map[string
 	if styleErr != nil {
 		return nil, styleErr
 	}
-	return map[string]string{
-		"index.html": page(Title(dir), "", "", "app.js", "client.js"),
+	files := map[string]string{
+		"index.html": page(Title(dir), "", "", scripts("app.js", commands)...),
 		"app.js":     js,
 		"client.js":  clientJS,
 		"style.css":  style,
-	}, err
+	}
+	if commands != "" {
+		files["commands.js"] = commands
+	}
+	return files, err
 }
 
 // WriteSite writes the files of a static site (see SiteFiles) in out, which

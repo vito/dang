@@ -22,8 +22,10 @@ import (
 // async function f`, `export class C`, `export const a = 1, b = 2`) or lists
 // (`export { a, b as c }`). What a function can't do as a module would is
 // refused, with its line: there is no bundler to resolve imports and
-// re-exports, and a classic script has no import.meta or top-level await.
-func inlineESModule(src string) (string, map[string]string, error) {
+// re-exports, and a classic script has no import.meta or top-level await. An
+// import() is an expression, which works in a script, and is refused unless
+// dynamicImports is set.
+func inlineESModule(src string, dynamicImports bool) (string, map[string]string, error) {
 	toks, err := scanJS(src)
 	if err != nil {
 		return "", nil, err
@@ -36,7 +38,7 @@ func inlineESModule(src string) (string, map[string]string, error) {
 		}
 		switch t.text {
 		case "import":
-			if err := m.checkImport(i); err != nil {
+			if err := m.checkImport(i, dynamicImports); err != nil {
 				return "", nil, err
 			}
 		case "await", "return":
@@ -87,13 +89,15 @@ func (m *jsModuleSource) at(i int) jsToken {
 	return jsToken{}
 }
 
-func (m *jsModuleSource) checkImport(i int) error {
+func (m *jsModuleSource) checkImport(i int, dynamic bool) error {
 	t, next := m.toks[i], m.at(i+1)
 	switch {
 	case next.is("."):
 		return t.errorf("import.%s isn't supported: the module is inlined into a classic script", m.at(i+2).text)
 	case !next.is("("):
-		return t.errorf("a binding module can't import (there is no bundler); put what it needs in the module")
+		return t.errorf("the module can't import (there is no bundler); put what it needs in the module")
+	case !dynamic:
+		return t.errorf("the module can't use import(), whatever it loads: it has to hold all it needs; put that in the module")
 	}
 	// A dynamic import is an expression, which works in a script too, but
 	// one relative to the module would load relative to the bundle.
@@ -103,7 +107,7 @@ func (m *jsModuleSource) checkImport(i int) error {
 	}
 	if arg := m.at(j); arg.kind == jsString || arg.kind == jsTemplate {
 		if path := strings.Trim(arg.text, "\"'`"); strings.HasPrefix(path, "./") || strings.HasPrefix(path, "../") {
-			return t.errorf("a binding module can't import %s: it is inlined into the bundle, so a relative path would resolve from there", arg.text)
+			return t.errorf("the module can't import %s: it is inlined into the bundle, so a relative path would resolve from there", arg.text)
 		}
 	}
 	return nil

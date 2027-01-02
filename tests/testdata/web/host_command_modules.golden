@@ -1,0 +1,299 @@
+23 inference errors:
+
+Error 1:
+Error: hostNotify: "https://example.com/x.mjs" isn't a module this library ships: name a file in this .dang file's directory or below it, like "./layout.mjs"
+  --> web/host_command_modules.dang:6:30
+     |
+   4 | # self-contained module at a time. Checking reads the files, and runs none.
+   5 | 
+   6 | url: Cmd[Int!]! { hostNotify("https://example.com/x.mjs", "echo", {{}}) }
+                                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   7 | 
+   8 | above: Cmd[Int!]! { hostNotify("../host/data.mjs", "echo", {{}}) }
+     |
+
+
+Error 2:
+Error: hostNotify: "../host/data.mjs" isn't a module this library ships: name a file in this .dang file's directory or below it, like "./layout.mjs"
+  --> web/host_command_modules.dang:8:32
+     |
+   6 | url: Cmd[Int!]! { hostNotify("https://example.com/x.mjs", "echo", {{}}) }
+   7 | 
+   8 | above: Cmd[Int!]! { hostNotify("../host/data.mjs", "echo", {{}}) }
+                                      ^^^^^^^^^^^^^^^^^^
+   9 | 
+  10 | aboveFromBelow: Cmd[Int!]! { hostNotify("./host/../../data.mjs", "echo", {{}}) }
+     |
+
+
+Error 3:
+Error: hostNotify: "./host/../../data.mjs" isn't a module this library ships: name a file in this .dang file's directory or below it, like "./layout.mjs"
+  --> web/host_command_modules.dang:10:41
+     |
+   8 | above: Cmd[Int!]! { hostNotify("../host/data.mjs", "echo", {{}}) }
+   9 | 
+  10 | aboveFromBelow: Cmd[Int!]! { hostNotify("./host/../../data.mjs", "echo", {{}}) }
+                                               ^^^^^^^^^^^^^^^^^^^^^^^
+  11 | 
+  12 | absolute: Cmd[Int!]! { hostNotify("/etc/data.mjs", "echo", {{}}) }
+     |
+
+
+Error 4:
+Error: hostNotify: "/etc/data.mjs" isn't a module this library ships: name a file in this .dang file's directory or below it, like "./layout.mjs"
+  --> web/host_command_modules.dang:12:35
+     |
+  10 | aboveFromBelow: Cmd[Int!]! { hostNotify("./host/../../data.mjs", "echo", {{}}) }
+  11 | 
+  12 | absolute: Cmd[Int!]! { hostNotify("/etc/data.mjs", "echo", {{}}) }
+                                         ^^^^^^^^^^^^^^^
+  13 | 
+  14 | package: Cmd[Int!]! { hostNotify("lodash", "echo", {{}}) }
+     |
+
+
+Error 5:
+Error: hostNotify: "lodash" isn't a module this library ships: name a file in this .dang file's directory or below it, like "./layout.mjs"
+  --> web/host_command_modules.dang:14:34
+     |
+  12 | absolute: Cmd[Int!]! { hostNotify("/etc/data.mjs", "echo", {{}}) }
+  13 | 
+  14 | package: Cmd[Int!]! { hostNotify("lodash", "echo", {{}}) }
+                                        ^^^^^^^^
+  15 | 
+  16 | backslashed: Cmd[Int!]! { hostNotify(".\\host\\data.mjs", "echo", {{}}) }
+     |
+
+
+Error 6:
+Error: hostNotify: ".\\host\\data.mjs" isn't a module this library ships: name a file in this .dang file's directory or below it, like "./layout.mjs"
+  --> web/host_command_modules.dang:16:38
+     |
+  14 | package: Cmd[Int!]! { hostNotify("lodash", "echo", {{}}) }
+  15 | 
+  16 | backslashed: Cmd[Int!]! { hostNotify(".\\host\\data.mjs", "echo", {{}}) }
+                                            ^^^^^^^^^^^^^^^^^^^
+  17 | 
+  18 | missing: Cmd[Int!]! { hostNotify("./host/gone.mjs", "echo", {{}}) }
+     |
+
+
+Error 7:
+Error: hostNotify: ./host/gone.mjs doesn't exist: it is looked for beside host_command_modules.dang
+  --> web/host_command_modules.dang:18:34
+     |
+  16 | backslashed: Cmd[Int!]! { hostNotify(".\\host\\data.mjs", "echo", {{}}) }
+  17 | 
+  18 | missing: Cmd[Int!]! { hostNotify("./host/gone.mjs", "echo", {{}}) }
+                                        ^^^^^^^^^^^^^^^^^
+  19 | 
+  20 | directory: Cmd[Int!]! { hostNotify("./host", "echo", {{}}) }
+     |
+
+
+Error 8:
+Error: hostNotify: ./host is not a file
+  --> web/host_command_modules.dang:20:36
+     |
+  18 | missing: Cmd[Int!]! { hostNotify("./host/gone.mjs", "echo", {{}}) }
+  19 | 
+  20 | directory: Cmd[Int!]! { hostNotify("./host", "echo", {{}}) }
+                                          ^^^^^^^^
+  21 | 
+  22 | missingExport: Cmd[Int!]! { hostNotify("./host/data.mjs", "ecko", {{}}) }
+     |
+
+
+Error 9:
+Error: hostNotify: host/data.mjs doesn't export ecko: it exports echo
+  --> web/host_command_modules.dang:22:59
+     |
+  20 | directory: Cmd[Int!]! { hostNotify("./host", "echo", {{}}) }
+  21 | 
+  22 | missingExport: Cmd[Int!]! { hostNotify("./host/data.mjs", "ecko", {{}}) }
+                                                                 ^^^^^^
+  23 | 
+  24 | inherited: Cmd[Int!]! { hostNotify("./host/data.mjs", "toString", {{}}) }
+     |
+
+
+Error 10:
+Error: hostNotify: host/data.mjs doesn't export toString: it exports echo
+  --> web/host_command_modules.dang:24:55
+     |
+  22 | missingExport: Cmd[Int!]! { hostNotify("./host/data.mjs", "ecko", {{}}) }
+  23 | 
+  24 | inherited: Cmd[Int!]! { hostNotify("./host/data.mjs", "toString", {{}}) }
+                                                             ^^^^^^^^^^
+  25 | 
+  26 | nothing: Cmd[Int!]! { hostNotify("./host/broken/empty.mjs", "echo", {{}}) }
+     |
+
+
+Error 11:
+Error: hostNotify: host/broken/empty.mjs doesn't export echo: it exports nothing
+  --> web/host_command_modules.dang:26:61
+     |
+  24 | inherited: Cmd[Int!]! { hostNotify("./host/data.mjs", "toString", {{}}) }
+  25 | 
+  26 | nothing: Cmd[Int!]! { hostNotify("./host/broken/empty.mjs", "echo", {{}}) }
+                                                                   ^^^^^^
+  27 | 
+  28 | syntax: Cmd[Int!]! { hostNotify("./host/broken/syntax.mjs", "echo", {{}}) }
+     |
+
+
+Error 12:
+Error: hostNotify: ./host/broken/syntax.mjs: line 2: Unexpected ";"
+  --> web/host_command_modules.dang:28:33
+     |
+  26 | nothing: Cmd[Int!]! { hostNotify("./host/broken/empty.mjs", "echo", {{}}) }
+  27 | 
+  28 | syntax: Cmd[Int!]! { hostNotify("./host/broken/syntax.mjs", "echo", {{}}) }
+                                       ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  29 | 
+  30 | regexp: Cmd[Int!]! { hostNotify("./host/broken/regexp.mjs", "echo", {{}}) }
+     |
+
+
+Error 13:
+Error: hostNotify: ./host/broken/regexp.mjs: line 1: the regular expression /(\w+/: a group is never closed
+  --> web/host_command_modules.dang:30:33
+     |
+  28 | syntax: Cmd[Int!]! { hostNotify("./host/broken/syntax.mjs", "echo", {{}}) }
+  29 | 
+  30 | regexp: Cmd[Int!]! { hostNotify("./host/broken/regexp.mjs", "echo", {{}}) }
+                                       ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  31 | 
+  32 | imports: Cmd[Int!]! { hostNotify("./host/broken/imports.mjs", "echo", {{}}) }
+     |
+
+
+Error 14:
+Error: hostNotify: ./host/broken/imports.mjs: line 1: the module can't import (there is no bundler); put what it needs in the module
+  --> web/host_command_modules.dang:32:34
+     |
+  30 | regexp: Cmd[Int!]! { hostNotify("./host/broken/regexp.mjs", "echo", {{}}) }
+  31 | 
+  32 | imports: Cmd[Int!]! { hostNotify("./host/broken/imports.mjs", "echo", {{}}) }
+                                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  33 | 
+  34 | importsLater: Cmd[Int!]! {
+     |
+
+
+Error 15:
+Error: hostNotify: ./host/broken/imports_later.mjs: line 1: the module can't use import(), whatever it loads: it has to hold all it needs; put that in the module
+  --> web/host_command_modules.dang:35:14
+     |
+  33 | 
+  34 | importsLater: Cmd[Int!]! {
+  35 |   hostNotify("./host/broken/imports_later.mjs", "echo", {{}})
+                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  36 | }
+  37 | 
+     |
+
+
+Error 16:
+Error: hostNotify: ./host/broken/awaits.mjs: line 1: top-level await isn't supported
+  --> web/host_command_modules.dang:38:33
+     |
+  36 | }
+  37 | 
+  38 | awaits: Cmd[Int!]! { hostNotify("./host/broken/awaits.mjs", "echo", {{}}) }
+                                       ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  39 | 
+  40 | byDefault: Cmd[Int!]! { hostNotify("./host/broken/default.mjs", "default", {{}}) }
+     |
+
+
+Error 17:
+Error: hostNotify: ./host/broken/default.mjs: line 1: default exports aren't supported; export a name
+  --> web/host_command_modules.dang:40:36
+     |
+  38 | awaits: Cmd[Int!]! { hostNotify("./host/broken/awaits.mjs", "echo", {{}}) }
+  39 | 
+  40 | byDefault: Cmd[Int!]! { hostNotify("./host/broken/default.mjs", "default", {{}}) }
+                                          ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  41 | 
+  42 | commonJS: Cmd[Int!]! { hostNotify("./host/broken/common.js", "echo", {{}}) }
+     |
+
+
+Error 18:
+Error: hostNotify: host/broken/common.js doesn't export echo: it exports nothing
+  --> web/host_command_modules.dang:42:62
+     |
+  40 | byDefault: Cmd[Int!]! { hostNotify("./host/broken/default.mjs", "default", {{}}) }
+  41 | 
+  42 | commonJS: Cmd[Int!]! { hostNotify("./host/broken/common.js", "echo", {{}}) }
+                                                                    ^^^^^^
+  43 | 
+  44 | importsPackage: Cmd[Int!]! {
+     |
+
+
+Error 19:
+Error: hostNotify: ./host/broken/imports_package.mjs: line 1: the module can't use import(), whatever it loads: it has to hold all it needs; put that in the module
+  --> web/host_command_modules.dang:45:14
+     |
+  43 | 
+  44 | importsPackage: Cmd[Int!]! {
+  45 |   hostNotify("./host/broken/imports_package.mjs", "echo", {{}})
+                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  46 | }
+  47 | 
+     |
+
+
+Error 20:
+Error: hostNotify: ./host/broken/imports_url.mjs: line 2: the module can't use import(), whatever it loads: it has to hold all it needs; put that in the module
+  --> web/host_command_modules.dang:48:37
+     |
+  46 | }
+  47 | 
+  48 | importsURL: Cmd[Int!]! { hostNotify("./host/broken/imports_url.mjs", "echo", {{}}) }
+                                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  49 | 
+  50 | importsComputed: Cmd[Int!]! {
+     |
+
+
+Error 21:
+Error: hostNotify: ./host/broken/imports_computed.mjs: line 2: the module can't use import(), whatever it loads: it has to hold all it needs; put that in the module
+  --> web/host_command_modules.dang:51:14
+     |
+  49 | 
+  50 | importsComputed: Cmd[Int!]! {
+  51 |   hostNotify("./host/broken/imports_computed.mjs", "echo", {{}})
+                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  52 | }
+  53 | 
+     |
+
+
+Error 22:
+Error: hostNotify: ./host/gone.mjs doesn't exist: it is looked for beside host_command_modules.dang
+  --> web/host_command_modules.dang:56:23
+     |
+  54 | # A call that is a field of a selection is checked as any.
+  55 | selectedMissing: Cmd[Int!]! {
+  56 |   Web.{{c: hostNotify("./host/gone.mjs", "echo", {{}})}}.c
+                             ^^^^^^^^^^^^^^^^^
+  57 | }
+  58 | 
+     |
+
+
+Error 23:
+Error: hostCommand: host/data.mjs doesn't export ecko: it exports echo
+  --> web/host_command_modules.dang:60:43
+     |
+  58 | 
+  59 | selectedMissingExport: Cmd[Int!]! {
+  60 |   Web.{{c: hostCommand("./host/data.mjs", "ecko", {{}}, decode: { r => r :: Int! })}}.c
+                                                 ^^^^^^
+  61 | }
+  62 | 
+     |

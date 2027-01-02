@@ -1,0 +1,65 @@
+import HTML
+import Layout
+import Web
+
+# A box as wide as what is typed in it, and how wide that is: which only the page
+# knows, so the app asks with a command of the Layout library (demos/layout).
+
+type Typed { text: String! }
+type Toggle {}
+type Measured { letters: Int!; bounds: Bounds! }
+type Failed { message: String! }
+union Msg = Typed | Toggle | Measured | Failed
+
+type Measure implements Component[Msg!] {
+  text: String! = ""
+  shown: Boolean! = true
+  status: String! = "type something"
+
+  update(msg: Msg!): Measure! {
+    case (msg) {
+      t: Typed! => {
+        text = t.text
+        emit measuring
+      }
+      t: Toggle! => {
+        shown = !shown
+        emit measuring
+      }
+      m: Measured! => { status = "${m.letters} letters, ${m.bounds.width} pixels" }
+      f: Failed! => { status = "not measured: ${f.message}" }
+    }
+    self
+  }
+
+  """
+  Measures the box as the view this update makes shows it. It may be gone by
+  then, which is a message too.
+  """
+  measuring: Cmd[Msg!]! {
+    let letters = text.length
+    Layout
+      .measure("#box")
+      .map { b => Measured(letters, b) }
+      .rescuing { e => Failed(e.message) }
+  }
+
+  view: View[Msg!]! {
+    section(class: "measure") {[
+      h1("measure"),
+      input(value: text, placeholder: "what to measure", onInput: { v => Typed(v) }),
+      button(if (shown) { "take the box away" } else { "put it back" }, onClick: Toggle),
+      if (shown) {
+        div(text, id: "box", style: "display: inline-block; font: 16px monospace")
+      } else {
+        p("no box")
+      },
+      p(status, class: "status"),
+    ]}
+  }
+}
+
+"""
+The app the host serves.
+"""
+let app = start(Measure)

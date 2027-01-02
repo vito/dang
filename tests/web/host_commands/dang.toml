@@ -1,0 +1,4 @@
+target = "web"
+
+[imports.Layout]
+path = "../host/layout"

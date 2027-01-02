@@ -1,0 +1,45 @@
+import Web
+
+# A host command's args go to JavaScript as JSON, which leaves functions out: so
+# none may be in them, however deep, nor what may hold one unseen.
+
+type Watched {
+  selector: String!
+  &changed(width: Int!): Int!
+}
+
+type Kept {
+  let done = &double
+}
+
+interface Shape {
+  name: String!
+}
+
+let double(n: Int!): Int! { n * 2 }
+
+inRecord: Cmd[Int!]! {
+  hostNotify("./host/data.mjs", "echo", {{at: {{done: &double}}}})
+}
+
+inList: Cmd[Int!]! {
+  hostNotify("./host/data.mjs", "echo", {{all: [{{done: &double}}]}})
+}
+
+inObject(w: Watched!): Cmd[Int!]! {
+  hostNotify("./host/data.mjs", "echo", {{watched: [w]}})
+}
+
+inPrivateField: Cmd[Int!]! {
+  hostNotify("./host/data.mjs", "echo", {{kept: Kept}})
+}
+
+itself: Cmd[Int!]! { hostNotify("./host/data.mjs", "echo", &double) }
+
+ofParameter[a](value: a): Cmd[Int!]! {
+  hostNotify("./host/data.mjs", "echo", {{value}})
+}
+
+ofInterface(shape: Shape!): Cmd[Int!]! {
+  hostNotify("./host/data.mjs", "echo", {{shape}})
+}

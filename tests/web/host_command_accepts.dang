@@ -1,0 +1,51 @@
+import Web
+
+# A call names its export by literals, and is otherwise any call: where it is,
+# what its arguments are called and in what order, and what data they are.
+
+enum Side { LEFT RIGHT }
+type Point { x: Int!; y: Int!; far: Boolean! { x > 100 } }
+
+let at(cmd: Cmd[Int!]!): String! { "${cmd.module} ${cmd.name} ${cmd.args}" }
+
+assert {
+  at(
+    Web.hostNotify(args: {{side: Side.LEFT}}, name: 'echo', module: './host/data.mjs'),
+  ) == 'js:./host/data.mjs echo {"side":"LEFT"}'
+}
+assert { at(hostNotify("./host/data.mjs", "echo", Point(1, 2))).hasSuffix('echo {"x":1,"y":2}') }
+assert {
+  at(hostNotify("./host/data.mjs", "echo", {{
+    none: null,
+    all: [1.5],
+    nested: [[Point(1, 2)]]
+  }})).hasSuffix('{"none":null,"all":[1.5],"nested":[[{"x":1,"y":2}]]}')
+}
+assert { at(hostNotify("./host/data.mjs", "echo", [])).hasSuffix("echo []") }
+
+# As fields of a selection, whatever they are called there.
+let both = Web.{{
+  hostNotify("./host/data.mjs", "echo", {{n: 1}}),
+  asked: hostCommand("./host/data.mjs", "echo", {{n: 2}}, decode: { r => r :: Int! })
+}}
+assert { at(both.hostNotify) == 'js:./host/data.mjs echo {"n":1}' }
+assert { at(both.asked) == 'js:./host/data.mjs echo {"n":2}' }
+assert { both.asked.respond(hostReply(3)) == 3 }
+
+# In a block, a default, a field and an argument of another.
+let made: [Cmd[Int!]!]! = [1, 2].map { n =>
+  hostNotify("./host/data.mjs", "echo", {{n}})
+}
+assert { made.map { c => c.args } == ['{"n":1}', '{"n":2}'] }
+
+let defaulted(cmd: Cmd[Int!]! = hostNotify("./host/data.mjs", "echo", {{}})): Cmd[Int!]! { cmd }
+
+assert { defaulted.name == "echo" }
+type Holder { cmd: Cmd[Int!]! = hostNotify("./host/data.mjs", "echo", {{}}) }
+assert { Holder.cmd.name == "echo" }
+
+# What a library gives an app is a function of its own, which is any function.
+let echo(n: Int!): Cmd[Int!]! { hostCommand("./host/data.mjs", "echo", {{n}}) { r => (r :: {{n: Int!}}!).n } }
+
+let echoing = &echo
+assert { echoing(3).respond(hostReply({{n: 4}})) == 4 }

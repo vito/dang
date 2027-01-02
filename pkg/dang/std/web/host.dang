@@ -1,0 +1,95 @@
+# Host commands: a library's own JavaScript, which the page performs as it does
+# the commands of Web, wherever the component runs.
+
+"""
+Why a host command (see hostCommand) failed: what its handler threw or
+rejected with, that what it answered isn't data, or that the page has no such
+handler. rescuing makes a message of it.
+"""
+type HostError implements Error {
+  message: String!
+
+  """
+  The JavaScript error's name: TypeError, NotFoundError, ...
+  """
+  name: String! = "Error"
+}
+
+"""
+The command calling name, an export of a JavaScript module the library ships
+beside its Dang, with args. What the export returns, or the promise it returns
+resolves to, is data, and decode gives it a type:
+
+    pub measure(selector: String!): Cmd[Bounds!]! {
+      hostCommand("./layout.mjs", "measure", {{selector}}) { r => r :: Bounds! }
+    }
+
+An export that throws, or whose promise rejects, answers with a HostError (see
+rescuing). It answers once, with JSON's values: null, booleans, finite numbers,
+strings, arrays and plain objects of them. args goes to it as JSON too.
+
+module and name are string literals, module a file in the directory of the
+.dang file or below it, "./layout.mjs": what a page may be asked to run is known
+once its app is checked, and dang build and dang serve ship it. For the same
+reason hostCommand is only called, never passed or stored. Give what an app is
+to use a function of its own, as above.
+
+The JavaScript runs in the page, with all a page may do, also when the
+component runs on a server.
+
+With rendered, the default, the page performs it once it shows the view it was
+emitted with, or a later one: while events come quickly, a server's page waits
+for the last one's view. rendered: false doesn't wait, for an export that
+doesn't look at the page.
+
+Experimental: this may change.
+"""
+hostCommand[a, b](
+  module: String!,
+  name: String!,
+  args: a,
+  rendered: Boolean! = true,
+  &decode(answer: Decoded): b,
+): Cmd[b]! {
+  let call = {{module: "js:" + module, name, args: JSON.encode(args)}}
+  let c: Cmd[b]! = Cmd(call.module, name, args: call.args, rendered: rendered)
+  c.call = call
+  c.decoding { r =>
+    let reply: {{value: Decoded, error: HostError}}! = JSON.decode(r)
+    let failed = reply.error
+    if (failed != null) { raise failed }
+    decode(reply.value)
+  }
+}
+
+"""
+hostCommand for an export with nothing to answer: no message comes of it. If it
+fails, the page's console says so, and nothing else does.
+
+Experimental: this may change.
+"""
+hostNotify[a, m](
+  module: String!,
+  name: String!,
+  args: a,
+  rendered: Boolean! = true,
+): Cmd[m]! {
+  let call = {{module: "js:" + module, name, args: JSON.encode(args)}}
+  let c: Cmd[m]! = Cmd(call.module, name, args: call.args, rendered: rendered)
+  c.call = call
+  c
+}
+
+"""
+What a page answers a host command with whose export gave value: for a test,
+which plays the page, to hand Runtime.answer.
+"""
+hostReply[a](value: a): String! { JSON.encode({{value}}) }
+
+"""
+What a page answers a host command with whose export failed: for a test, which
+plays the page, to hand Runtime.answer.
+"""
+hostFailure(message: String!, name: String! = "Error"): String! {
+  JSON.encode({{error: {{message, name}}}})
+}

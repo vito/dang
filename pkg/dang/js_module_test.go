@@ -7,6 +7,51 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+// Without import(), what is one is refused wherever it is and whatever it
+// loads, and what only looks like one isn't.
+func TestInlineESModuleWithoutDynamicImports(t *testing.T) {
+	for name, src := range map[string]string{
+		"package":         `const f = () => import("lodash");`,
+		"URL":             `const f = () => import("https://example.com/x.mjs");`,
+		"relative":        `const f = () => import("./y.mjs");`,
+		"variable":        `const p = "./y.mjs"; const f = () => import(p);`,
+		"template":        "const f = (n) => import(`./${n}.mjs`);",
+		"data URL":        `import("data:text/javascript,export default 1").then((m) => m.default);`,
+		"spaced":          "const f = () => import /* ( */\n  // (\n  ((p));",
+		"with options":    `const f = () => import(p, { with: { type: "json" } });`,
+		"in a template":   "const s = `a ${`b ${import(p)}`}`;",
+		"after a regexp":  `const f = (s) => /import\(/.test(s) && import(s);`,
+		"after a divide":  `const q = a / 2, f = () => import(p) / 2;`,
+		"spread":          `const f = async () => [...import(p)];`,
+		"in a key":        `const o = { [import(p)]: 1 };`,
+		"a key's value":   `const o = { import: import(p) };`,
+		"a default":       `const o = { import(p = import("x")) {} };`,
+		"a field":         `class C { import = import(p); }`,
+		"a static block":  `class C { static { import(p); } }`,
+		"what is awaited": `const f = async () => { await import(p); };`,
+		"what is thrown":  "const f = () => {\n  throw import(p);\n};",
+	} {
+		t.Run(name, func(t *testing.T) {
+			require.NoError(t, checkJSModuleSyntax(src))
+			_, _, err := inlineESModule(src, false)
+			require.ErrorContains(t, err, "the module can't use import(), whatever it loads")
+		})
+	}
+	// Phases of import() are refused with import.meta.
+	_, _, err := inlineESModule(`const f = () => import.defer("x");`, false)
+	require.ErrorContains(t, err, "import.defer isn't supported")
+
+	const looksLike = "// import(\"x\")\n/* import(p) */\nconst s = \"import('x')\", t = `import(p) ${s} import(p)`, r = /import(p)/;\n" +
+		"const o = { import(p) { return p; }, get import() { return 1; }, async *import(p) {} };\n" +
+		"const q = { import: 1, async import(p) {} };\n" +
+		"class C {\n  a = 1\n  import(p) {}\n  static import(p) {}\n  #import(p) {}\n  b() { return this.#import(1); }\n}\n" +
+		"o.import(1); o?.import(1); o\n  .import(1);\nconst $import = (p) => p, imports = $import;\n$import(1); imports(1);\n"
+	require.NoError(t, checkJSModuleSyntax(looksLike))
+	body, _, err := inlineESModule(looksLike, false)
+	require.NoError(t, err)
+	require.Equal(t, looksLike, body)
+}
+
 func TestInlineESModule(t *testing.T) {
 	for name, tc := range map[string]struct {
 		src     string
@@ -84,12 +129,12 @@ func TestInlineESModule(t *testing.T) {
 			body:    "const a = `1\r\n2`\r\n;\n\r\n",
 		},
 
-		"import":              {src: "import { x } from \"./x.mjs\";\n", err: "line 1: a binding module can't import"},
+		"import":              {src: "import { x } from \"./x.mjs\";\n", err: "line 1: the module can't import"},
 		"import namespace":    {src: "import * as x from \"./x.mjs\";\n", err: "can't import"},
 		"import bare":         {src: "import \"./x.mjs\";\n", err: "can't import"},
 		"import later":        {src: "const a = 1; import x from \"x\"\n", err: "can't import"},
 		"import.meta":         {src: "\nconst u = import.meta.url;\n", err: "line 2: import.meta isn't supported"},
-		"relative import()":   {src: "const f = () => import(\"./y.mjs\");\n", err: "line 1: a binding module can't import \"./y.mjs\""},
+		"relative import()":   {src: "const f = () => import(\"./y.mjs\");\n", err: "line 1: the module can't import \"./y.mjs\""},
 		"default":             {src: "export default function f() {}\n", err: "default exports aren't supported"},
 		"star":                {src: "export * from \"./x.mjs\";\n", err: "re-exports aren't supported"},
 		"from":                {src: "export {\n  x\n}\nfrom \"./x.mjs\";\n", err: "line 1: re-exports aren't supported"},
@@ -110,7 +155,7 @@ func TestInlineESModule(t *testing.T) {
 		"HTML comment": {src: "let y = 1\nexport const x = 1 <!--y\n", err: "line 2: <!-- and --> start comments"},
 	} {
 		t.Run(name, func(t *testing.T) {
-			body, exports, err := inlineESModule(tc.src)
+			body, exports, err := inlineESModule(tc.src, true)
 			if tc.err != "" {
 				require.ErrorContains(t, err, tc.err)
 				return

@@ -1,0 +1,26 @@
+import Web
+
+# hostCommand and hostNotify are Web's functions, not their spelling: another of
+# either name is any function, whatever it is called with and however it is used.
+
+let hostCommand(module: String!, name: String!): String! { "${module} ${name}" }
+
+let file = "https://example.com/x.mjs"
+assert { hostCommand(file, "gone") == "https://example.com/x.mjs gone" }
+let held = &hostCommand
+assert { held("a", "b") == "a b" }
+
+type Page {
+  hostNotify(module: String!): String! { "notified ${module}" }
+}
+
+assert { Page.hostNotify(file) == "notified https://example.com/x.mjs" }
+assert { Page.{{said: hostNotify(file)}}.said == "notified https://example.com/x.mjs" }
+
+local(&hostNotify(module: String!): Int!): Int! { hostNotify(file) }
+
+assert { local { module => module.length } == 25 }
+
+# Web's own is still there, by its name in Web.
+let real: Cmd[Int!]! = Web.hostNotify("./host/data.mjs", "echo", {{}})
+assert { real.module == "js:./host/data.mjs" }

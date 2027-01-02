@@ -107,7 +107,7 @@ func CompileJS(ctx context.Context, path string, opts JSOptions) (string, error)
 	if err != nil {
 		return "", err
 	}
-	ctx = ContextWithTarget(ctx, TargetWeb)
+	ctx = withHostFiles(ContextWithTarget(ctx, TargetWeb))
 	var blocks []*FileBlock
 	types := NewPreludeTypeScope("")
 	if info.IsDir() {
@@ -146,13 +146,15 @@ func CompileJS(ctx context.Context, path string, opts JSOptions) (string, error)
 		}
 		blocks = []*FileBlock{node}
 	}
+	checked := &CheckedModule{types: types, files: blocks}
 	if opts.Checked != nil {
-		if err := opts.Checked(&CheckedModule{types: types, files: blocks}); err != nil {
+		if err := opts.Checked(checked); err != nil {
 			return "", err
 		}
 	}
 	g := newJSGen(opts)
 	for {
+		g.host = checked.host
 		out, err := g.program(blocks, !info.IsDir())
 		if g.recordTypes == g.needsTypes && g.passSites == g.needsSites && g.nameFns == g.needsNames && g.fuseBytes == g.needsFuse && g.blockExprs == g.needsExprs {
 			return out, err
@@ -389,6 +391,8 @@ type jsGen struct {
 	pending []*jsDecl
 	fnID    int
 	errs    []string
+	// host are the program's host commands, once bound (host_commands.go).
+	host hostBindings
 	// gqlRuns is the GraphQL the program would run itself, which is refused
 	// (see runsGraphQL).
 	gqlRuns []SourceLocatable

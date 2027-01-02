@@ -10,7 +10,9 @@ Commands are plain data and decode is pure, so a host can perform them where
 it likes: the browser runs a server-side app's commands, and answers. A
 query (see fetch) is one too, and a mutation (see send): its args are the
 GraphQL request, its result the response. Only fetch and send make those:
-the runtime refuses a "graphql" command built with Cmd.
+the runtime refuses a "graphql" command built with Cmd. Nor does it take a
+"js:" one, which hostCommand and hostNotify make: a call of JavaScript a
+library ships beside its Dang.
 
 It only gives an m, so a command for one message (Cmd[Loaded!]) is a command for the
 union it belongs to (Cmd[Msg!]), so it can be emitted where the union's are.
@@ -56,6 +58,19 @@ type Cmd[m] {
   chained: Boolean! = false
 
   """
+  Whether the host performs it only once it shows the view it was emitted
+  with, or a later one. Each command of a chain says so for itself. See
+  hostCommand, whose commands wait unless told not to; focus always does, and
+  the rest of Web's don't look at the page.
+  """
+  rendered: Boolean! = false
+
+  # What a host command (see hostCommand) calls. Private to Web, as request
+  # is, and for the same reason: the runtime has its host call this, whatever
+  # module, name and args say, and refuses a "js:" command without one.
+  let call: {{module: String!, name: String!, args: String!}} = null
+
+  """
   For a chained command: the command to perform next, made of the host's
   result. A pure function, stored in the command.
   """
@@ -81,9 +96,17 @@ type Cmd[m] {
   a message of, nor one that a map after it raises.
   """
   rescuing(&f(error: Error!): m): Cmd[m]! {
-    let c: Cmd[m]! = Cmd(module, name, args: args, answers: answers, chained: chained)
+    let c: Cmd[m]! = Cmd(
+      module,
+      name,
+      args: args,
+      answers: answers,
+      chained: chained,
+      rendered: rendered,
+    )
     c.request = request
     c.mutates = mutates
+    c.call = call
     if (chained) {
       let rescued(result: String!): Cmd[m]! { next(result).rescuing { e => f(e) } }
       let failed(error: Error!): m {
@@ -121,9 +144,17 @@ type Cmd[m] {
   how a query's result becomes a message.
   """
   map[b](&f(msg: m): b): Cmd[b]! {
-    let c: Cmd[b]! = Cmd(module, name, args: args, answers: answers, chained: chained)
+    let c: Cmd[b]! = Cmd(
+      module,
+      name,
+      args: args,
+      answers: answers,
+      chained: chained,
+      rendered: rendered,
+    )
     c.request = request
     c.mutates = mutates
+    c.call = call
     if (chained) {
       let mapped(result: String!): Cmd[b]! { next(result).map { x => f(x) } }
       let failed(error: Error!): b { f(fail(error)) }
@@ -152,9 +183,17 @@ type Cmd[m] {
     if (!answers) {
       raise "${module}.${name} has no answer, so andThen can't follow it: commands are performed in order, so emit the next one after it"
     }
-    let c: Cmd[b]! = Cmd(module, name, args: args, answers: true, chained: true)
+    let c: Cmd[b]! = Cmd(
+      module,
+      name,
+      args: args,
+      answers: true,
+      chained: true,
+      rendered: rendered,
+    )
     c.request = request
     c.mutates = mutates
+    c.call = call
     if (chained) {
       # An error the chain rescues is its message, which f follows too.
       let further(result: String!): Cmd[b]! {

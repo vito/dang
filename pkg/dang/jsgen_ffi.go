@@ -334,7 +334,7 @@ func (g *jsGen) inlineJSModule(b *jsBinding) *jsInlined {
 		g.jsMods[path] = nil
 		return nil
 	}
-	body, exports, err := inlineESModule(string(src))
+	body, exports, err := inlineESModule(string(src), true)
 	if err != nil {
 		g.failAt(b.app, "@js module %s: %v", filepath.Base(path), err)
 		g.jsMods[path] = nil

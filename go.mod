@@ -12,6 +12,7 @@ require (
 	github.com/creachadair/jrpc2 v1.3.3
 	github.com/dagger/otel-go v1.43.1-0.20260515012101-af7cd0684887
 	github.com/dagger/testctx v0.1.2
+	github.com/evanw/esbuild v0.28.2
 	github.com/iancoleman/strcase v0.3.0
 	github.com/kr/pretty v0.3.1
 	github.com/neovim/go-client v1.2.2-0.20220118223211-7c85d516f28c
