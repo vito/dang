@@ -196,6 +196,10 @@ func loadModule(ctx context.Context, cache *sync.Map, key any, mod *dangModule) 
 	}
 
 	compileCtx := context.WithValue(pushCompileStack(ctx, mod.dir), compilingModuleKey{}, mod)
+	// An import in a query argument doesn't make the imported module's
+	// code part of that operation. Its check must not depend on who
+	// populated the cache first.
+	compileCtx = context.WithValue(compileCtx, queryBlockKey{}, false)
 	if err := mod.compile(compileCtx); err != nil {
 		// The module, uncompiled, still says what it declares (unbound).
 		return mod, err

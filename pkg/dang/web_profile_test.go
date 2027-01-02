@@ -96,6 +96,83 @@ func TestAppUnplannedRead(t *testing.T) {
 	}
 }
 
+// Exercise the interpreter backstop independently of the static check:
+// mark a script that would actually send a request as checked at load time.
+func TestAppLazyGuard(t *testing.T) {
+	endpoint, requests := usersServer(t)
+	root := writeFiles(t, targetFiles("", "import Test\nlet app = Test.serverName\nlet token = UUID.v4\n", "", endpoint))
+	for _, mode := range []string{"lookup", "session", "eager"} {
+		t.Run(mode, func(t *testing.T) {
+			ctx := context.Background()
+			m, err := LoadDir(ctx, filepath.Join(root, "app"), LoadOptions{Eager: mode == "eager", Checked: func(m *CheckedModule) error {
+				m.files[0].webApp = true
+				return nil
+			}})
+			if mode != "eager" {
+				require.NoError(t, err)
+				defer m.Close()
+				if mode == "lookup" {
+					_, _, err = m.ValueEnv.Lookup(ctx, "token")
+					require.ErrorContains(t, err, "in a Web application")
+					_, _, err = m.ValueEnv.Lookup(ctx, "app")
+				} else {
+					_, _, err = m.Eval(ctx, "", "app")
+				}
+			}
+			require.ErrorContains(t, err, "only its host sends them")
+			require.Zero(t, requests.Load())
+		})
+	}
+}
+
+func TestAppQueryArgumentImport(t *testing.T) {
+	endpoint, requests := usersServer(t)
+	for _, tc := range []struct{ name, library, want string }{
+		{"query", "import Test\npub label: String! { serverName }", "query"},
+		{"mutation", `import Test
+pub label: String! { Mutation.addUser(name: "Joe").name }`, "mutation"},
+		{"native", "type Inner { import Test }\npub label: String! { Inner.serverName }", "reads GraphQL directly"},
+		{"data", `pub label: String! { "ok" }`, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			const op = "import Test\nlet op = GraphQL.query { user(name: { import Users; Users.label }).name }\n"
+			files := targetFiles("web", op+strings.Replace(profileApp, `text("ok")`, `text(op.document)`, 1), tc.library+"\n", endpoint)
+			files["other/main.dang"] = "import Users\n" + files["app/main.dang"]
+			files["other/dang.toml"] = files["app/dang.toml"]
+			root := writeFiles(t, files)
+			for _, order := range [][]string{{"app", "other"}, {"other", "app"}} {
+				ctx := WithDangModuleCache(context.Background(), &sync.Map{})
+				for _, name := range order {
+					dir := filepath.Join(root, name)
+					check := func(err error) {
+						t.Helper()
+						if tc.want != "" {
+							require.ErrorContains(t, err, tc.want)
+							require.ErrorContains(t, err, "users.dang")
+						} else {
+							require.NoError(t, err)
+						}
+					}
+					check(CheckDir(ctx, dir))
+					for _, eager := range []bool{false, true} {
+						m, err := LoadDir(ctx, dir, LoadOptions{Eager: eager, Checked: (*CheckedModule).CheckWebApp})
+						check(err)
+						if err == nil {
+							_, found, err := m.ValueEnv.Lookup(ctx, "app")
+							require.NoError(t, err)
+							require.True(t, found)
+							m.Close()
+						}
+					}
+					_, err := CompileJS(ctx, dir, JSOptions{})
+					check(err)
+					require.Zero(t, requests.Load())
+				}
+			}
+		})
+	}
+}
+
 func TestAppContext(t *testing.T) {
 	ctx := WithStdModuleCache(context.Background(), &sync.Map{})
 	dir := writeFiles(t, map[string]string{"main.dang": profileApp})

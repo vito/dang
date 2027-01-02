@@ -4587,7 +4587,7 @@ func evaluateDirectory(ctx context.Context, blocks []*FileBlock, valueScope Valu
 	// Without the split, file order would dictate eval order — a consumer file
 	// would force its body before a producer's `pub make = ...` had even been
 	// bound, so cross-file `make` lookups would fail.
-	handlers := currentFrame(ctx).handlers
+	handlers, webApp := currentFrame(ctx).handlers, currentFrame(ctx).webApp
 	for _, fs := range fileScopes {
 		scope := fs.scope
 		for _, form := range fs.classified.Variables {
@@ -4596,6 +4596,11 @@ func evaluateDirectory(ctx context.Context, blocks []*FileBlock, valueScope Valu
 				continue
 			}
 			scope.BindLazy(field.Name.Name, func(ctx context.Context) (Value, error) {
+				// ValueEnv.Lookup can force this with no session. Keep the
+				// restriction, but take cancellation and IO from the reader.
+				if webApp {
+					ctx = appExecution(ctx)
+				}
 				return EvalNode(withHandlers(ctx, handlers), scope, field.Value)
 			}, field.Visibility)
 		}
