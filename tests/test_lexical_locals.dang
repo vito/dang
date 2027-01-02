@@ -277,6 +277,19 @@ reimport: String! {
 assert { reimport == "onechangedchangedoneone" }
 assert { reimport == "onechangedchangedoneone" }
 
+# Both the original constructor and its replacement need the type
+# arguments of each call through the writable import.
+factory: String! {
+  import One
+  let before = "${Box(7).half}/${Box(7.0).half}"
+  Box = &One.doubled
+  let after = "${Box(7).half}/${Box(7.0).half}"
+  Box = &One.Box
+  "${before}:${after}:${Box(7.0).half}"
+}
+
+assert { factory == "3/3.5:7/7.0:3.5" }
+
 # With no expected type the name still resolves to the imported enum,
 # even if an outer or later declaration has the same spelling.
 let CHECKBOX = 7

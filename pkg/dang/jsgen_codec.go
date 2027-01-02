@@ -619,8 +619,9 @@ func (g *jsGen) blockImport(fn *jsFn, sc *jsScope, n *ImportDecl) {
 			init = ref + jsMember(name)
 		} else if d := sub.decls[name]; d != nil && isPublicDecl(d) {
 			init = g.topRef(sc, sym, d, false, nil)
-			if fb := declFunc(d); fb != nil {
-				init = g.closureValue(init, fb)
+			// Calls through this cell are indirect even before the write.
+			if sig := g.referenceSig(g.declReferent(d)); sig.typ != nil {
+				init = g.asValue(init, sig.typ, sig.nodes)
 			}
 		} else {
 			g.failAt(sym, "unresolved import %s.%s", n.Name.Name, name)

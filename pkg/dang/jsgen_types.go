@@ -704,13 +704,9 @@ func (g *jsGen) keepRef(n Node) {
 	g.keep, g.kept = n, nil
 }
 
-// reference is v, the JS of the function n refers to, as a function value; or
-// as it is, where keepRef says a handoff makes one of it.
-func (g *jsGen) reference(fn *jsFn, sc *jsScope, n Node, v string) string {
-	if fnTypeOf(n.GetInferredType()) == nil {
-		return v
-	}
-	fb, c := g.referent(fn, sc, n)
+// referenceSig describes how a function or constructor passed as a value
+// recovers its type arguments from an indirect call's site.
+func (g *jsGen) referenceSig(fb *FunctionBase, c *jsClass) valueSig {
 	var sig valueSig
 	if fb != nil {
 		sig = valueSig{fb.Inferred, g.fnNodes(fb)}
@@ -720,6 +716,17 @@ func (g *jsGen) reference(fn *jsFn, sc *jsScope, n Node, v string) string {
 			sig.nodes = append(sig.nodes, g.classNodes(c).made[cv.index])
 		}
 	}
+	return sig
+}
+
+// reference is v, the JS of the function n refers to, as a function value; or
+// as it is, where keepRef says a handoff makes one of it.
+func (g *jsGen) reference(fn *jsFn, sc *jsScope, n Node, v string) string {
+	if fnTypeOf(n.GetInferredType()) == nil {
+		return v
+	}
+	fb, c := g.referent(fn, sc, n)
+	sig := g.referenceSig(fb, c)
 	if g.nameFns {
 		v = g.named(fn, sc, n, v, fb, c)
 	}
