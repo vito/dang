@@ -304,15 +304,21 @@ func (srv *server) answer(w http.ResponseWriter, r *http.Request) {
 func (srv *server) sync(w http.ResponseWriter, r *http.Request) {
 	var s wireViews
 	srv.serve(w, r, &s, func(ctx context.Context, v *visitor, key string) (string, *response, error) {
-		res, err := v.once(ctx, key, func() error {
-			// Its view is the same, and its commands are in the outbox.
-			next, _, err := v.evalLocked(ctx, srv.mod, call{src: "app"}.keeping(s))
-			if err == nil {
-				v.runtime = next
-			}
-			return err
-		})
+		res, err := v.sync(ctx, srv.mod, key, s)
 		return "sync", res, err
+	})
+}
+
+// sync keeps the views the page says its events may come from, and hands over
+// the view and the commands as they are.
+func (v *visitor) sync(ctx context.Context, mod *dang.Module, key string, page wireViews) (*response, error) {
+	return v.once(ctx, key, func() error {
+		// Its view is the same, and its commands are in the outbox.
+		next, _, err := v.evalLocked(ctx, mod, call{src: "app"}.keeping(page))
+		if err == nil {
+			v.runtime = next
+		}
+		return err
 	})
 }
 

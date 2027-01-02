@@ -2355,7 +2355,9 @@ func withImportCaches(ctx context.Context) context.Context {
 	return ctx
 }
 
-func importConfigsFromContext(ctx context.Context) []ImportConfig {
+// ImportConfigsFromContext returns the configs ContextWithImportConfigs
+// attached to ctx.
+func ImportConfigsFromContext(ctx context.Context) []ImportConfig {
 	configs, _ := ctx.Value(importConfigsKey{}).([]ImportConfig)
 	return configs
 }
@@ -2588,7 +2590,7 @@ func (i *ImportDecl) Eval(ctx context.Context, scope ValueScope) (Value, error) 
 // loadImportConfig resolves the ImportConfig for this import from context,
 // introspecting the schema on demand if it hasn't been loaded yet.
 func (i *ImportDecl) loadImportConfig(ctx context.Context) (ImportConfig, error) {
-	for _, config := range importConfigsFromContext(ctx) {
+	for _, config := range ImportConfigsFromContext(ctx) {
 		if config.Name == i.Name.Name {
 			// Native Dang modules carry no GraphQL schema — the module is
 			// compiled from source in ImportDecl.Infer. Skip introspection.

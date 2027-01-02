@@ -14,6 +14,15 @@
 (() => {
   const app = document.getElementById("app");
   const visitor = app.dataset.visitor;
+
+  // An embedder may stand in for the server and the page's storage: the
+  // docs' live demos run the runtime in WebAssembly (pkg/web's Visit), in
+  // a frame of their own. window.dangEmbed.fetch then takes what would be
+  // posted to the server, answering as it would, and .storage takes
+  // localStorage's getItem and setItem.
+  const embed = window.dangEmbed;
+  const request = (url, init) => (embed ? embed.fetch(url, init) : fetch(url, init));
+  const storage = () => (embed ? embed.storage : localStorage);
   const types = ["click", "dblclick", "submit", "input", "change", "keydown"];
 
   // Elements with handlers say which events they take in data-on: "click",
@@ -112,10 +121,10 @@
         query(cmd);
         break;
       case "storage.load":
-        answer(cmd.id, JSON.stringify(localStorage.getItem(args.key)));
+        answer(cmd.id, JSON.stringify(storage().getItem(args.key)));
         break;
       case "storage.save":
-        localStorage.setItem(args.key, args.value);
+        storage().setItem(args.key, args.value);
         break;
       case "dom.focus":
         document.querySelector(args.selector)?.focus();
@@ -200,7 +209,7 @@
     const query = (cmd) => {
       const api = JSON.parse(cmd.args).api;
       const failed = (msg) => JSON.stringify({ data: null, errors: [{ message: "GraphQL request to " + api + " failed: " + msg }] });
-      fetch("/graphql/" + encodeURIComponent(api) + "?post=" + page + "." + cmd.id, {
+      request("/graphql/" + encodeURIComponent(api) + "?post=" + page + "." + cmd.id, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: cmd.args,
@@ -240,7 +249,7 @@
       const url = route + "?visitor=" + visitor + (key ? "&post=" + key : "");
       for (let wait = 100; !gone; wait = Math.min(2 * wait, 5000)) {
         try {
-          const res = await fetch(url, {
+          const res = await request(url, {
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify(body),

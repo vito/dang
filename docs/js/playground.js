@@ -94,7 +94,10 @@
       var s = document.createElement("script");
       s.src = asset("wasm_exec.js");
       s.onload = function () { resolve(); };
-      s.onerror = function () { reject(new Error("failed to load wasm_exec.js")); };
+      s.onerror = function () {
+        execPromise = null; // the next use tries again
+        reject(new Error("failed to load wasm_exec.js"));
+      };
       document.head.appendChild(s);
     });
     return execPromise;
@@ -127,6 +130,10 @@
           literateEval: window.dangLiterateEval,
           literateFailEval: window.dangLiterateFailEval,
           replReset: window.dangReplReset,
+          appLoad: window.dangAppLoad,
+          appPost: window.dangAppPost,
+          appReset: window.dangAppReset,
+          appAssets: window.dangAppAssets,
         });
       };
       fetch(asset("dang.wasm.gz"))
@@ -144,6 +151,7 @@
         .catch(reject);
       });
     });
+    dangPromise.catch(function () { dangPromise = null; }); // the next use tries again
     return dangPromise;
   }
 
@@ -371,6 +379,19 @@
   window.addEventListener("resize", autosizeAll);
   if (document.fonts && document.fonts.ready) document.fonts.ready.then(autosizeAll);
 
+  // fitEditor makes an editor's textarea as tall as its code, with no cap,
+  // as every editor is (the highlight layer under it fills its box, so the
+  // two stay aligned at any height). Measuring takes its height off for a
+  // moment, which would shrink the page and, near its end, scroll it: the
+  // editor's box keeps its height while the textarea is measured.
+  function fitEditor(textarea) {
+    var box = textarea.parentNode;
+    box.style.minHeight = box.offsetHeight + "px";
+    textarea.style.height = "auto";
+    textarea.style.height = textarea.scrollHeight + "px";
+    box.style.minHeight = "";
+  }
+
   // ── output rendering ──────────────────────────────────────────────────────
 
   var STAGE_LABEL = { parse: "Parse error", type: "Type error", eval: "Runtime error", auth: "GitHub error" };
@@ -496,10 +517,7 @@
     function rehighlight() {
       highlight.innerHTML = highlightHtml(editor.value);
     }
-    function autosize() {
-      editor.style.height = "auto";
-      editor.style.height = editor.scrollHeight + "px";
-    }
+    function autosize() { fitEditor(editor); }
     autosizers.push(autosize);
     if (seedHtml && !ts) {
       highlight.innerHTML = seedHtml;
@@ -739,10 +757,7 @@
         hls[i].innerHTML = highlightHtml(hls[i].textContent);
       }
     }
-    function autosize() {
-      input.style.height = "auto";
-      input.style.height = input.scrollHeight + "px";
-    }
+    function autosize() { fitEditor(input); }
     autosizers.push(autosize);
     if (seedHtml && !ts) {
       highlight.innerHTML = seedHtml;
@@ -1102,10 +1117,7 @@
       function rehighlight() {
         highlight.innerHTML = highlightHtml(editor.value);
       }
-      function autosize() {
-        editor.style.height = "auto";
-        editor.style.height = editor.scrollHeight + "px";
-      }
+      function autosize() { fitEditor(editor); }
       autosizers.push(autosize);
       if (seedHtml && !ts) {
         highlight.innerHTML = seedHtml;
@@ -1145,7 +1157,429 @@
     for (var i = 0; i < containers.length; i++) build(containers[i], chain.length);
   }
 
+  // ── live web apps ─────────────────────────────────────────────────────────
+  //
+  // A \dang-app block (docs/go/app.go) is a web app's source and the app
+  // running beneath it. The build bakes the app's first view into a frame
+  // that runs nothing; once started (see start), the app runs in the wasm
+  // as `dang serve --server` runs one (dangAppLoad, a pkg/web Visit), and
+  // a fresh frame runs client.js in server mode, its posts
+  // carried here by postMessage (window.dangEmbed, see frameDoc) and handed
+  // to the wasm. The frame is sandboxed without allow-same-origin: it can
+  // reach neither this page nor its storage, so each demo's storage is a
+  // prefix of this page's localStorage, kept here.
+  //
+  // Editing the source loads it again after a pause: a version that checks
+  // replaces the app (a new frame, the app started over, its Demo server's
+  // data kept); one that doesn't shows its error, and the last version that
+  // ran keeps running. Edits made while Dang is on its way load once, as they
+  // are when it has come. Reset restores the source and forgets the demo's
+  // server data and storage.
+
+  var nextAppDemo = 0;
+  var appAssets = null; // { client, style }, from the wasm
+  var appFrames = new Map(); // frame window -> handler, for postMessage
+  var appWarm = false; // an app has started: Dang has compiled HTML and Web
+  var appAutostarts = []; // each demo's start-if-visible, run once warm
+
+  window.addEventListener("message", function (e) {
+    var handle = appFrames.get(e.source);
+    if (handle && e.data && typeof e.data === "object") handle(e.data);
+  });
+
+  // Mirrors docs/go/app.go's appFrameStyle.
+  var APP_FRAME_STYLE = "body{padding:1rem 1.25rem}";
+
+  // The script a frame runs before client.js: window.dangEmbed posts what
+  // client.js would send its server to this page, and answers it with what
+  // comes back, and keeps the demo's storage, seeded from this page's (its
+  // text escaped: a "<!--" or "</script" in it would upset the script's end).
+  function frameShim(store) {
+    return "(" + function (store) {
+      var waiting = new Map();
+      var seq = 0;
+      var send = function (m) { parent.postMessage(m, "*"); };
+      addEventListener("message", function (e) {
+        var m = e.data;
+        if (e.source !== parent || !m || m.type !== "reply") return;
+        var resolve = waiting.get(m.seq);
+        if (!resolve) return;
+        waiting.delete(m.seq);
+        resolve(new Response(m.body, { status: m.status, headers: { "Content-Type": "application/json" } }));
+      });
+      var items = new Map(Object.entries(store));
+      window.dangEmbed = {
+        fetch: function (url, init) {
+          return new Promise(function (resolve) {
+            var s = ++seq;
+            waiting.set(s, resolve);
+            send({ type: "post", seq: s, url: String(url), body: init && init.body });
+          });
+        },
+        storage: {
+          getItem: function (k) { return items.has(k) ? items.get(k) : null; },
+          setItem: function (k, v) {
+            v = String(v);
+            items.set(k, v);
+            send({ type: "save", key: k, value: v });
+          },
+        },
+      };
+      // An app may focus its elements while the reader is in it. One that does
+      // so as it starts, as it does again at each edit, or whenever else the
+      // reader is elsewhere, would take the keyboard from the code they write.
+      [HTMLElement, SVGElement].forEach(function (type) {
+        var focus = type.prototype.focus;
+        type.prototype.focus = function () {
+          if (document.hasFocus()) focus.apply(this, arguments);
+        };
+      });
+      // The page sizes the frame to the app.
+      var size = function () {
+        send({ type: "height", height: Math.ceil(document.body.getBoundingClientRect().height) });
+      };
+      // By then client.js has run, and the app is there to use.
+      addEventListener("DOMContentLoaded", function () {
+        new ResizeObserver(size).observe(document.body);
+        size();
+        send({ type: "ready" });
+      });
+    }.toString() + ")(" + JSON.stringify(store).replace(/</g, "\\u003c") + ");";
+  }
+
+  // Inline scripts end at the first "</script", wherever it is.
+  function inlineScript(src) {
+    return "<script>" + src.replace(/<\/script/gi, "<\\/script") + "</" + "script>";
+  }
+
+  function escapeAttr(s) {
+    return s.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  }
+
+  // The page a frame shows: the app's view, as the server would serve it,
+  // with the commands it starts with, and client.js.
+  function frameDoc(res, store) {
+    return "<!DOCTYPE html><html lang=\"en\"><head><meta charset=\"utf-8\">" +
+      "<style>" + appAssets.style + APP_FRAME_STYLE + "</style>" +
+      inlineScript(frameShim(store)) +
+      "</head><body><div id=\"app\" data-visitor=\"demo\" data-commands=\"" + escapeAttr(res.commands) + "\">" +
+      res.html + "</div>" + inlineScript(appAssets.client) + "</body></html>";
+  }
+
+  function enhanceApp(container, index) {
+    var fallback = container.querySelector(".dang-app-fallback");
+    var pane = container.querySelector(".dang-app-pane");
+    if (!fallback || !pane) return;
+    var seed = fallback.cloneNode(true);
+    seed.querySelectorAll(".dang-fb").forEach(function (n) { n.remove(); });
+    var source = seed.textContent.replace(/\s+$/, "") + "\n";
+    var seedCode = seed.querySelector("code");
+    var seedHtml = seedCode ? seedCode.innerHTML : null;
+    var demoId = nextAppDemo++;
+    var storePrefix = "dang-app:" + location.pathname + ":" + index + ":";
+    // The frame on view: at first the build's, which runs nothing.
+    var shown = pane.querySelector("iframe");
+
+    // Editor: the playground's overlay editor, as tall as the app's code.
+    var code = document.createElement("div");
+    code.className = "dang-app-code";
+    var editorWrap = document.createElement("div");
+    editorWrap.className = "dang-playground-editor";
+    var highlight = document.createElement("pre");
+    highlight.className = "dang-playground-highlight";
+    highlight.setAttribute("aria-hidden", "true");
+    var editor = document.createElement("textarea");
+    editor.className = "dang-playground-input";
+    editor.spellcheck = false;
+    editor.setAttribute("autocomplete", "off");
+    editor.setAttribute("autocapitalize", "off");
+    editor.setAttribute("autocorrect", "off");
+    editor.setAttribute("rows", "1");
+    editor.setAttribute("aria-label", "The app's source: edit it to run it again");
+    editor.value = source;
+    editorWrap.appendChild(highlight);
+    editorWrap.appendChild(editor);
+    code.appendChild(editorWrap);
+
+    var errors = document.createElement("div");
+    errors.className = "dang-playground-output is-empty";
+
+    var bar = document.createElement("div");
+    bar.className = "dang-app-bar";
+    var state = document.createElement("span");
+    state.className = "dang-app-state";
+    var resetBtn = document.createElement("button");
+    resetBtn.className = "dang-playground-btn";
+    resetBtn.type = "button";
+    resetBtn.textContent = "Reset";
+    resetBtn.title = "Restore the code, and start the app and its server over";
+    bar.appendChild(state);
+    bar.appendChild(resetBtn);
+
+    var log = document.createElement("div");
+    log.className = "dang-app-log is-empty";
+    log.setAttribute("aria-label", "What the app printed, and the requests its GraphQL server took");
+
+    fallback.replaceWith(code);
+    container.insertBefore(errors, pane);
+    container.insertBefore(bar, pane);
+    container.appendChild(log);
+
+    function rehighlight() { highlight.innerHTML = highlightHtml(editor.value); }
+    function autosize() { fitEditor(editor); }
+    autosizers.push(autosize);
+    if (seedHtml && !ts) highlight.innerHTML = seedHtml;
+    else rehighlight();
+    autosize();
+    rehighlighters.push(rehighlight);
+    loadTreeSitter().then(rehighlight);
+
+    var dang = null;
+    var lines = [];
+    function note(text) {
+      if (!text) return;
+      lines = lines.concat(text.replace(/\n+$/, "").split("\n")).slice(-8);
+      log.textContent = lines.join("\n");
+      log.classList.remove("is-empty");
+    }
+    // The errors to show: the code's (an edit that doesn't load), until the
+    // code loads, and the running app's (a step of it that failed), until
+    // its next step goes well. The app's shows over the code's while both
+    // stand.
+    var codeError = null;
+    var appError = null;
+    function showErrors() {
+      var msg = appError || codeError;
+      errors.innerHTML = "";
+      if (!msg) {
+        errors.className = "dang-playground-output is-empty";
+        return;
+      }
+      errors.className = "dang-playground-output is-error";
+      var line = document.createElement("div");
+      line.className = "dang-playground-error";
+      line.textContent = msg;
+      errors.appendChild(line);
+    }
+
+    function storeSnapshot() {
+      var store = {};
+      try {
+        for (var i = 0; i < localStorage.length; i++) {
+          var k = localStorage.key(i);
+          if (k.indexOf(storePrefix) === 0) store[k.slice(storePrefix.length)] = localStorage.getItem(k);
+        }
+      } catch (e) { /* no storage: the demo starts with none */ }
+      return store;
+    }
+    function forgetStore() {
+      try {
+        Object.keys(storeSnapshot()).forEach(function (k) { localStorage.removeItem(storePrefix + k); });
+      } catch (e) { /* nothing kept */ }
+    }
+
+    // What the frame posts: a post of client.js's, answered by the wasm as the
+    // server would. One to /perform is only acknowledged: what the answer made
+    // comes with the sync client.js asks for next.
+    function post(m) {
+      var res;
+      try {
+        res = dang.appPost(demoId, m.url, m.body);
+      } catch (err) {
+        res = { ok: false, error: String(err && err.message || err) };
+      }
+      note(res.log);
+      if (res.ok) {
+        // A sync, which follows every request, failed or not, is no step.
+        if (appError && m.url.split("?")[0] !== "/sync") {
+          appError = null;
+          showErrors();
+        }
+        if (res.commands === undefined) return { status: 204, body: null };
+        return { status: 200, body: JSON.stringify({ html: res.html, commands: JSON.parse(res.commands) }) };
+      }
+      appError = "Runtime error: " + res.error;
+      showErrors();
+      return { status: 500, body: res.error };
+    }
+
+    // The frame of the version that runs, the last one mounted: the one on
+    // view, or, until it is ready, one starting out of sight under it. Only
+    // this one is heard: what an older one still sends isn't for this app.
+    var live = null;
+
+    // retire has what a frame sends unheard, and removes it unless it is on
+    // view, where it stays until another is.
+    function retire() {
+      if (!live) return;
+      appFrames.delete(live.contentWindow);
+      if (live !== shown) live.remove();
+      live = null;
+    }
+
+    // mount starts the app res started in a fresh frame, which takes the
+    // place of the one on view once it is ready, so the swap doesn't flash.
+    function mount(res) {
+      retire();
+      var next = document.createElement("iframe");
+      next.className = "dang-app-frame is-loading";
+      next.title = "The app, running";
+      next.setAttribute("sandbox", "allow-scripts allow-forms");
+      next.style.height = shown.getBoundingClientRect().height + "px";
+      // The document goes in before the frame does, so that its first load
+      // is the app's, not about:blank's.
+      next.srcdoc = frameDoc(res, storeSnapshot());
+      pane.appendChild(next);
+      live = next;
+      var win = next.contentWindow;
+      appFrames.set(win, function (m) {
+        if (m.type === "post") {
+          var reply = post(m);
+          win.postMessage({ type: "reply", seq: m.seq, status: reply.status, body: reply.body }, "*");
+        } else if (m.type === "save") {
+          try { localStorage.setItem(storePrefix + m.key, m.value); } catch (e) { /* not kept */ }
+        } else if (m.type === "height" && m.height > 0) {
+          next.style.height = m.height + "px";
+        } else if (m.type === "ready" && shown !== next) {
+          shown.remove();
+          shown = next;
+          next.classList.remove("is-loading");
+          next.classList.add("is-live");
+        }
+      });
+    }
+
+    function load() {
+      clearTimeout(timer);
+      var res;
+      try {
+        res = dang.appLoad(demoId, editor.value);
+      } catch (err) {
+        res = { ok: false, error: String(err && err.message || err) };
+      }
+      // What the edit did is the news, not the old app's error.
+      appError = null;
+      codeError = res.ok ? null : (STAGE_LABEL[res.stage] || "Error") + ": " + res.error;
+      showErrors();
+      if (res.ok) {
+        pane.classList.remove("is-stale");
+        state.textContent = "Running: edit the code to run it again";
+        lines = [];
+        log.textContent = "";
+        log.classList.add("is-empty");
+      }
+      // What it printed, before it failed if it did.
+      note(res.log);
+      if (res.ok) {
+        mount(res);
+      } else {
+        if (running) {
+          pane.classList.add("is-stale");
+          state.textContent = "Running the last version that ran";
+        } else {
+          state.textContent = "Not running";
+        }
+      }
+      running = running || res.ok;
+      if (res.ok && !appWarm) {
+        appWarm = true;
+        appAutostarts.forEach(function (f) { f(); });
+      }
+    }
+    var running = false;
+
+    // Whether the app has been asked to run: "idle" until it is, "starting"
+    // until Dang is there and loads it, which takes the source as it is then,
+    // and "started".
+    var phase = "idle";
+    var timer = null;
+    function changed() {
+      rehighlight();
+      autosize();
+      clearTimeout(timer);
+      if (phase === "started") timer = setTimeout(load, 300);
+      else start();
+    }
+    editor.addEventListener("input", changed);
+    editor.addEventListener("keydown", function (e) {
+      if (e.key === "Tab") {
+        e.preventDefault();
+        var s = editor.selectionStart, en = editor.selectionEnd;
+        editor.value = editor.value.slice(0, s) + "  " + editor.value.slice(en);
+        editor.selectionStart = editor.selectionEnd = s + 2;
+        changed();
+      }
+      if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
+        e.preventDefault();
+        if (phase === "started") load();
+        else start();
+      }
+    });
+    resetBtn.addEventListener("click", function () {
+      editor.value = source;
+      rehighlight();
+      autosize();
+      forgetStore();
+      if (phase !== "started") return;
+      retire();
+      dang.appReset(demoId);
+      running = false;
+      load();
+    });
+
+    // Starting the first app compiles the HTML and Web modules, which
+    // holds the page for a few seconds: it waits to be asked (Run, or an
+    // edit). Once Dang is warm, an app starts by itself as it nears the
+    // viewport.
+    var runBtn = document.createElement("button");
+    runBtn.className = "dang-playground-btn dang-playground-run dang-app-run";
+    runBtn.type = "button";
+    runBtn.textContent = "Run ▶";
+    runBtn.title = "Run the app in this page";
+    runBtn.addEventListener("click", start);
+    function idle(text) {
+      phase = "idle";
+      pane.appendChild(runBtn);
+      pane.classList.add("is-idle");
+      state.textContent = text;
+    }
+    idle("The app as it starts: Run runs it, or edit its code");
+
+    function start() {
+      if (phase !== "idle") return;
+      phase = "starting";
+      runBtn.remove();
+      pane.classList.remove("is-idle");
+      state.textContent = "Loading Dang…";
+      loadDang()
+        .then(function (d) {
+          dang = d;
+          if (!appAssets) appAssets = d.appAssets();
+          state.textContent = appWarm ? "Starting…" : "Starting (the first app takes a few seconds)…";
+          // Let the label paint before the load, which holds the page.
+          setTimeout(function () {
+            phase = "started";
+            load();
+          }, 30);
+        })
+        .catch(function (err) {
+          idle("Failed to load: " + (err && err.message ? err.message : err));
+        });
+    }
+    if ("IntersectionObserver" in window) {
+      var visible = false;
+      var io = new IntersectionObserver(function (entries) {
+        visible = entries[entries.length - 1].isIntersecting;
+        if (visible && appWarm) start();
+      }, { rootMargin: "200px" });
+      io.observe(container);
+      appAutostarts.push(function () { if (visible) start(); });
+    }
+  }
+
   function init() {
+    var apps = document.querySelectorAll("[data-dang-app]");
+    for (var a = 0; a < apps.length; a++) enhanceApp(apps[a], a);
     var blocks = document.querySelectorAll("[data-dang-playground]");
     for (var i = 0; i < blocks.length; i++) enhance(blocks[i]);
     var repls = document.querySelectorAll("[data-dang-repl]");

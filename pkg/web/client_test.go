@@ -51,15 +51,15 @@ type clientPage struct {
 	leave func()
 }
 
-// open opens a page of the host h.
-func open(t *testing.T, h http.Handler) *clientPage {
+// open opens a page of the host h, as opts say (see testdata/page.js).
+func open(t *testing.T, h http.Handler, opts ...string) *clientPage {
 	t.Helper()
 	srv := httptest.NewServer(h)
 	t.Cleanup(func() {
 		srv.CloseClientConnections()
 		srv.Close()
 	})
-	cmd := exec.Command("node", "testdata/page.js", srv.URL+"/")
+	cmd := exec.Command("node", append([]string{"testdata/page.js", srv.URL + "/"}, opts...)...)
 	cmd.Stderr = os.Stderr
 	in, err := cmd.StdinPipe()
 	if err != nil {
@@ -476,6 +476,30 @@ func TestClientInFlight(t *testing.T) {
 		}
 		page.noErrors()
 		other.noErrors()
+	})
+}
+
+// A page with an embedder reaches its host and what it stored only through it,
+// with the same order, retries and effects.
+func TestClientEmbedded(t *testing.T) {
+	up := newUpstream(t)
+	onHosts(t, flightApp(t, up), func(t *testing.T, name string, host http.Handler) {
+		who := "ann" + name
+		up.release(who)
+		page := open(t, cuts(host, true, "/event"), "embed")
+		page.run(`fire("0", "input", {value: "` + who + `"}); fire("1", "click"); fire("2", "click")`)
+		page.until("count 1, draft "+who, "remove hello "+who)
+		page.run(`for (const end = Date.now() + 10000; !storage.greeted && Date.now() < end; ) await new Promise((r) => setTimeout(r, 5))`)
+		if got := page.strings("return effects"); len(got) != 1 || !strings.HasPrefix(got[0], "save greeted=hello "+who) {
+			t.Errorf("performed %q, want one save", got)
+		}
+		page.noErrors()
+	})
+	onHosts(t, writeApp(t, orderFiles), func(t *testing.T, _ string, host http.Handler) {
+		page := open(t, host, "embed")
+		page.run(`fire("0", "click")`)
+		page.until("first=null second=sibling third=nested")
+		page.noErrors()
 	})
 }
 

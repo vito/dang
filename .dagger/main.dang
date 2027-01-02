@@ -40,11 +40,17 @@ type Dang {
   are absent.
   """
   docs: Changeset! @check {
-    let built = development
+    source.withDirectory("docs", site).changes(source)
+  }
+
+  """
+  docs/ with the documentation site built in it.
+  """
+  let site: Directory! {
+    development
       .withWorkdir("/src/docs")
       .withExec(["bash", "./build.sh"])
       .directory("/src/docs")
-    source.withDirectory("docs", built).changes(source)
   }
 
   """
@@ -380,6 +386,25 @@ type Test {
       .generated
       .withWorkdir("./treesitter")
       .withExec(["tree-sitter", "test"])
+      .sync
+
+    null
+  }
+
+  """
+  Run the docs' live web apps in Chromium, on the built site: running and
+  editing them, and the orders their loads and frames can come in.
+  """
+  playground: Void @check {
+    let release = "1.57.0"
+    container
+      .from("mcr.microsoft.com/playwright:v" + release + "-noble")
+      .withWorkdir("/test")
+      .withExec(["npm", "install", "playwright@" + release])
+      .withDirectory("/site", dang.site)
+      .withEnvVariable("SITE", "/site")
+      .withFile("apps.test.mjs", dang.source.file("tests/browser/apps.test.mjs"))
+      .withExec(["timeout", "900", "node", "--test", "--test-timeout=120000", "apps.test.mjs"])
       .sync
 
     null

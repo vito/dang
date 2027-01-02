@@ -280,6 +280,10 @@ type jsGen struct {
 	// (see typeDesc).
 	descs   []string
 	descIDs map[string]int
+	// descTypes are the types descIDs has the keys of, which are made of
+	// their addresses: one collected would leave its key, and so its
+	// descriptor, to another type made in its place.
+	descTypes []hm.Type
 	// descDeps are the descriptors each one names, and descLocal the local
 	// type each one decodes into, if any: what $withLocal must set for it.
 	descDeps  [][]int
