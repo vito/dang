@@ -291,6 +291,44 @@ print(outcome)
 	require.ErrorContains(t, err, "the GraphQL import Test has no endpoint to send the mutation to")
 }
 
+func TestCustomMutationRoot(t *testing.T) {
+	const sdl = `schema { query: RootQuery mutation: RootMutation }
+type RootQuery { name: String! }
+type RootMutation { update: Boolean! }
+enum Status { ACTIVE SUSPENDED }`
+	schema, err := SchemaFromSDL(sdl, "schema.graphqls")
+	require.NoError(t, err)
+	const doc = `mutation Mutation { f0: update }`
+	client := &cannedClient{data: map[string]string{doc: `{"f0":true}`}}
+	ctx := ContextWithImportConfigs(context.Background(), ImportConfig{Name: "Test", Schema: schema, Client: client})
+	dir := writeFiles(t, map[string]string{"main.dang": `
+f: String! { import Test; toString(ACTIVE) }
+print(f)`})
+	require.Equal(t, "ACTIVE", runMain(ctx, t, dir))
+	require.Empty(t, client.requests)
+
+	const queries = `let q = GraphQL.query { name }
+let m = GraphQL.mutation { RootMutation.update }
+let qualified = GraphQL.mutation { Test.RootMutation.{{update}} }
+print(q.document)
+print(m.document)
+print(qualified.document)`
+	const docs = "query Query { f0: name }\n" + doc + "\n" + doc
+	dir = writeFiles(t, map[string]string{"main.dang": "f: Boolean! { import Test\n" + queries + `
+  GraphQL.send(qualified).update
+}
+print(f)`})
+	require.Equal(t, docs+"\ntrue", runMain(ctx, t, dir))
+	require.Len(t, client.requests, 1)
+	require.Equal(t, "Mutation", client.requests[0].OpName)
+	require.Equal(t, doc, client.requests[0].Query)
+
+	// JS describes the operation; sending and block-scoped GraphQL imports are interpreter-only.
+	files := webFiles("import Test\n" + queries)
+	files["schema.graphqls"] = sdl
+	require.Equal(t, docs+"\n", runJS(t, filepath.Join(writeFiles(t, files), "main.dang")))
+}
+
 // GraphQL.run sends a Query and GraphQL.send a Mutation, and neither takes
 // the other's: each mismatch names the one to use. Nothing else is sent,
 // and no type stands for either.

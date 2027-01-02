@@ -85,9 +85,9 @@ func (g *jsGen) schemaEnum(schema *introspection.Schema, name string) *jsDecl {
 }
 
 // gqlMutationRoot finds the import providing an unqualified Mutation.
-func gqlMutationRoot(file *jsFile) *jsGQL {
+func gqlMutationRoot(file *jsFile, name string) *jsGQL {
 	for _, imp := range file.impOrder {
-		if q := file.gql[imp]; q != nil && q.schema != nil && q.schema.Mutation() != nil {
+		if q := file.gql[imp]; q != nil && q.schema != nil && isMutationRoot(q.schema, name) {
 			return q
 		}
 	}
@@ -100,9 +100,8 @@ func gqlMutationRoot(file *jsFile) *jsGQL {
 func (g *jsGen) selectsGraphQLJS(fn *jsFn, sc *jsScope, s *Select) bool {
 	if sym, ok := unwrapGrouped(s.Receiver).(*Symbol); ok {
 		if ref := g.resolveSymbol(fn, sc, sym); ref.kind == refGQLNamespace {
-			if s.Field.Name == "Mutation" || gqlFieldOf(ref.gql.schema, ref.gql.schema.QueryType.Name, s.Field.Name) != nil {
-				return true
-			}
+			schema := ref.gql.schema
+			return isMutationRoot(schema, s.Field.Name) || gqlFieldOf(schema, schema.QueryType.Name, s.Field.Name) != nil
 		}
 	}
 	return gqlChainType(s.Receiver.GetInferredType()) != nil

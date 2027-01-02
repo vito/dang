@@ -341,6 +341,101 @@ print(r.ann!.status)
 	require.ErrorContains(t, err, "the GraphQL import Test has no endpoint to send the query to")
 }
 
+// A block captures the client of its checked import, not a namespace or
+// root that happens to be visible by name when the operation is sent.
+func TestBlockImportClients(t *testing.T) {
+	const hello = `query Query { f0: hello }`
+	const greet = `query Query($v0: String!) { f0: greet(name: $v0) }`
+	const update = `mutation Mutation($v0: String!) { f0: update(name: $v0) }`
+	const schemaWithArgs = `type Query { greet(name: String!): String! }
+type Mutation { update(name: String!): String! }`
+	for _, tc := range []struct {
+		name, schema, body, document string
+	}{
+		{"shadowed namespace", `type Query { hello: String! }`, `
+			let make(backup: Int!): GraphQL.Query[String!]! { GraphQL.query { hello } }
+			let q = make(1)
+			q.api + ":" + GraphQL.run(q)`, hello},
+		{"qualified with shadowed root", schemaWithArgs, `
+			let greet = 1
+			let q = GraphQL.query { backup.greet(name: "Ada") }
+			q.api + ":" + GraphQL.run(q)`, greet},
+		{"nested and repeated", schemaWithArgs, `
+			let q = {
+			  import backup
+			  let make(backup: Int!): GraphQL.Query[String!]! { GraphQL.query { greet(name: "Ada") } }
+			  import backup
+			  make(1)
+			}
+			q.api + ":" + GraphQL.run(q)`, greet},
+		{"delayed mutation", schemaWithArgs, `
+			let make(backup: Int!): GraphQL.Mutation[String!]! { GraphQL.mutation { Mutation.update(name: "Ada") } }
+			let m = make(1)
+			m.api + ":" + GraphQL.send(m)`, update},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			schema, err := SchemaFromSDL(tc.schema, "api.graphqls")
+			require.NoError(t, err)
+			primary := &cannedClient{data: map[string]string{tc.document: `{"f0":"primary"}`}}
+			backup := &cannedClient{data: map[string]string{tc.document: `{"f0":"backup"}`}}
+			ctxFor := func(client graphql.Client) context.Context {
+				return ContextWithImportConfigs(context.Background(),
+					ImportConfig{Name: "primary", Schema: schema, Client: primary},
+					ImportConfig{Name: "backup", Schema: schema, Client: client})
+			}
+			dir := writeFiles(t, map[string]string{"main.dang": `import primary
+f: String! { import backup
+` + tc.body + `
+}
+print(f)`})
+			require.Equal(t, "backup:backup", runMain(ctxFor(backup), t, dir))
+			require.Empty(t, primary.requests)
+			require.Len(t, backup.requests, 1)
+			req := backup.requests[0]
+			require.Equal(t, tc.document, req.Query)
+			if tc.document == update {
+				require.Equal(t, "Mutation", req.OpName)
+			} else {
+				require.Equal(t, "Query", req.OpName)
+			}
+			if tc.document == hello {
+				require.Empty(t, req.Variables)
+			} else {
+				require.Equal(t, map[string]any{"v0": "Ada"}, req.Variables)
+			}
+			err = RunFile(ctxFor(nil), filepath.Join(dir, "main.dang"), false)
+			require.ErrorContains(t, err, "the GraphQL import backup has no endpoint")
+			require.Empty(t, primary.requests)
+		})
+	}
+}
+
+// Reusing one checked plan (and its schema types) must not reuse its
+// first client's namespace, or retain a client from preparation.
+func TestPreparedBlockImportClients(t *testing.T) {
+	schema, err := SchemaFromSDL(`type Query { hello: String! }`, "api.graphqls")
+	require.NoError(t, err)
+	ctxFor := func(client graphql.Client) context.Context {
+		return ContextWithImportConfigs(context.Background(), ImportConfig{Name: "Api", Schema: schema, Client: client})
+	}
+	dir := preparedSource(t, `
+make: GraphQL.Query[String!]! { import Api; GraphQL.query { hello } }
+result: String! = GraphQL.run(make)`)
+	program, err := PrepareDir(ctxFor(nil), dir)
+	require.NoError(t, err)
+	for _, marker := range []string{"first", "second"} {
+		client := &cannedClient{data: map[string]string{`query Query { f0: hello }`: `{"f0":"` + marker + `"}`}}
+		ctx := ctxFor(client)
+		values, err := program.Evaluate(ctx)
+		require.NoError(t, err)
+		result, ok, err := values.Lookup(ctx, "result")
+		require.NoError(t, err)
+		require.True(t, ok)
+		require.Equal(t, marker, result.(StringValue).Val)
+		require.Len(t, client.requests, 1)
+	}
+}
+
 // Encoding a GraphQL handle as a variable would fetch its ID, so a block
 // refuses one as an argument when it is checked, and an input object that may
 // hold one: nothing runs or is sent. The expressions refused are in tests/errors,

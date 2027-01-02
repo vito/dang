@@ -708,10 +708,8 @@ func (g *jsGen) resolve(fn *jsFn, sc *jsScope, name string) jsRef {
 	if d := g.gqlEnum(fn.file, name); d != nil {
 		return jsRef{kind: refTop, decl: d}
 	}
-	if name == "Mutation" {
-		if q := gqlMutationRoot(fn.file); q != nil {
-			return jsRef{kind: refGQLMutation, gql: q}
-		}
+	if q := gqlMutationRoot(fn.file, name); q != nil {
+		return jsRef{kind: refGQLMutation, gql: q}
 	}
 	return jsRef{kind: refNone}
 }

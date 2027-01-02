@@ -2282,9 +2282,10 @@ type ImportDecl struct {
 	Name *Symbol // The import name (e.g., "Dagger", "Test")
 	Loc  *SourceLocation
 
-	client   graphql.Client
-	schema   *introspection.Schema
-	inferred TypeScope
+	client      graphql.Client
+	schema      *introspection.Schema
+	inferred    TypeScope
+	graphqlSlot string // private runtime namespace used by checked operations
 
 	// dangMod is set for native Dang module imports (config.DangModuleDir).
 	// It carries the compiled module reused at Eval, mirroring how client/schema
@@ -2578,6 +2579,9 @@ func (i *ImportDecl) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (h
 
 		if typeScope, ok := env.(TypeScope); ok {
 			installImportedTypeScope(typeScope, i.Name.Name, i.inferred, locallyDeclared(ctx))
+			if i.schema != nil {
+				i.graphqlSlot = registerGraphQLSlot(typeScope, i.Name.Name, i.graphqlSlot)
+			}
 			if blockImportDecl(typeScope) == i {
 				if err := i.planBlockImport(envFrame(env)); err != nil {
 					return nil, err

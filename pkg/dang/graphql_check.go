@@ -7,7 +7,14 @@ import (
 	"weak"
 
 	"github.com/vito/dang/v2/pkg/hm"
+	"github.com/vito/dang/v2/pkg/introspection"
 )
+
+// The schema names the mutation namespace. The operation name in a
+// request is independent of it and stays "Mutation".
+func isMutationRoot(schema *introspection.Schema, name string) bool {
+	return schema.MutationType != nil && name == schema.MutationType.Name
+}
 
 // What reads GraphQL. Inference marks the names and selections that do: a
 // way into an import (one of its root fields, its Mutation) and a field or
@@ -145,7 +152,7 @@ func (d *Select) noteGraphQL(ctx context.Context, recv hm.Type) error {
 	}
 	if q := importQueryRoot(recv); q != nil {
 		switch {
-		case d.Field.Name == "Mutation" && q.SourceSchema.Mutation() != nil:
+		case isMutationRoot(q.SourceSchema, d.Field.Name):
 			d.gqlEntry = &gqlEntry{query: q, mutation: true}
 		case gqlFieldOf(q.SourceSchema, q.SourceSchema.QueryType.Name, d.Field.Name) != nil:
 			d.gqlEntry = &gqlEntry{query: q}

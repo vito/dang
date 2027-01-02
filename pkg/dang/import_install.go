@@ -46,9 +46,26 @@ func (i *ImportDecl) planBlockImport(frame TypeScope) error {
 	return nil
 }
 
+// registerGraphQLSlot pairs an operation with the namespace installed by
+// this import, even when a parameter hides the namespace's public name.
+// The slot holds the invocation's exports, not a cached client.
+func registerGraphQLSlot(scope TypeScope, name, slot string) string {
+	if slot == "" {
+		slot = fmt.Sprintf("$graphql.%d", nextLocal.Add(1))
+	}
+	if frame, ok := envFrame(scope).(*Type); ok {
+		setIn(&frame.graphqlSlots, name, slot)
+		return slot
+	}
+	return ""
+}
+
 // installValues replays the checked plan without consulting outer names.
 // File and type-body imports still use their phased installation rules.
 func (i *ImportDecl) installValues(scope, exports ValueScope, shadowed func(string) bool) error {
+	if i.graphqlSlot != "" {
+		scope.Bind(i.graphqlSlot, exports, importedBindingVisibility)
+	}
 	if i.blockBindings == nil {
 		installImportedValueScope(scope, i.Name.Name, exports, shadowed)
 		return nil

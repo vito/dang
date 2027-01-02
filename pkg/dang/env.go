@@ -196,6 +196,10 @@ type Type struct {
 
 	localBinding
 
+	// GraphQL namespace slots belong to the importing frame, never to
+	// the schema types shared by imports of different services.
+	graphqlSlots map[string]string
+
 	objects          map[string]TypeScope
 	vars             map[string]*hm.Scheme
 	varOrder         []string
@@ -678,7 +682,7 @@ func TypeScopeFromSchema(name string, schema *introspection.Schema) (TypeScope, 
 		}
 		// Expose the Mutation type as a named value (not lexical) so fields
 		// are accessed via Mutation.fieldName rather than bare names.
-		if schema.MutationType != nil && t.Name == schema.MutationType.Name {
+		if isMutationRoot(schema, t.Name) {
 			scheme := hm.NewScheme(nil, NonNull(sub))
 			env.Add(t.Name, scheme)
 			env.SetVisibility(t.Name, PublicVisibility)

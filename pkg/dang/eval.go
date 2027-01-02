@@ -662,6 +662,8 @@ func BuildScopesFromImports(name string, configs []ImportConfig) (TypeScope, Val
 			continue
 		}
 		importValueScope := ValueScopeFromSchema(schemaModule, config.Client, config.Schema)
+		slot := registerGraphQLSlot(typeScope, config.Name, "")
+		valueScope.Bind(slot, importValueScope, importedBindingVisibility)
 		installImportedValueScope(valueScope, config.Name, importValueScope, nil)
 	}
 
@@ -811,7 +813,7 @@ func populateSchemaFunctions(env *Object, typeScope TypeScope, client graphql.Cl
 		}
 
 		// Collect mutation fields into a Mutation module
-		if schema.MutationType != nil && t.Name == schema.MutationType.Name {
+		if isMutationRoot(schema, t.Name) {
 			mutTypeScope, found := typeScope.NamedType(t.Name)
 			if !found {
 				continue
@@ -844,7 +846,7 @@ func populateSchemaFunctions(env *Object, typeScope TypeScope, client graphql.Cl
 				}
 				mutModule.Bind(f.Name, mutFunc, PublicVisibility)
 			}
-			env.Bind("Mutation", mutModule, PublicVisibility)
+			env.Bind(t.Name, mutModule, PublicVisibility)
 		}
 	}
 }

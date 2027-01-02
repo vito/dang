@@ -58,8 +58,10 @@ type queryPlan struct {
 	// api names the import the block queries.
 	api    string
 	schema *introspection.Schema
-	// types is the import's type scope, for decoding enums and fragments.
-	types TypeScope
+	// The namespace's type scope is for decoding. Its private value
+	// slot selects the client, independently of any user-visible names.
+	types       TypeScope
+	graphqlSlot string
 	// rootName is one of the root fields the block selects, through which
 	// the interpreter finds the import's client.
 	rootName string
@@ -661,12 +663,11 @@ func (b *queryBuilder) useImport(n SourceLocatable, query *Type) error {
 	if b.plan.api == "" {
 		b.plan.api = api
 		b.plan.schema = schema
-		if scope, ok := b.env.(TypeScope); ok {
-			if mod, found := scope.NamedType(api); found {
-				b.plan.types = mod
-			}
+		if frame, ok := typeBindingFrame(b.env, api).(*Type); ok {
+			b.plan.types, _ = frame.LocalNamedType(api)
+			b.plan.graphqlSlot = frame.graphqlSlots[api]
 		}
-		if b.plan.types == nil {
+		if b.plan.graphqlSlot == "" || importQueryRoot(b.plan.types) != query {
 			return queryError(n, "the GraphQL import %s isn't in scope", api)
 		}
 		return nil
@@ -1160,33 +1161,20 @@ func (n *queryBlockNode) Eval(ctx context.Context, scope ValueScope) (Value, err
 func (n *queryBlockNode) client(ctx context.Context, scope ValueScope) (graphql.Client, error) {
 	p := n.plan
 	what, _ := p.operation()
-	// find reads name where the import binds it: in its namespace, or
-	// else unqualified, in the scope.
-	find := func(name string) (Value, error) {
-		if ns, found, err := scope.Lookup(ctx, p.api); err == nil && found {
-			if nsScope, ok := ns.(ValueScope); ok {
-				if v, found := nsScope.LookupLocal(name); found {
-					return v, nil
-				}
-			}
-		}
-		v, _, err := scope.Lookup(ctx, name)
-		return v, err
-	}
-	var root Value
-	var err error
-	if p.mutation {
-		// A mutation's root fields are its Mutation's.
-		var mutation Value
-		mutation, err = find("Mutation")
-		if fields, ok := mutation.(ValueScope); ok {
-			root, _ = fields.LookupLocal(p.rootName)
-		}
-	} else {
-		root, err = find(p.rootName)
-	}
+	// Neither the API name nor a bare root identifies a client here:
+	// either can be shadowed, including by another deployment's root.
+	ns, _, err := scope.Lookup(ctx, p.graphqlSlot)
 	if err != nil {
 		return nil, err
+	}
+	fields, _ := ns.(ValueScope)
+	if fields != nil && p.mutation {
+		mutation, _ := fields.LookupLocal(p.schema.MutationType.Name)
+		fields, _ = mutation.(ValueScope)
+	}
+	var root Value
+	if fields != nil {
+		root, _ = fields.LookupLocal(p.rootName)
 	}
 	var client graphql.Client
 	switch r := root.(type) {
