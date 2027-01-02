@@ -128,8 +128,13 @@ func installUnqualifiedImportTypesFromModule(parentTypeScope TypeScope, mod *Typ
 		// Only providers beside it compete (prepareLocal carries their
 		// origins forward across sequential frames).
 		typeOrigin, found := parentTypeScope.LocalTypeOrigin(name)
-		fresh := !found && blockImportDecl(parentTypeScope) != nil && providedBy(parentTypeScope, name, importName)
-		if existing, exists := parentTypeScope.NamedType(name); exists && !fresh {
+		lookup := parentTypeScope
+		if !found && blockImportDecl(parentTypeScope) != nil && providedBy(parentTypeScope, name, importName) {
+			// Keep builtin types such as Map and List. Unlike Decoded
+			// (PreludeType above), they're modules in the prelude.
+			lookup = preludeChain
+		}
+		if existing, exists := lookup.NamedType(name); exists {
 			existingEnum, ok := existing.(*Type)
 			existingIsEnum := ok && existingEnum.Kind == EnumKind
 			if found && typeOrigin.IsUnqualifiedImport() {
