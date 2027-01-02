@@ -21,9 +21,8 @@ import (
 //     discarded when it finishes, so they are rejected as surprising even
 //     though they do not race.
 //
-// Everything here is decided on the spot, in source order: closure effects
-// are complete before the closure can be referenced, and named functions and
-// methods never write shared state.
+// These checks run in source order. A recursive reference can see an
+// incomplete effect; checkLocalRecursion checks it when the body is done.
 
 const concurrentFields = "{{ }} fields run concurrently"
 

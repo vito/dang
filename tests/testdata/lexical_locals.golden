@@ -1,4 +1,4 @@
-4 inference errors:
+7 inference errors:
 
 Error 1:
 [1m[31mError:[0m "missing" not found
@@ -49,5 +49,44 @@ Error 4:
 [2m         [31m^^^^^[0m
  [2m 29 | }[0m
  [2m 30 | [0m
+ [2m    |[0m
+
+
+Error 5:
+[1m[31mError:[0m cannot verify recursive use of local function `recur`: it writes to `x` outside the function; pass the state explicitly instead
+  [2m[34m--> errors/lexical_locals.dang:37:7[0m
+ [2m    |[0m
+ [2m 35 |     if (n > 0) {[0m
+ [2m 36 |       if (x == null) { return 0 }[0m
+ [2m[34m[1m 37 | [0m      recur(0)
+[2m             [31m^^^^^[0m
+ [2m 38 |       return x + 1[0m
+ [2m 39 |     }[0m
+ [2m    |[0m
+
+
+Error 6:
+[1m[31mError:[0m cannot verify recursive use of local function `recur`: it writes to `x` outside the function; pass the state explicitly instead
+  [2m[34m--> errors/lexical_locals.dang:50:23[0m
+ [2m    |[0m
+ [2m 48 |   let recur(n: Int!): Int! {[0m
+ [2m 49 |     if (n > 0) {[0m
+ [2m[34m[1m 50 | [0m      let pair = {{a: recur(0), b: recur(0)}}
+[2m                             [31m^^^^^[0m
+ [2m 51 |       return pair.a + pair.b[0m
+ [2m 52 |     }[0m
+ [2m    |[0m
+
+
+Error 7:
+[1m[31mError:[0m cannot verify recursive use of local function `recur`: it writes to `x` outside the function; pass the state explicitly instead
+  [2m[34m--> errors/lexical_locals.dang:64:23[0m
+ [2m    |[0m
+ [2m 62 |   let recur(n: Int!): Int! {[0m
+ [2m 63 |     x += 1[0m
+ [2m[34m[1m 64 | [0m    let again: Int! { recur(0) }
+[2m                             [31m^^^^^[0m
+ [2m 65 |     if (n > 0) { again } else { x }[0m
+ [2m 66 |   }[0m
  [2m    |[0m
 

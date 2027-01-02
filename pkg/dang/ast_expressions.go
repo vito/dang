@@ -1804,6 +1804,13 @@ func (s *Symbol) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.Ty
 		if declaration, ok := frame.(*Type); ok {
 			s.localBinding = declaration.localBinding
 		}
+		if d, ok := s.local.(*FieldDecl); ok {
+			if fn := d.funDecl(); fn != nil {
+				if fr := ownerFrame(effFrameFrom(ctx), fn.fnEffects().latent); fr != nil && fr.recursive == nil {
+					fr.recursive = s
+				}
+			}
+		}
 		var t hm.Type
 		if status == schemeFound {
 			if err := checkDefaultName(ctx, env, s.Name); err != nil {

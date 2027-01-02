@@ -27,3 +27,42 @@ ambiguous: String! {
   import Other
   hello(name: name)
 }
+
+# The recursive call precedes the write in source order, not at run time.
+invalidated: Int! {
+  let x: Int = 42
+  let recur(n: Int!): Int! {
+    if (n > 0) {
+      if (x == null) { return 0 }
+      recur(0)
+      return x + 1
+    }
+    x = null
+    1
+  }
+  recur(1)
+}
+
+concurrent: Int! {
+  let x = 0
+  let recur(n: Int!): Int! {
+    if (n > 0) {
+      let pair = {{a: recur(0), b: recur(0)}}
+      return pair.a + pair.b
+    }
+    x += 1
+    x
+  }
+  recur(1)
+}
+
+# Indirect recursion through a closure and the opposite write order.
+indirect: Int! {
+  let x = 0
+  let recur(n: Int!): Int! {
+    x += 1
+    let again: Int! { recur(0) }
+    if (n > 0) { again } else { x }
+  }
+  recur(1)
+}

@@ -711,6 +711,9 @@ func (f *FunctionBase) inferFunctionType(ctx context.Context, env hm.Env, fresh 
 		return nil, fmt.Errorf("%s.Infer body: %w", contextName, err)
 	}
 	exitNarrowBody(bodyCtx, effFr)
+	if err := effFr.checkLocalRecursion(); err != nil {
+		return nil, err
+	}
 
 	var results returnHandoffs
 	inferredRet, err = inferReturnTypeWithEarlyReturns(newEnv, f.Body, inferredRet, definedRet, returnTarget, &results)

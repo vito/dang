@@ -132,6 +132,20 @@ recur: Int! {
 
 assert { recur == 3 }
 
+# Each recursive invocation owns its locals. Reading a capture doesn't
+# prevent recursion, nor does a write to an unrelated same-name local.
+recursiveLocals: Int! {
+  let x = 2
+  let sum(n: Int!): Int! {
+    let x = x + n
+    x += 1
+    if (n == 0) { x } else { sum(n - 1) + x }
+  }
+  sum(2)
+}
+
+assert { recursiveLocals == 12 }
+
 perIteration: [Int!]! {
   [1, 2, 3].map { i =>
     let n = i

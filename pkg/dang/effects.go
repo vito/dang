@@ -31,8 +31,9 @@ import (
 // A closure's effect is computed lexically, in source order, while its body
 // is inferred: the bindings it writes that it does not declare (including
 // through the closures and blocks it calls), and the function-typed parameters
-// of enclosing functions it calls. Nested functions are not hoisted, so every
-// closure is fully inferred before anything can reference it: no fixed point.
+// of enclosing functions it calls. Only a local function's own code can
+// reference it before its effect is complete. Check that assumption when
+// the body is done (checkLocalRecursion), without an effect fixed point.
 //
 // Function-typed parameters are effect variables. A parameter that escapes
 // (`self.cb = f`) must be pure; that requirement is checked against the
@@ -221,6 +222,9 @@ type effTarget struct {
 type effFrame struct {
 	parent *effFrame
 	eff    *Effect
+	// recursive is a reference to this local function from within its
+	// own definition, possibly through another closure or as a value.
+	recursive *Symbol
 	// owns lists the frames whose bindings are declared inside this body:
 	// its own scope, plus a method's or constructor's receiver type.
 	owns []TypeScope
@@ -380,6 +384,38 @@ func selfTypeFrame(env hm.Env) TypeScope {
 		return ts.Origin()
 	}
 	return nil
+}
+
+// checkLocalRecursion validates the assumption made at a recursive use:
+// the unfinished effect needn't tell the caller about any captured state.
+// A write, call of an outer parameter or reliance on a mutable refinement
+// could otherwise go unnoticed by a field, escaping closure or null check
+// inferred before it. Writes to the function's own locals are independent
+// on every invocation and don't appear here.
+func (fr *effFrame) checkLocalRecursion() error {
+	use := fr.recursive
+	if use == nil {
+		return nil
+	}
+	e := fr.eff
+	var why string
+	switch {
+	case e.impure():
+		why = "it writes to " + e.listWrites(use.Name) + " outside the function"
+	case len(e.params) > 0:
+		why = "it calls a function parameter of an enclosing function"
+	default:
+		for _, read := range fr.reads {
+			if !read.n.fixed {
+				why = fmt.Sprintf("it relies on an outer null check of `%s`", read.n.Symbol)
+				break
+			}
+		}
+	}
+	if why == "" {
+		return nil
+	}
+	return NewInferError(fmt.Errorf("cannot verify recursive use of local function `%s`: %s; pass the state explicitly instead", use.Name, why), use)
 }
 
 // absorbWrite records a write to target in the innermost function body, and
