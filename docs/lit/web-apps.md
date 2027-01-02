@@ -1461,8 +1461,16 @@ print(GraphQL.run(Users.everyone).map { u => u.name })
 
 The host sends an app's queries with the app's own imports, whichever module
 wrote them: the app's `dang.toml` declares the library's GraphQL import too,
-under the same name, with the endpoint and credentials to use. A script's
-`GraphQL.run` sends a query with the import of the module that wrote it.
+under the same name, with the endpoint and credentials to use. On the web
+target, select from the import directly. Dang rejects a namespace passed as
+a value here because the host can't tell which endpoint to use.
+
+In a script, a bare root field or a field selected directly from an import
+uses the import in scope where the operation was written. A script can also
+select from a namespace passed as an argument or bound to a block local.
+The operation captures that namespace's client when it's built, even if the
+local changes before `GraphQL.run` or `GraphQL.send`. All root fields of one
+operation must use the same receiver.
 
 ### Who sends the queries {#web-graphql}
 
