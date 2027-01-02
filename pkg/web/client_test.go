@@ -1150,7 +1150,7 @@ schema = "../schema.graphqls"
 service = ["../service"]
 `,
 	})
-	cmd := exec.CommandContext(t.Context(), "go", "build", "-o", filepath.Join(dir, "..", "service"), filepath.Join(server, "service"))
+	cmd := exec.CommandContext(t.Context(), "go", "build", "-buildvcs=false", "-o", filepath.Dir(dir), filepath.Join(server, "service"))
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("building GraphQL service: %v\n%s", err, out)
 	}
