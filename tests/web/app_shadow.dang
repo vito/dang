@@ -17,5 +17,17 @@ type App implements Component[Int!] {
   }
 }
 
+# The import's unqualified cell is local to this activation. Reimporting
+# in this block keeps the cell; the next call starts afresh.
+let choices: String! {
+  import HTML
+  let read: String! { toString(CHECKBOX) }
+  let before = read
+  CHECKBOX = HTML.InputType.EMAIL
+  import HTML
+  before + read
+}
+
 let app = start(App)
 assert { app.html == "constant12" }
+assert { choices == "CHECKBOXEMAIL" and choices == "CHECKBOXEMAIL" }

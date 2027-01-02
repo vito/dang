@@ -131,7 +131,18 @@ func checkTopLevelWrite(ctx context.Context, env hm.Env, r *Reassignment) error 
 	module := isTopLevelFrame(frame, top)
 	if p := profileOf(ctx); p != nil && frame != nil {
 		origin, _ := frame.LocalValueOrigin(name)
-		if module || origin.Kind == BindingOriginImport || frame == Prelude || frame == preludeModule {
+		// Only an unqualified destination in the block's binding plan
+		// has its own cell per activation. File imports can alias the
+		// original module binding in JS.
+		sharedImport := origin.Kind == BindingOriginImport
+		if imp := blockImportDecl(frame); imp != nil {
+			root, _ := pathRoot(r.Target).(*Symbol)
+			binding, copied := imp.blockBindings[name]
+			if copied && root != nil && root.local == imp && root.slot() == binding.slot {
+				sharedImport = false
+			}
+		}
+		if module || sharedImport || frame == Prelude || frame == preludeModule {
 			p.refuse(r, "cannot reassign module binding %s; keep changing data in the model", name)
 		}
 	}
