@@ -1,0 +1,9 @@
+# A std module's type is ambiguous with another import's of the same name, as
+# any two imports' are (ambiguous_type): HTML's Element[m] and the View
+# fixture's. Qualified names still reach each.
+import HTML
+import View
+
+let describe(e: Element[String!]!): String! { "an element" }
+
+let qualified(v: View.Element[String!]!, h: HTML.Element[String!]!): String! { "both" }

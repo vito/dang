@@ -77,6 +77,7 @@ dang build --target js [flags] <file|directory>
   - `--target js` — what to write (default `js`)
   - `-o, --output <path>` — output file (default stdout)
   - `--global <name>` — global the exports are assigned to (default `Dang`)
+  - `--dev` — development build: deep-freeze the values passed to `@js` bindings
   - `--allow-unsupported` — emit code raising at runtime for constructs the backend can't compile, instead of failing
 
 ## REPL

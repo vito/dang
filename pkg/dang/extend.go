@@ -900,7 +900,7 @@ func (d *ExtendDecl) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (h
 	ctx = withFunctionBody(contextWithInferFunctionControlBoundary(ctx))
 	ctx = x.withParams(ctx)
 	scope := x.scope()
-	ctx = withTypeBodyEffFrame(ctx, x.origin, x.origin, scope)
+	ctx = withTypeBodyEffFrame(ctx, x.origin, x.origin, scope, d)
 	fr := effFrameFrom(ctx)
 	fr.owns = append(fr.owns, x.frame)
 	if _, err := InferFormsWithPhases(withTypeBody(ctx, x.origin, nil), x.forms, scope, fresh); err != nil {

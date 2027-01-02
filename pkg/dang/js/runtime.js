@@ -123,10 +123,17 @@ function $unsupported(msg) {
 
 // $engineLimit reports whether e is the JS engine running out of what the
 // interpreter has more of: call stack (Firefox's own InternalError says
-// recursion), or room in one string or list.
+// recursion; V8 has a regexp it first compiles there be a SyntaxError), or room
+// in one string or list. It runs where the stack is short, so it uses no regexp.
 function $engineLimit(e) {
-  return e instanceof Error && (e instanceof RangeError || e.name === "InternalError") &&
-    /call stack|recursion|invalid (string|array) length|out of memory|allocation size overflow|maximum string size/i.test(e.message);
+  if (!(e instanceof Error)) return false;
+  const syntax = e instanceof SyntaxError;
+  if (!(syntax || e instanceof RangeError || e.name === "InternalError")) return false;
+  const msg = String(e.message).toLowerCase();
+  if (syntax) return msg.endsWith(": stack overflow") || msg.endsWith(": maximum call stack size exceeded");
+  return msg.includes("call stack") || msg.includes("recursion") || msg.includes("invalid string length") ||
+    msg.includes("invalid array length") || msg.includes("out of memory") ||
+    msg.includes("allocation size overflow") || msg.includes("maximum string size");
 }
 
 function $gaveUp(e) { $unsupported("what the JS engine gave up on: " + e.message); }
@@ -3142,6 +3149,337 @@ function $shape(raw, t, naming, strict) {
     }
   }
   return false;
+}
+
+// ---- JS interop: @js bindings ----
+// A binding's wrapper (see jsgen_ffi.go) converts its arguments to plain JS
+// values ($toArg), calls the export under $ffi, which turns what JS throws
+// into a Dang JSError, and checks and decodes the result by the declared
+// type ($fromJS). Function-typed parameters are wrapped the other way round
+// ($ffiFn). Values cross by copy: JS never holds a Dang value, nor Dang a JS
+// one.
+
+// $JSError makes std JS's JSError, given message and name; programs
+// with bindings set it. $ffiDev (dang build --dev) deep-freezes what JS
+// receives, so a binding mutating its input throws.
+let $JSError = null;
+let $ffiDev = false;
+
+function $jsError(message, name, cause) {
+  const e = $JSError(message, name);
+  if (cause !== undefined) Object.defineProperty(e, "cause", { value: cause, configurable: true, writable: true });
+  return e;
+}
+
+function $jsString(v) {
+  try {
+    return String(v);
+  } catch (_) {
+    return Object.prototype.toString.call(v);
+  }
+}
+
+// $ffiCall is the innermost call into JS running ($ffi). Its stop is what Dang
+// code under it threw that no rescue may take ($ffiDang), if any.
+let $ffiCall = null;
+
+// $ffiRoom, called with $ffiPad, overflows the stack where it has less left than
+// that takes. Before JS code runs, that is Dang's overflow, which stops the
+// program. After, JS could catch it on its way into a callback, with nothing
+// here to see it.
+const $ffiPad = new Array(1024).fill(null);
+function $ffiRoom() {}
+
+// $ffi calls f, JS code, with args, converted already: a JS throw raises a
+// JSError holding the thrown value as its cause, while a Dang error (or
+// return or break) that a Dang callback raised passes through unchanged. What
+// stops the program does so however f ends, as f may have caught it. There is
+// room here to tell what that is, as there may not have been in $ffiDang.
+function $ffi(f, ...args) {
+  $ffiRoom(...$ffiPad);
+  const outer = $ffiCall, call = $ffiCall = { stop: null };
+  try {
+    const v = f(...args);
+    if (call.stop) throw call.stop;
+    return v;
+  } catch (e) {
+    if (call.stop) {
+      if ($engineLimit(call.stop)) $gaveUp(call.stop);
+      throw call.stop;
+    }
+    if (e instanceof $Raised || e instanceof $Return || e instanceof $Break || e instanceof $Unsupported) throw e;
+    if (e instanceof Error) throw new $Raised($jsError($jsString(e.message), $jsString(e.name), e));
+    throw new $Raised($jsError($jsString(e), "Error", e));
+  } finally {
+    $ffiCall = outer;
+  }
+}
+
+// $ffiDang is f, Dang code, to run under $ffi: what it throws is a Dang
+// error, or the JS engine giving up on it, but nothing JS code threw. All but
+// a Dang error stops the call, which runs no more Dang code. The stack may be
+// exhausted, so what f throws is noted as a stop first, and stays one unless
+// telling that it isn't succeeds.
+function $ffiDang(f) {
+  return (...args) => {
+    const call = $ffiCall;
+    if (call !== null && call.stop !== null) throw call.stop;
+    try {
+      return f(...args);
+    } catch (e) {
+      if (call !== null) call.stop = e;
+      const raised = e instanceof $Raised ? e : new $Raised($rescued(e));
+      if (call !== null) call.stop = null;
+      throw raised;
+    }
+  };
+}
+
+function $defProp(o, k, v) {
+  Object.defineProperty(o, k, { value: v, enumerable: true, writable: true, configurable: true });
+}
+
+// $toJSv converts a Dang value to plain JS data: an object to a plain object
+// of its public fields, leaving out null ones, but for those it would come back
+// from JS without as another value ($nulls: their default isn't null); an enum
+// value to its name; a scalar to its text; a list to an array; a map to a plain
+// object; Decoded data to what JSON.parse would give, null data to null. Null
+// stays null in lists and maps.
+function $toJSv(v) {
+  if (v === null || v === undefined) return null;
+  switch (typeof v) {
+    case "string":
+    case "number":
+    case "boolean":
+    case "function":
+      return v;
+  }
+  if (v instanceof $Enum) return v.name;
+  if (v instanceof $ScalarData) return v.text;
+  if (v instanceof $Decoded) return $rawToJS(v.raw);
+  if (Array.isArray(v)) return v.map($toJSv);
+  const o = {};
+  if (v instanceof Map) {
+    for (const [k, x] of v) $defProp(o, k, $toJSv(x));
+    return o;
+  }
+  const rec = $isRecord(v), nulls = !rec && v.$class.$nulls || [];
+  for (const k of rec ? Object.keys(v) : v.$class.$pub) {
+    if (v[k] != null || nulls.includes(k)) $defProp(o, k, $toJSv(v[k]));
+  }
+  return o;
+}
+
+function $rawToJS(raw) {
+  if (raw instanceof $Num) return Number(raw.s);
+  if (Array.isArray(raw)) return raw.map($rawToJS);
+  if (raw instanceof Map) {
+    const o = {};
+    for (const [k, x] of raw) $defProp(o, k, $rawToJS(x));
+    return o;
+  }
+  return raw;
+}
+
+function $deepFreeze(v) {
+  if (v !== null && typeof v === "object" && !Object.isFrozen(v)) {
+    Object.freeze(v);
+    for (const k of Object.keys(v)) $deepFreeze(v[k]);
+  }
+  return v;
+}
+
+// $toJS is what JS receives for a Dang value: a callback's result.
+function $toJS(v) {
+  const r = $toJSv(v);
+  return $ffiDev ? $deepFreeze(r) : r;
+}
+
+// $toArg is what JS receives for an argument: a null one is undefined, as
+// if left out.
+function $toArg(v) {
+  return v == null ? undefined : $toJS(v);
+}
+
+// $ffiFn wraps a Dang function passed to JS: its arguments are checked and
+// decoded by the descriptors ts (named names), and its result converted.
+function $ffiFn(f, where, ts, names) {
+  if (f == null) return undefined;
+  return $ffiDang((...a) =>
+    $toJS(f(...ts.map((t, i) => $fromJS(a[i], t, where + " with " + names[i] + " =")))));
+}
+
+function $jsDescribe(v) {
+  if (v === undefined) return "undefined";
+  if (v === null) return "null";
+  switch (typeof v) {
+    case "string":
+      return JSON.stringify(v);
+    case "number":
+    case "boolean":
+      return String(v);
+    case "bigint":
+      return String(v) + "n";
+    case "function":
+      return "a function";
+    case "symbol":
+      return "a symbol";
+  }
+  if ($isThenable(v)) return "a Promise";
+  return Array.isArray(v) ? "an array" : "an object";
+}
+
+function $isThenable(v) {
+  return v !== null && (typeof v === "object" || typeof v === "function") && typeof v.then === "function";
+}
+
+function $jsTypeName(t) {
+  const d = $dsc(t);
+  switch (d.k) {
+    case "str":
+      return "String";
+    case "int":
+      return "Int";
+    case "float":
+      return "Float";
+    case "bool":
+      return "Boolean";
+    case "dec":
+      return "Decoded";
+    case "list":
+      return "[" + $jsTypeName(d.t) + "]";
+    case "map":
+      return "Map[" + $jsTypeName(d.t) + "]";
+    case "rec":
+      return "{{" + d.f.map(([n, ft]) => n + ": " + $jsTypeName(ft)).join(", ") + "}}";
+  }
+  return d.nm || d.k;
+}
+
+function $isJSObject(v) {
+  return v !== null && typeof v === "object" && !Array.isArray(v);
+}
+
+// $jsField reads field k of an object JS gave: its own, or a class's getter,
+// but not what every object has (constructor, toString), which isn't data.
+function $jsField(o, k) {
+  if ($has(o, k)) return o[k];
+  return k === "constructor" || k in Object.prototype && o[k] === Object.prototype[k] ? undefined : o[k];
+}
+
+// $fromJS checks a value JS gave against the declared type, descriptor t (see
+// $mat), decoding it into fresh Dang values; where says what gave it, for
+// the JSError raised when it doesn't fit. Reading v may run JS code (a
+// getter, a proxy), whose throw is a JSError too.
+function $fromJS(v, t, where) {
+  return $ffi(() => {
+    try {
+      return $fromJSAt(v, t, where, "", null);
+    } catch (e) {
+      if ($engineLimit(e)) $gaveUp(e);
+      throw e;
+    }
+  });
+}
+
+function $fromJSAt(v, t, where, path, nm) {
+  const d = $dsc(t);
+  const fail = (why) => {
+    $raise($jsError(where + " " + $jsDescribe(v) + (path ? " at " + path : "") + " for " + (nm || $jsTypeName(t)) + (why ? ": " + why : ""), "TypeError"));
+  };
+  if (d.k === "nn") {
+    if (v === null && $dsc(d.t).k === "dec") return $nullData();
+    if (v === null || v === undefined) fail();
+    return $fromJSAt(v, d.t, where, path, d.nm);
+  }
+  if (v === null || v === undefined) return null;
+  // A Promise is no value of any type: async JS isn't supported yet.
+  if ($isThenable(v)) fail("async JS isn't supported");
+  switch (d.k) {
+    case "str":
+      if (typeof v !== "string") fail();
+      return v;
+    case "int":
+      if (typeof v !== "number" || !Number.isInteger(v)) fail();
+      if (!Number.isSafeInteger(v)) fail("outside the JS backend's 53-bit Int range");
+      return $int(v);
+    case "float":
+      if (typeof v !== "number") fail();
+      return v;
+    case "bool":
+      if (typeof v !== "boolean") fail();
+      return v;
+    case "enum": {
+      const x = typeof v === "string" && $has(d.e, v) ? d.e[v] : undefined;
+      if (!(x instanceof $Enum)) fail();
+      return x;
+    }
+    case "scalar":
+      if (typeof v !== "string") fail();
+      if (!d.h) return v;
+      try {
+        return d.h(v);
+      } catch (e) {
+        fail($rescued(e).message);
+      }
+      break;
+    case "list":
+      if (!Array.isArray(v)) fail();
+      return $as(Array.from(v, (x, i) => $fromJSAt(x, d.t, where, $joinIndex(path, i), null)), d.y);
+    case "map": {
+      const m = new Map();
+      if (v instanceof Map) {
+        const keys = [...v.keys()];
+        if (!keys.every((k) => typeof k === "string")) fail("a key isn't a string");
+        for (const k of keys.sort($strcmp)) m.set(k, $fromJSAt(v.get(k), d.t, where, $joinKey(path, k), null));
+        return $as(m, d.y);
+      }
+      if (!$isJSObject(v)) fail();
+      for (const k of Object.keys(v).sort($strcmp)) m.set(k, $fromJSAt(v[k], d.t, where, $joinKey(path, k), null));
+      return $as(m, d.y);
+    }
+    case "rec": {
+      if (!$isJSObject(v)) fail();
+      const o = {};
+      for (const [n, ft] of d.f) $defProp(o, n, $fromJSAt($jsField(v, n), ft, where, $joinField(path, n), null));
+      return $as(d.fl ? $floatFields(o, d.fl) : o, d.y);
+    }
+    case "obj": {
+      if (!$isJSObject(v)) fail();
+      const args = d.p.map((p) => {
+        // A block takes its default: jsgen refuses a type that needs one.
+        if (p.b) return undefined;
+        const x = $jsField(v, p.n);
+        // As when decoding ($matRaw), a null is null, not a field left out.
+        if (x === undefined ? p.d : x === null && p.nd) return undefined;
+        if (x === null && p.dn) return $nullData();
+        return $fromJSAt(x, p.t, where, $joinField(path, p.n), null);
+      });
+      return $ffiDang(d.mk)(...args, ...(d.y || []));
+    }
+    case "dec":
+      return new $Decoded($jsToRaw(v, fail), "JSON", false);
+  }
+  fail("not a type JS values can have");
+}
+
+// $jsToRaw turns JS data into Decoded's raw form (see $jsonValue).
+function $jsToRaw(v, fail) {
+  if (v === null || v === undefined) return null;
+  switch (typeof v) {
+    case "string":
+    case "boolean":
+      return v;
+    case "number":
+      if (!Number.isFinite(v)) fail();
+      return new $Num(String(v));
+  }
+  if ($isThenable(v)) fail("it holds a Promise, and async JS isn't supported");
+  if (Array.isArray(v)) return v.map((x) => $jsToRaw(x, fail));
+  if (!$isJSObject(v)) fail();
+  const m = new Map();
+  for (const k of Object.keys(v)) m.set(k, $jsToRaw(v[k], fail));
+  return m;
 }
 
 // Under node, a line holding bytes of invalid UTF-8 (see $fromBytes) is

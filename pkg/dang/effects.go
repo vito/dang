@@ -82,6 +82,11 @@ type Effect struct {
 	// which goes no further than it: a backend keeping its handlers in a
 	// global has to stop it there.
 	stopsEmits bool
+	// reaches are the closures (functions, methods, blocks, type bodies)
+	// the body calls or lets escape, and jsOnly marks a @js(only: true)
+	// binding's: what interpreted code may not reach (js_interop.go).
+	reaches []effReach
+	jsOnly  bool
 
 	// effParam: the function owning the parameter, and why it must be bound
 	// to a pure function: because it escapes, or because it is called inside
@@ -133,6 +138,7 @@ func (e *Effect) reset() *Effect {
 	e.emits = nil
 	e.stopsEmits = false
 	e.checked = false
+	e.reaches = nil
 	return e
 }
 
@@ -304,8 +310,12 @@ func withEffFrame(ctx context.Context, eff *Effect, env hm.Env, self *Type) (con
 // declared in frame (the type itself, or its meta-type for statics; env is
 // the body scope): field defaults and statics run when the type is used, not
 // where it is declared, so they are sealed like its methods.
-func withTypeBodyEffFrame(ctx context.Context, object, frame *Type, env hm.Env) context.Context {
-	ctx, fr := withEffFrame(ctx, newClosureEffect(object.Named), env, frame)
+func withTypeBodyEffFrame(ctx context.Context, object, frame *Type, env hm.Env, decl Node) context.Context {
+	eff := newClosureEffect(object.Named)
+	// What the body runs is reached where the type is declared: statics
+	// run there, field defaults wherever its values are made.
+	noteReach(ctx, eff, decl, object.Named)
+	ctx, fr := withEffFrame(ctx, eff, env, frame)
 	fr.sealed = object
 	fr.typeBody = true
 	return withEmitScope(ctx, &emitScope{kind: esLazy, why: fmt.Sprintf(
@@ -404,6 +414,7 @@ func absorbCall(ctx context.Context, callee *Effect, node Node, name string) {
 	if callee == nil {
 		return
 	}
+	noteReach(ctx, callee, node, name)
 	if log := narrowLogFrom(ctx); log != nil {
 		log.noteCall(ctx, callee, node)
 	}
@@ -554,6 +565,7 @@ func checkEscape(ctx context.Context, node Node, name string, t hm.Type) error {
 		return err
 	}
 	eff.escaped = true
+	noteReach(ctx, eff, node, name)
 	if eff.impure() {
 		return reportEffectError(ctx, NewInferError(fmt.Errorf(
 			"Cannot capture `%s`: it writes to %s outside the function. Call `%s` directly instead.",
@@ -620,8 +632,11 @@ func snapshotEffectSolver(ctx context.Context) func() {
 	}
 	errs, bindings, reads := len(s.errs), len(s.bindings), len(s.top.reads)
 	numeric, replaced, drops := len(s.numeric), len(s.replaced), len(s.drops)
+	roots, methods := len(s.roots), len(s.methods)
 	reported := maps.Clone(s.reported)
 	return func() {
+		s.roots = s.roots[:roots]
+		s.methods = s.methods[:methods]
 		s.errs = s.errs[:errs]
 		s.reported = reported
 		s.bindings = s.bindings[:bindings]
@@ -676,6 +691,16 @@ type effectSolver struct {
 
 	// reported tells which errors errs has (see report).
 	reported map[string]bool
+
+	// jsOnly, when set, checks that the entry points, roots, reach no
+	// @js(only: true) binding (js_interop.go).
+	jsOnly *jsOnlyCheck
+	roots  []effReach
+	// methods are the methods inferred, and dispatches the calls through
+	// interfaces, for the same check: a call through an interface may run
+	// the method of any type satisfying it.
+	methods    []effMethod
+	dispatches map[effDispatchKey]*Effect
 }
 
 // escapes reports whether closure eff is bound to a parameter that escapes.
@@ -697,7 +722,10 @@ func withEffectSolver(ctx context.Context) (context.Context, *effectSolver, bool
 	if s, ok := ctx.Value(effSolverKey{}).(*effectSolver); ok {
 		return ctx, s, false
 	}
-	s := &effectSolver{numberIndependent: make(map[effTarget]numericProof)}
+	s := &effectSolver{
+		numberIndependent: make(map[effTarget]numericProof),
+		jsOnly:            jsOnlyCheckFrom(ctx),
+	}
 	return context.WithValue(ctx, effSolverKey{}, s), s, true
 }
 
@@ -934,6 +962,7 @@ func (s *effectSolver) solve() []error {
 	s.narrow.checkCaptures(s, errs)
 	s.top.check(errs)
 	s.checkNumericCalls(errs)
+	s.checkJSOnly(errs)
 	return errs.errs
 }
 

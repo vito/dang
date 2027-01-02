@@ -1,0 +1,30 @@
+# HTML's View beside a schema's Node: neither name needs qualifying, and
+# qualified names still reach each (TestStdViewBesideSchema has both import
+# orders, which dang fmt sorts).
+import HTML
+import Test
+
+type Open { label: String! }
+
+let label(n: Node!): String! {
+  case (n) {
+    u: User! => u.name
+    else => "another node"
+  }
+}
+
+let row(n: Node!): View[Open!]! {
+  li { [button(label(n), onClick: Open(label(n)))] }
+}
+
+let qualified(n: Test.Node!): HTML.View[Open!]! { row(n) }
+
+let found: Node! = primaryUser
+let page: View[Open!]! = ul { [row(found), qualified(found)] }
+
+assert {
+  page.render == "<ul><li><button>${label(found)}</button></li><li><button>${label(found)}</button></li></ul>"
+}
+assert { label(found) != "another node" }
+
+print("HTML view beside a schema's Node passed!")

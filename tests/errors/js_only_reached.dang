@@ -1,0 +1,14 @@
+# Text.now is @js(only: true): it exists only in JS, so the interpreter
+# refuses code that reaches it, however indirectly, before running any.
+import Text
+
+stamp(label: String!): String! {
+  label + " at " + clock
+}
+
+clock: String! {
+  now
+}
+
+print("never printed")
+print(stamp("saved"))

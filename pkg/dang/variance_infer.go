@@ -669,7 +669,7 @@ func (v *varianceInference) holdInitializers(ctx context.Context, t *Type, d *Ob
 		setIn(&frame.pending, field.Name.Name, true)
 	}
 	ctx = withLocalDecls(ctx, d.bodyFormsWithoutNew())
-	ctx = withTypeBodyEffFrame(ctx, t, t, scope)
+	ctx = withTypeBodyEffFrame(ctx, t, t, scope, d)
 	ctx = withTypeBody(ctx, t, unavailableInDefaults(d.instanceForms(), d.findNewConstructor() != nil))
 	infer := func(field *FieldDecl) bool {
 		if field.Value == nil || declaresLocally(field.Value) {

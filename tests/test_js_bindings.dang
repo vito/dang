@@ -1,0 +1,106 @@
+# @js bindings: Text's functions call text.mjs when compiled to JS, and run
+# their Dang fallbacks in the interpreter; both print the same.
+import JS
+import Text
+
+print(slug("Hello Big World"))
+print(plural(1, "cat"))
+print(plural(3, "dog"))
+
+# Arguments cross as plain JS data: a null field is left out, a null
+# argument is undefined.
+print(pointKeys(Point(x: 1, y: 2)))
+print(pointKeys(Point(x: 1, y: 2, label: "here")))
+print(argKind(null))
+print(argKind("x"))
+
+# Enums cross by name, both ways.
+print(weekday(1))
+assert { weekday(2) == WED }
+print(nextDay(WED))
+
+# Results decode into fresh Dang values: extra keys are dropped.
+let p = point(3, 4)
+assert { p == Pair(x: 3, y: 4) }
+print(p.x + p.y)
+let counts = tally(["a", "b", "a"])
+print(counts["a"])
+print(counts.keys)
+
+# A pure block is a callback JS can call.
+print(mapAll([1, 2, 3]) { x => "#${x}" })
+
+# What JS throws, and results that don't fit the declared type, are JSErrors.
+print(fail("too far") rescue {
+  e: JSError! => "${e.name}: ${e.message}"
+})
+print(throwValue rescue {
+  e: JSError! => "${e.name}: ${e.message}"
+})
+print(missing rescue {
+  e: JSError! => "${e.name}: ${e.message}"
+})
+print(huge rescue {
+  e: JSError! => "${e.name}: ${e.message}"
+})
+print(badDay rescue {
+  e: JSError! => "${e.name}: ${e.message}"
+})
+print(later rescue {
+  e: JSError! => "${e.name}: ${e.message}"
+})
+
+# So are what reading a result throws, and a Promise anywhere in it.
+print(trap rescue {
+  e: JSError! => "${e.name}: ${e.message}"
+})
+print(JSON.encode(promises) rescue {
+  e: JSError! => "${e.name}: ${e.message}"
+})
+
+# A null field is null, not one left out, which takes its default: from JS,
+# and to JS and back. One that can't be null takes its default either way.
+assert { emptySlot.x == null }
+assert { emptySlot.size == 6 }
+assert { newSlot.x == 5 }
+assert { newSlot.size == 6 }
+# JSON decodes the same.
+let empty = JSON.decode("{\"x\": null, \"y\": 1, \"size\": null}") :: Slot!
+assert { empty.x == null }
+assert { empty.size == 6 }
+assert { sameSlot(Slot(x: null, y: 2)).x == null }
+assert { sameSlot(Slot(y: 2)).x == 5 }
+assert { sameSlot(Slot(y: 2)).note == null }
+print(slotKeys(Slot(x: null, y: 2)))
+
+# So is null data.
+print(JSON.encode(sameData(JSON.decode("null"))))
+print(JSON.encode(sameSlot(Slot(y: 2, data: JSON.decode("null"))).data))
+print(JSON.encode(sameData(JSON.decode("[null, {\"a\": null}]"))))
+
+# JS may catch an error a callback raises.
+print(orZero { x => raise "no" })
+print(orZero { x => x + 1 })
+
+# An Int has no negative zero.
+print(negate(0) * 1.0)
+
+# Text that looks like a module's syntax crosses unchanged.
+print(snippet(1))
+
+# A Dang error raised in a callback comes back out of JS unchanged.
+print(mapAll([1]) { x => raise "no ${x}" } rescue {
+  e: JSError! => "a JSError"
+  e: Error! => e.message
+})
+
+# Code that would reach the JS-only Text.now type-checks as long as the
+# interpreter doesn't run it.
+stamped(label: String!): String! {
+  "${label} at ${now}"
+}
+
+# A binding gets a copy, so sorting it in place leaves ours alone.
+let xs = [3, 1, 2]
+print(sortInPlace(xs))
+print(xs)
