@@ -1,0 +1,56 @@
+import HTML
+import Web
+
+let label: String! emits Cmd[Int!]! {
+  emit saveItem("row", "1").discard
+  "row"
+}
+
+let stopped: String! { label }
+
+let title(s: String! = stopped): String! { s }
+
+type Child implements Component[Int!] {
+  n: Int! = 0
+
+  update(msg: Int!): Child! {
+    n += msg
+    emit after(10, 2)
+    emit saveItem("n", toString(n)).discard
+    emit after(10, 2)
+    self
+  }
+
+  view: View[Int!]! {
+    let rows = [1].map { label } handle {
+      c: Cmd[Int!]! => null
+    }
+    div {
+      [
+        text(rows.join("")),
+        text(title("!")),
+        input(onInput: { s => stopped.length }),
+      ]
+    }
+  }
+}
+
+type At { x: Int! }
+
+type Parent implements Component[At!] {
+  kid: Child! = Child
+
+  update(msg: At!): Parent! {
+    kid = kid.update(msg.x) handle {
+      c: Cmd! => emit c.map { x => At(x) }
+    }
+    self
+  }
+
+  view: View[At!]! { embedView(kid) { x => At(x) } }
+}
+
+let app = start(Parent)
+assert { app.html.contains("row!") }
+assert { app.sent.isEmpty }
+assert { app.dispatch(At(1)).sent.map { s => s.cmd.name } == ["after", "save", "after"] }

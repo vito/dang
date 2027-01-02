@@ -579,6 +579,12 @@ func (s *FieldDecl) DeclareSignature(ctx context.Context, env hm.Env, fresh hm.F
 }
 
 func (s *FieldDecl) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.Type, error) {
+	if p := profileOf(ctx); p != nil && s.Value != nil && !inParamDecl(ctx) {
+		frame := envFrame(env)
+		if t, _ := frame.(*Type); bodyFrame(ctx) == nil || t != nil && t.IsMeta() {
+			p.commands.initializer(s, frame)
+		}
+	}
 	var err error
 
 	// A parameter's variables are its function's generic ones, and an
@@ -1362,6 +1368,7 @@ func (c *ObjectDecl) Hoist(ctx context.Context, env hm.Env, fresh hm.Fresher, pa
 		return err
 	}
 	c.ConstructorFnType = constructorType
+	c.ctorFn.declFrame = envFrame(env)
 
 	// Add the constructor function type to the environment, carrying the
 	// declaration's visibility so the type name is exported (or kept private)

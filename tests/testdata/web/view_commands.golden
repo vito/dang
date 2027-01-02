@@ -1,0 +1,10 @@
+Error: App.view → div children → row: Web commands from this call would be dropped; handle Cmd here or issue commands in update
+  --> web/view_commands.dang:13:12
+     |
+  11 | 
+  12 |   view: View[Int!]! {
+  13 |     div { [row(1), row(2)] }
+                  ^^^^^^
+  14 |   }
+  15 | }
+     |

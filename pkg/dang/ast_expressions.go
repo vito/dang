@@ -119,6 +119,7 @@ func (c *FunCall) GetSourceLocation() *SourceLocation { return c.Loc }
 
 func (c *FunCall) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.Type, error) {
 	return WithInferErrorHandling(c, func() (hm.Type, error) {
+		profileOf(ctx).resetRoute(c)
 		c.implicit, c.host = nil, nil
 		if d := c.CallDirective; d != nil {
 			if _, err := d.Infer(ctx, env, fresh); err != nil {
@@ -1764,6 +1765,7 @@ var _ Evaluator = (*Symbol)(nil)
 
 func (s *Symbol) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.Type, error) {
 	return WithInferErrorHandling(s, func() (hm.Type, error) {
+		profileOf(ctx).resetRoute(s)
 		s.implicit = nil
 		s.localBinding = localBinding{}
 		s.source, s.gqlEntry = nil, nil
@@ -1771,6 +1773,9 @@ func (s *Symbol) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.Ty
 			return nil, err
 		}
 		scheme, status, frame := lookupBinding(env, s.Name)
+		if p := profileOf(ctx); p != nil {
+			p.commands.bind(s, frame, scheme, bodyFrame(ctx))
+		}
 		if status == schemePending {
 			// Its declaration has no type yet. No enum value or import of
 			// that name is what evaluation would read.
@@ -2080,6 +2085,7 @@ func checkMemberAccessible(ctx context.Context, rec TypeScope, name string) erro
 }
 
 func (d *Select) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.Type, error) {
+	profileOf(ctx).resetRoute(d)
 	d.implicit = nil
 	if mark := d.CallDirective; mark != nil {
 		if _, err := mark.Infer(ctx, env, fresh); err != nil {

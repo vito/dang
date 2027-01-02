@@ -354,8 +354,19 @@ func (sc *emitScope) takenIn(el *emitElem) bool {
 	return takenBy(el.typ, el.past)
 }
 
+type emitOutcome uint8
+
+const (
+	emitInvalid emitOutcome = iota
+	emitTaken
+	emitInBlock
+	emitForwarded
+	emitStopped
+	emitNoFrame
+)
+
 // routeEmit routes el outward from sc, reporting where it can't go.
-func routeEmit(sc *emitScope, el emitElem, report func(Node, string)) {
+func routeEmit(sc *emitScope, el emitElem, report func(Node, string)) (outcome emitOutcome) {
 	for ; sc != nil; sc = sc.parent {
 		switch sc.kind {
 		case esHandler:
@@ -374,7 +385,7 @@ func routeEmit(sc *emitScope, el emitElem, report func(Node, string)) {
 			}
 			sc.note(el)
 			if sc.takenIn(&el) {
-				return
+				return emitTaken
 			}
 		case esField:
 			report(el.node, fmt.Sprintf("%s but %s, so nothing in a field may emit; handle it inside the field",
@@ -387,11 +398,12 @@ func routeEmit(sc *emitScope, el emitElem, report func(Node, string)) {
 			if sc.eff != nil && sc.eff.block {
 				// A block argument's row is incurred where it's passed.
 				sc.eff.addEmit(el)
-				return
+				return emitInBlock
 			}
 			want, unsaid := rowWant(sc.declared, el.key), rowWant(sc.unsaid, el.key)
 			switch {
 			case want != nil && emitFits(el.typ, want):
+				return emitForwarded
 			case el.direct() && sc.hasRow && holdsNarrowed(el.typ):
 				report(el.node, fmt.Sprintf("this emits a selection of %s, which holds only the fields selected, but %s may only emit %s: emit a type of your own holding them",
 					el.show(el.typ), sc.describe(), el.showRow(sc.declared)))
@@ -413,6 +425,7 @@ func routeEmit(sc *emitScope, el emitElem, report func(Node, string)) {
 					// (see withNewBody).
 					sc.parent.eff.stopsEmits = true
 				}
+				return emitStopped
 			case sc.noRow != "":
 				report(el.node, fmt.Sprintf("%s but %s: handle it (%s)", el.subject(), sc.noRow, el.handleHint("…")))
 			case sc.hasRow:
@@ -435,6 +448,7 @@ func routeEmit(sc *emitScope, el emitElem, report func(Node, string)) {
 	if el.direct() {
 		report(el.node, fmt.Sprintf("%s which nothing handles: handle it (%s)", el.subject(), el.handleHint("…")))
 	}
+	return emitNoFrame
 }
 
 // note records that the handler's code emits el.
@@ -562,7 +576,8 @@ func emitReporter(ctx context.Context, errs *[]error) func(Node, string) {
 func routeDirect(ctx context.Context, env hm.Env, key *Type, t hm.Type, node Node) error {
 	var errs []error
 	noteRowEmit(ctx, node, t)
-	routeEmit(emitScopeFrom(ctx), emitElem{key: key, typ: t, node: node, env: env}, emitReporter(ctx, &errs))
+	el := emitElem{key: key, typ: t, node: node, env: env}
+	profileOf(ctx).route(node, el, routeEmit(emitScopeFrom(ctx), el, emitReporter(ctx, &errs)))
 	if len(errs) > 0 {
 		return errs[0]
 	}
@@ -587,7 +602,8 @@ func absorbEmits(ctx context.Context, env hm.Env, ft *hm.FunctionType, node Node
 		noteRowEmit(ctx, node, row...)
 		for _, t := range row {
 			if key, ok := emitKey(t); ok {
-				routeEmit(at, emitElem{key: key, typ: t, via: name, node: node, env: env}, report)
+				el := emitElem{key: key, typ: t, via: name, node: node, env: env}
+				profileOf(ctx).route(node, el, routeEmit(at, el, report))
 			}
 		}
 		return
@@ -596,7 +612,7 @@ func absorbEmits(ctx context.Context, env hm.Env, ft *hm.FunctionType, node Node
 		// What a block emits keeps naming where in the block it comes from,
 		// which is right there to see.
 		for _, el := range append([]emitElem(nil), eff.emits...) {
-			routeEmit(at, el, report)
+			profileOf(ctx).route(node, el, routeEmit(at, el, report))
 		}
 	}
 }
