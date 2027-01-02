@@ -1,0 +1,17 @@
+dang = "2.5"
+
+# The address as the menu changes it, without a load.
+[imports.History]
+path = "../../history"
+
+# Requests of the page's origin.
+[imports.Http]
+path = "../../http"
+
+# Focus, scrolling and measurements, once a view is shown.
+[imports.Layout]
+path = "../../layout"
+
+# The address the page was loaded with.
+[imports.Page]
+path = "../../page"

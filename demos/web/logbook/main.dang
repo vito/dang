@@ -1,0 +1,373 @@
+import HTML
+import History
+import Http
+import Layout
+import Page
+import Web
+
+# Birds seen, as the page's address asks for them: ?place=pond&sort=species. The
+# filter is a form and every link is a link, so searching, opening one in a tab,
+# reloading, Back and Forward are the browser's, and the app reads the address as
+# the page loads.
+#
+# The menu sorts the rows there are, without a load. It puts the order in the
+# address too, so that a reload, a copied address and Back have it. Since a link to
+# a row adds an entry with the order of then, the app follows Back among those.
+#
+# It reads what demos/web/sightings' service has, which can serve this app too:
+#
+#   dang build --target web demos/web/logbook -o site
+#   node demos/web/sightings/service.mjs site
+
+type Sighting { id: String!; species: String!; place: String! }
+type Listing { sightings: [Sighting!]! }
+
+type Order { id: String!; label: String! }
+
+let orders: [Order!]! = [
+  Order("recorded", "as recorded"),
+  Order("species", "by species"),
+  Order("place", "by place"),
+]
+
+type Start {}
+type Arrived { here: Here! }
+type Typed { place: String! }
+type LookAgain {}
+type Listed { attempt: Int!; listing: Listing! }
+type NotListed { attempt: Int!; why: String! }
+type Pin { id: String! }
+# What the visitor does with the menu: Down, Up and Choose open it too.
+type Toggle {}
+type Down {}
+type Up {}
+type First {}
+type Last {}
+type Choose {}
+type Dismiss {}
+type Pick { order: Int! }
+# The address has the order of one sorting, by its number, or can't.
+type Sorted { sorting: Int!; address: Address! }
+type NotSorted { sorting: Int!; why: String! }
+# The page is at another of its addresses, or was come back to.
+type Moved { address: Address! }
+# What the page says of one opening of it, by its number.
+type Left { opening: Int! }
+type Placed { opening: Int!; above: Boolean! }
+# A command on the page did what it should, or couldn't.
+type Done {}
+type Missed { why: String! }
+union Msg = Start | Arrived | Typed | LookAgain | Listed | NotListed | Pin | Toggle | Down | Up | First | Last | Choose | Dismiss | Pick | Sorted | NotSorted | Moved | Left | Placed | Done | Missed
+
+type Logbook implements Component[Msg!] {
+  # Null until the page says, which with --server is after it is first shown.
+  here: Here = null
+  # What is typed, which is only asked for once the form is sent.
+  draft: String! = ""
+  # The address as the page last said it, and the order it has, or is about to.
+  address: Address = null
+  order: Int! = 0
+  sorting: Int! = 0
+
+  attempt: Int! = 0
+  looking: Boolean! = true
+  problem: String! = ""
+  listing: Listing = null
+
+  pinned: String = null
+  notice: String! = ""
+
+  open: Boolean! = false
+  opening: Int! = 0
+  above: Boolean! = false
+  # The order the menu is at.
+  at: Int! = 0
+
+  let place: String! { here.param("place") ?? "" }
+
+  update(msg: Msg!): Logbook! {
+    case (msg) {
+      s: Start! => {
+        emit Page.here.map { h => Arrived(h) }
+        emit History.begin
+      }
+      a: Arrived! => {
+        here = a.here
+        draft = place
+        order = orderOf(a.here.param("sort"))
+        return look
+      }
+      t: Typed! => { draft = t.place }
+      # Also while looking: with --server, a page that is gone back to may still
+      # wait for an answer that was lost as it was left.
+      l: LookAgain! => return if (here == null) { self } else { look }
+      l: Listed! => {
+        if (l.attempt == attempt) {
+          looking = false
+          listing = l.listing
+          # The address may name a row, which the browser looked for too early.
+          emit Page.reveal.map { went => Done }.rescuing { e =>
+            Missed("The sighting this address names isn't here.")
+          }
+        }
+      }
+      n: NotListed! => {
+        if (n.attempt == attempt) {
+          looking = false
+          problem = n.why
+        }
+      }
+      p: Pin! => { pinned = if (pinned == p.id) { null } else { p.id } }
+
+      t: Toggle! => return if (open) { close } else { openAt(order) }
+      d: Down! => return if (open) { moveTo(at + 1) } else { openAt(0) }
+      u: Up! => return if (open) { moveTo(at - 1) } else { openAt(orders.length - 1) }
+      f: First! => return if (open) { moveTo(0) } else { self }
+      l: Last! => return if (open) { moveTo(orders.length - 1) } else { self }
+      # Not the item with the focus: with --server, that may be behind.
+      c: Choose! => return if (open) { pick(at) } else { openAt(order) }
+      d: Dismiss! => return if (open) { close } else { self }
+      p: Pick! => return pick(p.order)
+      s: Sorted! => {
+        address = s.address
+        if (s.sorting == sorting) { order = orderOf(s.address.param("sort")) }
+      }
+      n: NotSorted! => {
+        if (n.sorting == sorting) {
+          order = orderOf(address.param("sort") ?? here.param("sort"))
+          notice = "Not sorted: ${n.why}"
+        }
+      }
+      m: Moved! => {
+        address = m.address
+        order = orderOf(m.address.param("sort"))
+        # With --server it may have been left open, by a page that is gone.
+        open = false
+      }
+      l: Left! => {
+        if (l.opening == opening) { open = false }
+      }
+      p: Placed! => {
+        if (open and p.opening == opening) {
+          above = p.above
+          return moveTo(at)
+        }
+      }
+
+      d: Done! => null
+      m: Missed! => { notice = m.why }
+    }
+    self
+  }
+
+  let look: Logbook! emits Cmd[Msg!]! {
+    attempt += 1
+    looking = true
+    problem = ""
+    notice = ""
+    let n = attempt
+    let query: Map[[String!]!]! = if (place == "") { [:] } else { ["place": [place]] }
+    emit Http.get("/api/sightings", query: query).map { res => read(n, res) }.rescuing { e =>
+      NotListed(n, e.message)
+    }
+    self
+  }
+
+  """
+  Opens the menu at an order, and once it is there finds out where it fits, and
+  waits for the focus to leave. The focus goes to it when it is placed, since
+  the browser scrolls to what gets it.
+  """
+  let openAt(i: Int!): Logbook! emits Cmd[Msg!]! {
+    open = true
+    opening += 1
+    above = false
+    at = i
+    let n = opening
+    emit Layout.focusLeaves("#sort").map { left => if (left) { Left(n) } else { Done } }
+    emit placing(n)
+    self
+  }
+
+  let moveTo(i: Int!): Logbook! emits Cmd[Msg!]! {
+    at = (i + orders.length) % orders.length
+    emit Layout.focusOn("#sort-${orders[at]!.id}").map { s => Done }.rescuing { e => Done }
+    self
+  }
+
+  let close: Logbook! emits Cmd[Msg!]! {
+    open = false
+    emit Layout.focusOn("#sort-button").map { s => Done }.rescuing { e => Done }
+    self
+  }
+
+  """
+  Sorts the list, keeping the pinned row in sight wherever that puts it, and has
+  the address say so. It is sorted at once, as the menu may be opened again before
+  the page answers.
+  """
+  let pick(i: Int!): Logbook! emits Cmd[Msg!]! {
+    if (here == null) { return close }
+    order = i
+    notice = ""
+    sorting += 1
+    let closed = close
+    let n = sorting
+    let query = here.query.merge(["sort": [orders[i]!.id]])
+    let to = URL("").withQuery(query).withFragment(address.fragment ?? here.fragment)
+    emit History.replace(to.string).map { a => Sorted(n, a) }.rescuing { e =>
+      NotSorted(n, e.message)
+    }
+    if (pinned != null) {
+      emit Layout.bringIntoView("#sighting-${pinned}").map { b => Done }.rescuing { e =>
+        Missed("The pinned sighting isn't in this list.")
+      }
+    }
+    closed
+  }
+
+  view: View[Msg!]! {
+    section(class: "logbook") {[
+      History.follow(address) { a => Moved(a) },
+      h1("Logbook"),
+      form(method: FormMethod.GET, role: "search") {[
+        label {[
+          text("Place "),
+          input(name: "place", value: draft, onInput: Typed),
+        ]},
+        input(type: HIDDEN, name: "sort", value: orders[order]!.id),
+        button("Look"),
+      ]},
+      p("Birds seen ${where(place)}, ${orders[order]!.label}", id: "shown"),
+      menu,
+      p(notice, id: "notice", role: "status"),
+      list,
+      p {[
+        text("Not here? "),
+        a("Look it up", href: "https://example.com/birds"),
+        text("."),
+      ]},
+    ]}
+  }
+
+  let menu: View[Msg!]! {
+    # The page takes the keys of the view it shows. With --server the menu may be
+    # open already: Escape is for that too. Home and End would scroll the page.
+    let keys: Map[Msg!]! = ["ArrowDown": Down, "ArrowUp": Up, "Enter": Choose, "Escape": Dismiss]
+    if (open) {
+      keys = keys.merge(["Home": First, "End": Last])
+    }
+    div(id: "sort", tabindex: -1, onKeydown: keys) {[
+      button(
+        "Sort",
+        id: "sort-button",
+        type: BUTTON,
+        onClick: Toggle,
+        aria: ["haspopup": "menu", "expanded": toString(open)],
+      ),
+      if (open) {
+        div(
+          id: "sort-menu",
+          class: if (above) { "above" } else { null },
+          role: "menu",
+          aria: ["labelledby": "sort-button"],
+        ) {
+          orders.map { o, i =>
+            button(
+              o.label,
+              id: "sort-${o.id}",
+              type: BUTTON,
+              role: "menuitemradio",
+              tabindex: -1,
+              onClick: Pick(i),
+              aria: ["checked": toString(i == order)],
+            )
+          }
+        }
+      } else {
+        text("")
+      },
+    ]}
+  }
+
+  """
+  The rows, or what stands for them. That is as tall as they could be where the
+  browser may have a position to go back to, which it does as the page loads,
+  rows or not: on Back, Forward and a reload, and until the page says whether it
+  is one, since with --server that is too late. It stays so if there are none to
+  be had: leaving the page cuts off the request, and the browser notes the
+  position after that.
+  """
+  let list: View[Msg!]! {
+    let shown = listing
+    let state: View[Msg!]! = p(class: "state", role: "status") {[
+      text(if (problem != "") { "Not listed: ${problem}. " } else if (looking) { "Looking… " } else { "" }),
+      # The same one, with its focus, whether there is text before it or not.
+      button("Look again", key: "again", type: BUTTON, onClick: LookAgain),
+    ]}
+    if (shown == null) {
+      let tall = here.returning ?? true
+      div(id: "list", style: if (tall) { "min-height: 10000000px" } else { null }) { [state] }
+    } else {
+      div(id: "list") {[
+        state,
+        ul { sorted(shown.sightings).map { s => row(s) } },
+      ]}
+    }
+  }
+
+  let sorted(all: [Sighting!]!): [Sighting!]! {
+    case (orders[order]!.id) {
+      "species" => all.sortBy { s => [s.species, s.id] }
+      "place" => all.sortBy { s => [s.place, s.species, s.id] }
+      else => all
+    }
+  }
+
+  let row(s: Sighting!): View[Msg!]! {
+    li(id: "sighting-${s.id}", key: s.id) {[
+      a(s.species, href: "#sighting-${s.id}"),
+      text(" at "),
+      a(s.place, href: URL("").withQuery(["place": [s.place], "sort": [orders[order]!.id]]).string),
+      button("Pin", type: BUTTON, onClick: Pin(s.id), aria: ["label": "Pin ${s.species}", "pressed": toString(pinned == s.id)]),
+    ]}
+  }
+}
+
+"""
+Whether the menu goes above its button: if it doesn't fit in the window below, and
+there is more room there. The menu may be closed before this is known, which is
+no news.
+"""
+let placing(opening: Int!): Cmd[Msg!]! {
+  Layout.viewport.andThen { v =>
+    Layout.measure("#sort-menu").map { b =>
+      Placed(opening, b.y + b.height > v.height and b.y > v.height - b.y)
+    }
+  }.rescuing { e => Done }
+}
+
+"""
+The order an address asks for, by its place in orders: the first if it is none.
+"""
+let orderOf(id: String): Int! {
+  orders.map { o => o.id }.indexOf(id ?? "") ?? 0
+}
+
+let where(place: String!): String! {
+  if (place == "") { "anywhere" } else { "at ${place}" }
+}
+
+let read(attempt: Int!, res: Response!): Msg! {
+  if (res.status == 200) {
+    let listing: Listing! = JSON.decode(res.body)
+    Listed(attempt, listing)
+  } else {
+    NotListed(attempt, "the service answered ${res.status}")
+  }
+}
+
+"""
+The app the host serves. It starts with reads only: Back does so again.
+"""
+let app = start(Logbook, init: Start)

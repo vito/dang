@@ -1,0 +1,115 @@
+import HTML
+import History
+import Layout
+import Web
+
+# Steps with an address each, ?step=2, which Next goes through without loading the
+# page: what is typed in the notes stays. Back and Forward go through them too, and
+# each can be linked to, and loaded by itself. A page that keeps nothing between
+# its addresses needs only links: see demos/web/logbook.
+#
+#   dang serve demos/web/steps
+
+let steps: [String!]! = [
+  "Sit where you can see the edge of a wood.",
+  "Wait until it is quiet.",
+  "Listen, then look where the sound is.",
+  "Write down what you saw.",
+]
+
+type Start {}
+type Next {}
+type StartOver {}
+type Typed { notes: String! }
+# The page is at an address: because the app asked for it, or for the visitor.
+type Went { address: Address! }
+type Moved { address: Address! }
+type Done {}
+type Failed { why: String! }
+union Msg = Start | Next | StartOver | Typed | Went | Moved | Done | Failed
+
+type Steps implements Component[Msg!] {
+  # What the page last said. The step is the one it has, whoever changed it.
+  address: Address = null
+  # The step last asked for, until the page is there. With --server, a second click
+  # comes before that, and is for the step after it.
+  asked: Int = null
+  notes: String! = ""
+  problem: String! = ""
+
+  update(msg: Msg!): Steps! {
+    case (msg) {
+      s: Start! => { emit History.begin }
+      # Not shown until the page is there.
+      n: Next! => {
+        let next = (asked ?? step) + 1
+        if (next <= steps.length) {
+          asked = next
+          emit going(History.push("?step=${next}"))
+        }
+      }
+      s: StartOver! => {
+        asked = 1
+        emit going(History.replace("?"))
+      }
+      t: Typed! => { notes = t.notes }
+      w: Went! => {
+        address = w.address
+        if (step == asked) { asked = null }
+        problem = ""
+        # The new step is above the button that brought it.
+        emit Layout.focusOn("#step").map { s => Done }.rescuing { e => Failed(e.message) }
+      }
+      m: Moved! => {
+        address = m.address
+        asked = null
+        problem = ""
+      }
+      d: Done! => null
+      f: Failed! => {
+        asked = null
+        problem = f.why
+      }
+    }
+    self
+  }
+
+  """
+  The step the address asks for, from 1: 0 if there is none such.
+  """
+  let step: Int! {
+    let text = address.param("step")
+    if (text == null) { return 1 }
+    let n = text.toInt rescue 0
+    if (n >= 1 and n <= steps.length) { n } else { 0 }
+  }
+
+  view: View[Msg!]! {
+    section(class: "steps") {[
+      History.follow(address) { a => Moved(a) },
+      h1("How to see a bird"),
+      h2(
+        if (step == 0) { "There is no such step" } else { "Step ${step}" },
+        id: "step",
+        tabindex: -1,
+      ),
+      p(if (step == 0) { "" } else { steps[step - 1]! }),
+      if (step > 0 and step < steps.length) {
+        button("Next", key: "next", onClick: Next)
+      } else {
+        button("Start over", key: "over", onClick: StartOver)
+      },
+      p(problem, role: "alert"),
+      label { [text("Notes "), input(value: notes, onInput: Typed)] },
+    ]}
+  }
+}
+
+let going(change: Cmd[Address!]!): Cmd[Msg!]! {
+  change.map { a => Went(a) }.rescuing { e => Failed(e.message) }
+}
+
+"""
+The app the host serves.
+"""
+let app = start(Steps, init: Start)

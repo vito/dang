@@ -1,0 +1,85 @@
+# A library for web apps that change their address without loading a page, and
+# follow Back and Forward among those addresses (see "Addresses" in the web app
+# reference). demos/web/steps uses it. An app whose links and forms load pages
+# needs none of it: demos/page is for that.
+#
+# What hears of Back and Forward is an element, which follow puts in the view: it
+# listens while it is on the page, and stops when it is taken away. Its events go
+# to the app as a button's do, so each is handled, in order, with what the app's
+# own changes answer. No command waits for the next one.
+import HTML
+import Web
+
+"""
+The part of the address an app may change.
+"""
+type Address {
+  """
+  All of it, as the browser has it: "?step=2#notes", or "".
+  """
+  text: String!
+
+  """
+  Each parameter's values, decoded, in order.
+  """
+  query: Map[[String!]!]!
+
+  """
+  What follows the #, decoded, or "".
+  """
+  fragment: String!
+
+  """
+  The first value of a parameter, or null if it has none.
+  """
+  param(name: String!): String { (query[name] ?? [])[0] }
+}
+
+"""
+The command that has the page know follow's element. Emit it from the message the
+app starts with, and nowhere else: a page the browser kept as it first got it, with
+dang serve --server, performs those again, and none that came later.
+"""
+begin[m]: Cmd[m]! { hostNotify("./history.mjs", "begin", {{}}, rendered: false) }
+
+"""
+What follows the address, for the view to have for as long as the app does. shown
+is the address the app shows, null until it knows. moved makes a message of the
+address as the page starts, at each Back, Forward and link to a fragment, and
+whenever a view shows another address than the page has. The same may come twice.
+
+Two entries of the browser's history with one address can't be told apart. Put in
+the address what tells them apart.
+
+The browser scrolls to where an entry was left before the app shows its view. If
+the view there is then is shorter, that position is lost.
+"""
+follow[m](shown: Address, &moved(address: Address!): m): View[m]! {
+  Element(
+    "dang-address",
+    attrs: if (shown == null) { [] } else { [Attr("shown", shown.text)] },
+    on: [Handler("change") { e => moved(JSON.decode(e.value) :: Address!) }],
+  )
+}
+
+"""
+The command adding an entry to the browser's history, at to: a query, a fragment
+or both, "?step=2#notes", or "?" for neither. It answers with the address then,
+which is when the app should show it. Another message may come first: count from
+what was asked for last, not from what is shown. It scrolls nowhere, whatever the
+fragment.
+
+It is an error, for rescuing, if to isn't of this page (AddressError): link to
+that instead. So is what the browser refuses, as it does many in a few seconds.
+"""
+push(to: String!): Cmd[Address!]! {
+  hostCommand("./history.mjs", "push", {{to}}, rendered: false) { r => r :: Address! }
+}
+
+"""
+push, changing the entry there is instead of adding one. What other JavaScript
+keeps in it, history.state, stays.
+"""
+replace(to: String!): Cmd[Address!]! {
+  hostCommand("./history.mjs", "replace", {{to}}, rendered: false) { r => r :: Address! }
+}
