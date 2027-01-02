@@ -28,9 +28,13 @@ func appCandidate(ctx context.Context, files []*FileBlock) bool {
 
 // Each module keeps its own verdict, including its dependencies. It survives
 // cache hits. Report the first refusal, not missing names downstream of it.
-// There is deliberately no call graph: defaults, callbacks, implementations,
-// scalar hooks and even unused siblings are checked where they are defined.
-type appProfile struct{ fault *InferError }
+// The ambient checks deliberately use no call graph: even unused siblings
+// are checked where defined. Dropped commands, in contrast, depend on what
+// runs during a view; keep the local inference facts until the app links.
+type appProfile struct {
+	fault    *InferError
+	commands viewFacts
+}
 type appProfileKey struct{}
 
 func appExecution(ctx context.Context) context.Context {
@@ -64,6 +68,7 @@ func (p *appProfile) imported(i *ImportDecl) {
 	if p.fault != nil || i.dangMod == nil {
 		return
 	}
+	p.commands.imports = append(p.commands.imports, i)
 	child := i.dangMod.profile
 	if child == nil {
 		p.refuse(i, "cannot verify import %s", i.Name.Name)
@@ -94,6 +99,9 @@ func (p *appProfile) finish(files []*FileBlock, scope TypeScope) error {
 	}
 	if p.fault != nil {
 		return p.fault
+	}
+	if err := p.checkViewCommands(files); err != nil {
+		return err
 	}
 	for _, file := range files {
 		file.webApp = true

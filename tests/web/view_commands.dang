@@ -1,0 +1,17 @@
+import HTML
+import Web
+
+let row(n: Int!): View[Int!]! emits Cmd[Int!]! {
+  emit saveItem("row", toString(n)).discard
+  div("row ${n}")
+}
+
+type App implements Component[Int!] {
+  update(msg: Int!): App! { self }
+
+  view: View[Int!]! {
+    div { [row(1), row(2)] }
+  }
+}
+
+let app = start(App)

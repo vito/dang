@@ -37,6 +37,8 @@ var (
 	// preludeFile holds the prelude's inferred forms, which the JS backend
 	// compiles like an imported module.
 	preludeFile *FileBlock
+	// The same frozen tree's command facts, for calls from Web apps.
+	preludeProfile *appProfile
 )
 
 // PreludeModule returns the module holding the Dang-source prelude's
@@ -194,6 +196,7 @@ func loadPrelude() {
 		preludeModule = mod
 		preludeChain = chain
 		preludeFile = fileBlock
+		preludeProfile = profile
 	})
 }
 

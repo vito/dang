@@ -119,6 +119,7 @@ func (c *FunCall) GetSourceLocation() *SourceLocation { return c.Loc }
 
 func (c *FunCall) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.Type, error) {
 	return WithInferErrorHandling(c, func() (hm.Type, error) {
+		profileOf(ctx).resetRoute(c)
 		c.implicit, c.host = nil, nil
 		if d := c.CallDirective; d != nil {
 			if _, err := d.Infer(ctx, env, fresh); err != nil {
@@ -1166,8 +1167,14 @@ func (site *callSite) recordCall(ft *hm.FunctionType) hm.Subs {
 // auto-call is a call too, so its result comes from an instantiated callee.
 func (site *callSite) autoCallInstantiated(ctx context.Context, env hm.Env, node Node, t hm.Type) (hm.Type, bool, error) {
 	ret, called, err := autoCallFnType(t)
+	// A nullable function calls through when present too, but doesn't
+	// record a specialization in site.checked. Keep the actual decision
+	// for the view checker without changing evaluation or reification.
 	if err != nil || !called {
 		return ret, called, err
+	}
+	if p := profileOf(ctx); p != nil {
+		setIn(&p.commands.auto, node, fnTypeOf(t))
 	}
 	if ft, ok := t.(*hm.FunctionType); ok {
 		ft = instantiateCallee(ft)
@@ -1764,6 +1771,11 @@ var _ Evaluator = (*Symbol)(nil)
 
 func (s *Symbol) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.Type, error) {
 	return WithInferErrorHandling(s, func() (hm.Type, error) {
+		profile := profileOf(ctx)
+		if profile != nil {
+			delete(profile.commands.bindings, s)
+			profile.resetRoute(s)
+		}
 		s.implicit = nil
 		s.localBinding = localBinding{}
 		s.source, s.gqlEntry = nil, nil
@@ -1891,6 +1903,9 @@ func (s *Symbol) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.Ty
 			if err != nil {
 				return nil, err
 			}
+		}
+		if profile != nil {
+			profile.commands.bind(s, frame, scheme, bodyFrame(ctx))
 		}
 		return t, nil
 	})
@@ -2080,6 +2095,7 @@ func checkMemberAccessible(ctx context.Context, rec TypeScope, name string) erro
 }
 
 func (d *Select) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.Type, error) {
+	profileOf(ctx).resetRoute(d)
 	d.implicit = nil
 	if mark := d.CallDirective; mark != nil {
 		if _, err := mark.Infer(ctx, env, fresh); err != nil {
@@ -2651,6 +2667,7 @@ var _ Evaluator = (*Index)(nil)
 
 func (i *Index) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.Type, error) {
 	return WithInferErrorHandling(i, func() (hm.Type, error) {
+		profileOf(ctx).resetRoute(i)
 		// Infer the type of the receiver (should be a list)
 		receiverType, err := i.Receiver.Infer(ctx, env, fresh)
 		if err != nil {
@@ -3490,6 +3507,7 @@ func (o *ObjectSelection) inferFieldType(ctx context.Context, field *FieldSelect
 			Loc:      field.Loc,
 		}
 		fieldEnv := rec
+		var extension *typeExtension
 		if t, ok := rec.(*Type); ok {
 			// As for `x.name`: see Select.
 			member, err := conditionalMember(t, field.Name)
@@ -3497,6 +3515,7 @@ func (o *ObjectSelection) inferFieldType(ctx context.Context, field *FieldSelect
 				return nil, fieldInferError(err, field)
 			}
 			if member != nil {
+				extension = member.ext
 				rec, fieldEnv = member.receiver, member.scope(field.Name)
 			}
 		}
@@ -3524,6 +3543,16 @@ func (o *ObjectSelection) inferFieldType(ctx context.Context, field *FieldSelect
 		field.receiverType, _ = rec.(*Type)
 		field.keepCallable = symbol.keepCallable
 		field.callSite = symbol.callSite
+		if p := profileOf(ctx); p != nil {
+			// Preserve the resolved read; it isn't in the syntax tree.
+			setIn(&p.commands.reads, field, symbol)
+			if extension != nil {
+				// member.scope is temporary; the method belongs to the extension.
+				b := p.commands.bindings[symbol]
+				b.slot.frame = extension.frame
+				setIn(&p.commands.bindings, symbol, b)
+			}
+		}
 	}
 
 	// Symbol.Infer and FunCall.Infer already account for the invocation
