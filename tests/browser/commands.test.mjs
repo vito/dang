@@ -106,6 +106,50 @@ let app = start(App)
 `,
 };
 
+// Only the final answer (or an error) sends a message. Both intervening
+// commands should see edits the app hasn't heard about yet.
+const chain = {
+  "read.mjs": `window.calls = [];
+export const wait = () => new Promise(resolve => {
+  window.calls.push("wait");
+  window.finish = () => resolve(true);
+});
+export const snapshot = ({ leg }) => {
+  const value = document.querySelector("input").value + "/" + document.querySelector("details").open;
+  window.calls.push(leg + ":" + value);
+  if (window.fail) throw new Error("stopped");
+  return value;
+};
+`,
+  "main.dang": `import HTML
+import Web
+union Msg { Start; Read { value: String! }; Edit { value: String! } }
+
+type App implements Component[Msg!] {
+  answer: String! = "waiting"
+  field: String! = "old"
+  update(msg: Msg!): App! {
+    case (msg) {
+      s: Start! => {
+        emit hostCommand("./read.mjs", "wait", {{}}) { r => r :: Boolean! }.andThen { _ =>
+          hostCommand("./read.mjs", "snapshot", {{leg: "now"}}, rendered: false) { r => r :: String! }
+        }.andThen { _ =>
+          hostCommand("./read.mjs", "snapshot", {{leg: "shown"}}) { r => r :: String! }
+        }.attempt(onSuccess: Read, onError: { e => Read(e.message) })
+      }
+      r: Read! => { answer = r.value }
+      e: Edit! => { field = e.value }
+    }
+    self
+  }
+  view: View[Msg!]! {
+    div {[input(value: field), details {[summary("fold")]}, p(answer), input(id: "edit", onInput: Edit)]}
+  }
+}
+let app = start(App, init: Start)
+`,
+};
+
 let browser;
 const at = {};
 before(async () => {
@@ -113,20 +157,22 @@ before(async () => {
   await promisify(execFile)(DANG, ["build", "--target", "web", APP, "-o", join(root, "some/path/measure")]);
   await writeFile(join(root, "some/path/own.html"), own("app.js", "commands.js", "client.js"));
   await writeFile(join(root, "some/path/without.html"), own("app.js", "client.js"));
-  const app = join(root, "selected");
-  await mkdir(app);
-  for (const [name, text] of Object.entries(selected)) await writeFile(join(app, name), text);
-  await promisify(execFile)(DANG, ["build", "--target", "web", app, "-o", join(root, "some/path/selected")]);
   const site = `http://127.0.0.1:${await listen(files)}/some/path`;
+  for (const [fixture, sources] of Object.entries({ selected, chain })) {
+    const app = join(root, fixture);
+    await mkdir(app);
+    for (const [name, text] of Object.entries(sources)) await writeFile(join(app, name), text);
+    await promisify(execFile)(DANG, ["build", "--target", "web", app, "-o", join(root, "some/path", fixture)]);
+    at[`${fixture} static`] = `${site}/${fixture}/`;
+    at[`${fixture} js`] = await serve(app);
+    at[`${fixture} server`] = await serve(app, "--server");
+  }
   Object.assign(at, {
     static: `${site}/measure/`,
     own: `${site}/own.html`,
     without: `${site}/without.html`,
     js: await serve(APP),
     server: await serve(APP, "--server"),
-    "selected static": `${site}/selected/`,
-    "selected js": await serve(app),
-    "selected server": await serve(app, "--server"),
   });
   browser = await chromium.launch();
 });
@@ -245,6 +291,45 @@ for (const mode of ["selected static", "selected js", "selected server"]) {
     assert.deepEqual(page.errors, []);
   });
 }
+
+for (const mode of ["chain static", "chain js", "chain server"]) {
+  for (const fail of [false, true]) {
+    test(`${mode}: keeps edits until ${fail ? "a middle leg fails" : "the last leg answers"}`, async (t) => {
+      const page = await open(t, mode, "waiting");
+      const field = page.locator("input").first();
+      await field.fill("edited");
+      await page.evaluate((fail) => {
+        window.fail = fail;
+        document.querySelector("details").open = true;
+        window.finish();
+      }, fail);
+      await page.waitForFunction(() => document.querySelector("p").textContent !== "waiting");
+      const calls = ["wait", "now:edited/true"];
+      if (!fail) calls.push("shown:edited/true");
+      assert.deepEqual(await page.evaluate(() => window.calls), calls);
+      assert.equal(await page.locator("p").textContent(), fail ? "stopped" : "edited/true");
+      // The actual message reconciles the controls even though their model didn't change.
+      assert.equal(await field.inputValue(), "old");
+      assert.equal(await page.locator("details").evaluate((d) => d.open), false);
+      assert.deepEqual(page.errors, []);
+    });
+  }
+}
+
+test("chain server: only the rendered leg waits for a queued edit", async (t) => {
+  const page = await open(t, "chain server", "waiting");
+  await page.route("**/answer?*", async (route) => {
+    // Queue an edit while each continuation's answer is in flight.
+    const { id } = route.request().postDataJSON();
+    if (id <= 2) await page.fill("#edit", `edit${id}`);
+    await route.continue();
+  });
+  await page.evaluate(() => window.finish());
+  await page.waitForFunction(() => document.querySelector("p").textContent !== "waiting");
+  assert.deepEqual(await page.evaluate(() => window.calls), ["wait", "now:old/false", "shown:edit2/false"]);
+  assert.deepEqual(page.posts, ["/answer", "/event", "/answer", "/event", "/answer"]);
+  assert.deepEqual(page.errors, []);
+});
 
 test("a page that doesn't load commands.js has the app told so", async (t) => {
   const page = await open(t, "without");
