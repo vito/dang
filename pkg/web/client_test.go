@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -1096,15 +1097,18 @@ let app = start(App, init: Load)
 // produces a new view on the server, but the page still needs the current one.
 func TestClientRestoredStartup(t *testing.T) {
 	storage := with(bigFiles, "app/main.dang", strings.Replace(bigFiles["app/main.dang"], "start(App)", "start(App, init: Load)", 1))
-	for _, tc := range []struct{ name, dir, want string }{
-		{"storage", writeApp(t, storage), "loaded 0"},
-		{"query", appDir("../tutorial/3-mutation"), "John Doe"},
+	for _, tc := range []struct {
+		name, want string
+		dir        func(*testing.T) string
+	}{
+		{"storage", "loaded 0", func(t *testing.T) string { return writeApp(t, storage) }},
+		{"query", "John Doe", startupQueryApp},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			if _, err := exec.LookPath("node"); err != nil {
 				t.Skip("node is not installed")
 			}
-			host, err := NewHost(context.Background(), tc.dir, Options{Server: true})
+			host, err := NewHost(context.Background(), tc.dir(t), Options{Server: true})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -1121,6 +1125,36 @@ func TestClientRestoredStartup(t *testing.T) {
 			}
 		})
 	}
+}
+
+// Build the tutorial's service before opening the page. The first query
+// still starts it, but the page isn't waiting for go run to compile it.
+func startupQueryApp(t *testing.T) string {
+	t.Helper()
+	main, err := os.ReadFile(filepath.Join(appDir("../tutorial/3-mutation"), "main.dang"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	server := filepath.Join("..", "..", "tests", "gqlserver")
+	schema, err := os.ReadFile(filepath.Join(server, "schema.graphqls"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := writeApp(t, map[string]string{
+		"app/main.dang":   string(main),
+		"schema.graphqls": string(schema),
+		"app/dang.toml": `dang = "2.5"
+
+[imports.Demo]
+schema = "../schema.graphqls"
+service = ["../service"]
+`,
+	})
+	cmd := exec.CommandContext(t.Context(), "go", "build", "-buildvcs=false", "-o", filepath.Dir(dir), filepath.Join(server, "service"))
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("building GraphQL service: %v\n%s", err, out)
+	}
+	return dir
 }
 
 // What an app could store it can load, and a field may hold as much: however
