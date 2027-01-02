@@ -711,6 +711,23 @@ print(Local.Box.which)
 			require.NotContains(t, msg, `"which"`)
 		}
 	}
+	// In a sequential block, the second import must not retroactively
+	// change an earlier helper, or silently pick either type after it.
+	for _, order := range [][2]string{{"Alpha", "Beta"}, {"Beta", "Alpha"}} {
+		prefix := "f: Int! { import " + order[0] + "; let early: Int! { Box.which }; import " + order[1] + "; "
+		for _, body := range []string{"Box.which", "let b: Box = null; 0"} {
+			_, errs := run(t, prefix+body+" }\nprint(f)\n")
+			_, jsErr := dang.CompileJS(ctx, root, dang.JSOptions{})
+			for _, err := range append(errs, jsErr) {
+				require.ErrorContains(t, err, `ambiguous reference to "Box": provided by imports [Alpha Beta]`)
+			}
+		}
+		out, errs := run(t, prefix+"early + "+order[1]+".Box.which }\nprint(f)\n")
+		for _, err := range errs {
+			require.NoError(t, err)
+		}
+		require.Equal(t, "3\n", out)
+	}
 	// Each provider, qualified, still answers with its own static.
 	for _, src := range bare("print(Alpha.Box.which)\nprint(Beta.Box.which)\n") {
 		out, errs := run(t, src)

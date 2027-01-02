@@ -244,4 +244,54 @@ builtin: String! {
 
 assert { builtin == "11" }
 
+# A repeated block import keeps the first unqualified binding, including
+# a replacement. Neither the module nor a fresh invocation sees that write.
+replacement: String! { "changed" }
+
+reimport: String! {
+  import One
+  let read: String! { greet }
+  let initial = read
+  greet = &replacement
+  import One
+  let direct = greet
+  let nested = {
+    import One
+    greet
+  }
+  initial + read + direct + One.greet + nested
+}
+
+assert { reimport == "onechangedchangedoneone" }
+assert { reimport == "onechangedchangedoneone" }
+
+# With no expected type the name still resolves to the imported enum,
+# even if an outer or later declaration has the same spelling.
+let CHECKBOX = 7
+
+fromEnum: String! {
+  import HTML
+  let read: InputType! {
+    let t = CHECKBOX
+    t
+  }
+  let CHECKBOX = "local"
+  toString(read) + CHECKBOX
+}
+
+assert { fromEnum == "CHECKBOXlocal" }
+assert { CHECKBOX == 7 }
+
+mutableEnum: String! {
+  import Enums
+  let read: String! { toString(NONE) }
+  let initial = read
+  NONE = Enums.InputMode.EMAIL
+  import Enums
+  let NONE = 1
+  initial + read + toString(NONE)
+}
+
+assert { mutableEnum == "NONEEMAIL1" }
+
 print("lexical locals passed")

@@ -732,7 +732,7 @@ func (b *Block) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.Typ
 				if len(form.DeclaredSymbols()) > 0 {
 					newEnv = newEnv.Clone()
 					if _, imported := form.(*ImportDecl); imported {
-						formCtx = withLocalDecls(formCtx, forms[:i+1])
+						formCtx = withBlockImport(formCtx, forms, i)
 					}
 					err = b.prepareLocal(formCtx, newEnv, fresh, form)
 				}
@@ -803,7 +803,7 @@ func (b *Block) Eval(ctx context.Context, scope ValueScope) (Value, error) {
 		formCtx := ctx
 		if _, imported := form.(*ImportDecl); imported {
 			newScope = newScope.Derive(false)
-			formCtx = withLocalDecls(ctx, forms[:i+1])
+			formCtx = withBlockImport(ctx, forms, i)
 		}
 		val, err := EvalNode(formCtx, newScope, form)
 		if err != nil {

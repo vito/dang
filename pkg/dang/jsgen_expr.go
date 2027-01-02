@@ -650,6 +650,17 @@ type jsRef struct {
 // resolveSymbol follows inference's local slot. Never substitute a member,
 // import or builtin with the source name for a missing lexical binding.
 func (g *jsGen) resolveSymbol(fn *jsFn, sc *jsScope, sym *Symbol) jsRef {
+	if imp, ok := sym.local.(*ImportDecl); ok && imp.dangMod != nil {
+		for s := sc; s != nil; s = s.parent {
+			if v := s.importVars[imp][sym.Name]; v != nil {
+				return v.target()
+			}
+		}
+		if sym.importedEnum != nil || fn.mod.importCopies[imp][sym.Name] != nil {
+			g.failAt(sym, "unresolved block import %q", sym.Name)
+			return jsRef{}
+		}
+	}
 	if sym.localSlot == "" {
 		return g.resolve(fn, sc, sym.Name)
 	}

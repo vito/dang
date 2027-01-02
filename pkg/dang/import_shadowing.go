@@ -39,12 +39,26 @@ func withLocalDecls(ctx context.Context, forms []Node) context.Context {
 			names[name] = true
 		}
 	}
-	return context.WithValue(ctx, localDeclsKey{}, names)
+	return context.WithValue(ctx, localDeclsKey{}, func(name string) bool { return names[name] })
 }
 
-// locallyDeclared returns a predicate for the names the forms beside an
-// import declare (none outside phased inference/evaluation).
+// A repeated import in one block already introduced its unqualified
+// bindings. Don't replace their cells (which may have been written) with
+// another copy of the module's exports. A nested block starts afresh.
+func withBlockImport(ctx context.Context, forms []Node, i int) context.Context {
+	name := forms[i].(*ImportDecl).Name.Name
+	for _, form := range forms[:i] {
+		if prev, ok := form.(*ImportDecl); ok && prev.Name.Name == name {
+			return context.WithValue(ctx, localDeclsKey{}, func(string) bool { return true })
+		}
+	}
+	return withLocalDecls(ctx, forms[:i+1])
+}
+
+// locallyDeclared reports which unqualified names the import must skip.
 func locallyDeclared(ctx context.Context) func(string) bool {
-	names, _ := ctx.Value(localDeclsKey{}).(map[string]bool)
-	return func(name string) bool { return names[name] }
+	if skip, ok := ctx.Value(localDeclsKey{}).(func(string) bool); ok {
+		return skip
+	}
+	return func(string) bool { return false }
 }

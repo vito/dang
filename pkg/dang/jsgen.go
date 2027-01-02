@@ -5,10 +5,9 @@ package dang
 // with the runtime prelude in js/runtime.js.
 //
 // The generator works from the inferred AST: hm types are on the nodes, bare
-// enum values and type patterns record what they resolved to, and auto-calls
-// are decided. Names are not resolved by inference (Symbol.Eval looks them
-// up at runtime), so the generator keeps a compile-time scope chain that
-// mirrors Dang's lexical rules (see jsScope).
+// enum values, local bindings and type patterns record what they resolved
+// to, and auto-calls are decided. The generator keeps a compile-time scope
+// chain mapping these bindings to JS expressions (see jsScope).
 
 import (
 	"context"
@@ -199,6 +198,19 @@ type jsModule struct {
 	// block too: a function declared under one may be replaced by another,
 	// and a constant isn't one.
 	assigned map[string]bool
+	// Block imports normally read the module's declaration directly.
+	// Enum values have no such declaration, and writes must only change
+	// the copy made for this execution of the block (see blockImport).
+	importCopies map[*ImportDecl]map[string]*Symbol
+}
+
+func (m *jsModule) copyImport(s *Symbol) {
+	if imp, ok := s.local.(*ImportDecl); ok && imp.Name.Name != s.Name {
+		if m.importCopies[imp] == nil {
+			setIn(&m.importCopies, imp, map[string]*Symbol{})
+		}
+		m.importCopies[imp][s.Name] = s
+	}
 }
 
 // jsFile is one file of a module, with its imports: as in the interpreter,
@@ -504,6 +516,16 @@ func (g *jsGen) addModule(name string, files []*FileBlock) *jsModule {
 				g.html.memo = true
 			}
 			switch n := n.(type) {
+			case *Symbol:
+				if n.importedEnum != nil {
+					m.copyImport(n)
+				}
+			case *Reassignment:
+				if p, err := getPath(n.Target); err == nil {
+					if root, ok := p.root.(*Symbol); ok {
+						m.copyImport(root)
+					}
+				}
 			case *HandleExpr:
 				g.handles = true
 			case *ImportDecl:

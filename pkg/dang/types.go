@@ -156,7 +156,7 @@ func (t *NamedTypeNode) resolve(ctx context.Context, env hm.Env, fresh hm.Freshe
 // in env resolves to, when more than one does. The scope whose own type of
 // that name the lookup finds decides, so a declaration shadows the imports.
 func typeConflicts(env hm.Env, name string) []string {
-	for depth := 0; env != nil && depth < 1024; depth++ {
+	for env != nil {
 		switch e := env.(type) {
 		case *OverlayTypeScope:
 			if _, found := e.primary.NamedType(name); found {

@@ -127,7 +127,12 @@ func installUnqualifiedImportTypesFromModule(parentTypeScope TypeScope, mod *Typ
 			existingEnum, ok := existing.(*Type)
 			existingIsEnum := ok && existingEnum.Kind == EnumKind
 			if typeOrigin, found := parentTypeScope.LocalTypeOrigin(name); found && typeOrigin.IsUnqualifiedImport() {
-				addTypeImportProvider(parentTypeScope, name, importName)
+				// Sequential imports extend the scope. Record the ambiguity
+				// where type lookup stops, without changing earlier uses.
+				if _, local := parentTypeScope.LocalNamedType(name); !local {
+					parentTypeScope.AddObject(name, existing)
+				}
+				parentTypeScope.SetTypeOrigin(name, typeOrigin.AddImportProvider(importName))
 				switch {
 				case isEnum && existingIsEnum:
 					// Another import's same-named enum: its values still
@@ -483,12 +488,6 @@ func providedBy(env TypeScope, name, provider string) bool {
 func localDirectiveBindingIsUnqualifiedImport(env TypeScope, name string) bool {
 	origin, found := env.LocalDirectiveOrigin(name)
 	return found && origin.IsUnqualifiedImport()
-}
-
-func addTypeImportProvider(env TypeScope, name, importName string) {
-	if origin, found := env.LocalTypeOrigin(name); found {
-		env.SetTypeOrigin(name, origin.AddImportProvider(importName))
-	}
 }
 
 func addValueImportProvider(env TypeScope, name, importName string) {

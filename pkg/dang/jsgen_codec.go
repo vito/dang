@@ -2,6 +2,7 @@ package dang
 
 import (
 	"fmt"
+	"maps"
 	"reflect"
 	"slices"
 	"strings"
@@ -597,6 +598,39 @@ func (g *jsGen) blockImport(fn *jsFn, sc *jsScope, n *ImportDecl) {
 	fn.emit(g.loadCall(sub))
 	sc.vars[n.Name.Name] = &jsVar{ns: sub}
 	sc.imports = append(sc.imports, sub)
+
+	// Like installUnqualifiedImportValues, initialize each writable
+	// binding from the module once per activation. An enum value is a
+	// member of the provider inference found, not a module declaration.
+	copies := fn.mod.importCopies[n]
+	if len(copies) == 0 {
+		return
+	}
+	vars := map[string]*jsVar{}
+	for _, name := range slices.Sorted(maps.Keys(copies)) {
+		sym := copies[name]
+		var init string
+		if enum := sym.importedEnum; enum != nil {
+			ref, ok := g.typeRef(enum)
+			if !ok {
+				g.failAt(sym, "enum %s not found", enum.Named)
+				continue
+			}
+			init = ref + jsMember(name)
+		} else if d := sub.decls[name]; d != nil && isPublicDecl(d) {
+			init = g.topRef(sc, sym, d, false, nil)
+			if fb := declFunc(d); fb != nil {
+				init = g.closureValue(init, fb)
+			}
+		} else {
+			g.failAt(sym, "unresolved import %s.%s", n.Name.Name, name)
+			continue
+		}
+		js := fn.local(name)
+		fn.emit("let " + js + " = " + init + ";")
+		vars[name] = &jsVar{js: js}
+	}
+	setIn(&sc.importVars, n, vars)
 }
 
 // builtinNamespace returns the builtin import (JSON, Random, UUID, ...) or

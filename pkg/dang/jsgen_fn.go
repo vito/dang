@@ -169,6 +169,9 @@ type jsScope struct {
 	// imports are the native modules imports in the scope's block bring
 	// in, whose members are visible unqualified in it.
 	imports []*jsModule
+	// importVars holds the block-local copies, keyed by the import that
+	// actually introduced the name, not the last module loaded.
+	importVars map[*ImportDecl]map[string]*jsVar
 }
 
 type jsLocalCtor struct {
