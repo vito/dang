@@ -16,7 +16,7 @@ type Response {
 }
 
 """
-The command getting path, with query's values, each name's in order:
+The task getting path, with query's values, each name's in order:
 `HTTP.get("/api/sightings", query: ["place": ["pond", "wood"]])` asks for
 /api/sightings?place=pond&place=wood.
 
@@ -25,7 +25,7 @@ nothing in query changes where the request goes. Give apps a function with the
 path in it, and only query to fill in.
 
 Any response is the answer, a 404 or a 500 too. Without a whole one within
-timeoutMs, it is a HostError, for rescuing, whose name says why:
+timeoutMs, it is a HostError, for attempt or result, whose name says why:
 
 - RequestError: path or timeoutMs isn't one this takes, what post is to send
   isn't JSON, or the page is busy (see below). Nothing was sent, nor will be.
@@ -43,7 +43,7 @@ get(
   path: String!,
   query: Map[[String!]!]! = [:],
   timeoutMs: Int! = 30000,
-): Cmd[Response!]! {
+): Task[Response!]! {
   let pairs = query.keys.flatMap { name =>
     (query[name] ?? []).map { value => [name, value] }
   }
@@ -53,13 +53,13 @@ get(
 }
 
 """
-The command posting bodyJson, JSON text, to path, once and as it is written. path,
+The task posting bodyJson, JSON text, to path, once and as it is written. path,
 timeoutMs, the answer and the errors are as get's.
 
 It takes text, not a value to encode, for the caller to say what is sent. Give
 apps a function that takes what the service needs, and encodes a record of it:
 
-    let posting(key: String!, species: String!): Cmd[Response!]! {
+    let posting(key: String!, species: String!): Task[Response!]! {
       HTTP.post("/api/sightings", bodyJson: JSON.encode({{key, species}}))
     }
 
@@ -73,7 +73,7 @@ A browser may still send it twice by itself, where a connection it used before
 is cut without a response. If that matters, send a key made for this command
 (UUID.v4), and have the service keep what comes with one key once.
 """
-post(path: String!, bodyJson: String!, timeoutMs: Int! = 30000): Cmd[Response!]! {
+post(path: String!, bodyJson: String!, timeoutMs: Int! = 30000): Task[Response!]! {
   hostCommand("./http.mjs", "post", {{path, bodyJson, timeoutMs}}, rendered: false) { r =>
     r :: Response!
   }

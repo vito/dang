@@ -89,8 +89,11 @@ type visitor struct {
 	// page wasn't given yet, in the order it sent them. The page's client
 	// is handed both in answer to one request at a time (see take), so it
 	// sees them in that order, whatever request made them.
-	view   string
-	outbox []json.RawMessage
+	view    string
+	version int
+	dirty   bool
+	reports []string
+	outbox  []json.RawMessage
 	// The desired sources, never connections. Nil for programs without any.
 	sources json.RawMessage
 	// performs are the query commands whose request was sent, until the
@@ -133,7 +136,7 @@ func startVisitor(ctx context.Context, mod *dang.Module, subscribing bool) (*vis
 	if subscribing {
 		v.sources = json.RawMessage{}
 	}
-	if err := v.become(ctx, session, runtime); err != nil {
+	if err := v.become(ctx, session, runtime, false); err != nil {
 		return nil, err
 	}
 	return v, nil
@@ -142,10 +145,33 @@ func startVisitor(ctx context.Context, mod *dang.Module, subscribing bool) (*vis
 // become makes runtime, bound as app in session, the visitor's, with its view
 // and the commands it sent, once both are made: a runtime that fails to give
 // either isn't kept.
-func (v *visitor) become(ctx context.Context, session *dang.Session, runtime dang.Value) error {
-	view, err := evalString(ctx, session, "app.html")
-	if err != nil {
-		return err
+func (v *visitor) become(ctx context.Context, session *dang.Session, runtime dang.Value, answer bool) error {
+	var report dang.StringValue
+	var completed bool
+	if answer {
+		value, err := eval(ctx, session, "app.completion")
+		if err != nil {
+			return err
+		}
+		report, completed = value.(dang.StringValue)
+	}
+	view, version := v.view, v.version
+	if !completed {
+		// Raw and custom views need not have a root element carrying
+		// data-version. Send the runtime's version alongside the HTML.
+		value, err := eval(ctx, session, "app.version")
+		if err != nil {
+			return err
+		}
+		n, ok := value.(dang.IntValue)
+		if !ok {
+			return fmt.Errorf("app.version: expected an Int, got %s", value)
+		}
+		version = n.Val
+		view, err = evalString(ctx, session, "app.html")
+		if err != nil {
+			return err
+		}
 	}
 	text, err := evalString(ctx, session, "app.commands")
 	if err != nil {
@@ -162,7 +188,14 @@ func (v *visitor) become(ctx context.Context, session *dang.Session, runtime dan
 		}
 		v.sources = json.RawMessage(sources)
 	}
-	v.runtime, v.view = runtime, view
+	// A discarded GraphQL task may finish between page posts. Queue each
+	// report like a command; don't lose an earlier update's view either.
+	if !completed {
+		v.dirty = true
+	} else if report.Val != "" {
+		v.reports = append(v.reports, report.Val)
+	}
+	v.runtime, v.view, v.version = runtime, view, version
 	v.outbox = append(v.outbox, cmds...)
 	return nil
 }
@@ -180,7 +213,9 @@ func (v *visitor) takeLocked() response {
 		cmds = []json.RawMessage{}
 	}
 	v.outbox = nil
-	return response{HTML: v.view, Commands: cmds, Sources: v.sources}
+	res := response{HTML: v.view, Version: v.version, Commands: cmds, Sources: v.sources, Unchanged: !v.dirty, Reports: v.reports}
+	v.dirty, v.reports = false, nil
+	return res
 }
 
 func (srv *server) page(w http.ResponseWriter, r *http.Request) {
@@ -200,6 +235,7 @@ func (srv *server) page(w http.ResponseWriter, r *http.Request) {
 
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	attrs := fmt.Sprintf(` data-visitor="%s" data-commands="%s"`, html.EscapeString(id), html.EscapeString(string(cmds)))
+	attrs += fmt.Sprintf(` data-initial-version="%d"`, start.Version)
 	if start.Sources != nil {
 		attrs += ` data-sources="true"` // The page asks /sync for the current list.
 	}
@@ -270,8 +306,9 @@ const maxViews = 2
 // strings it takes are bound too, as arg0, arg1 and so on. A client may have
 // sent them: they are never source, and a long one costs no parsing.
 type call struct {
-	src  string
-	args []string
+	answer bool
+	src    string
+	args   []string
 }
 
 // fireCall fires ev on the runtime.
@@ -291,7 +328,7 @@ type wireAnswer struct {
 }
 
 func answerCall(a wireAnswer) call {
-	return call{src: fmt.Sprintf("app.answer(%d, arg0)", a.ID), args: []string{a.Result}}
+	return call{answer: true, src: fmt.Sprintf("app.answer(%d, arg0)", a.ID), args: []string{a.Result}}
 }
 
 // keeping is c, which evaluates to a runtime, keeping the views the page says
@@ -548,9 +585,12 @@ func sendQuery(ctx context.Context, clients map[string]graphql.Client, request s
 // go in the body: in a header, the commands' text would reach the client as
 // Latin-1, mangling everything else.
 type response struct {
-	HTML     string            `json:"html"`
-	Commands []json.RawMessage `json:"commands"`
-	Sources  json.RawMessage   `json:"sources,omitempty"`
+	Unchanged bool              `json:"unchanged,omitempty"`
+	Reports   []string          `json:"reports,omitempty"`
+	HTML      string            `json:"html"`
+	Version   int               `json:"version"`
+	Commands  []json.RawMessage `json:"commands"`
+	Sources   json.RawMessage   `json:"sources,omitempty"`
 }
 
 // maxPost bounds the body of a client's post. An answer may be anything the
@@ -614,7 +654,7 @@ func (v *visitor) handleLocked(ctx context.Context, mod *dang.Module, c call) er
 	if err := session.Rebind("app", next); err != nil {
 		return err
 	}
-	return v.become(ctx, session, next)
+	return v.become(ctx, session, next, c.answer)
 }
 
 // evalLocked evaluates c on the visitor's runtime, in a session of its own,

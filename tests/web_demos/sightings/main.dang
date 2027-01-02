@@ -10,12 +10,12 @@ let got = HTTP.get(
   "/api/x",
   query: ["b": ["1", "", "&"], "a": ["2"], "none": []],
   timeoutMs: 5,
-)
+).result { r => r }
 assert { got.name == "get" and !got.rendered and got.answers }
 assert {
   got.args == '{"path":"/api/x","query":[["b","1"],["b",""],["b","\u0026"],["a","2"]],"timeoutMs":5}'
 }
-let posted = HTTP.post("/api/x", bodyJson: '{"n": 1}')
+let posted = HTTP.post("/api/x", bodyJson: '{"n": 1}').result { r => r }
 assert { posted.name == "post" and !posted.rendered }
 assert { posted.args == '{"path":"/api/x","bodyJson":"{\"n\": 1}","timeoutMs":30000}' }
 
@@ -36,12 +36,15 @@ let counted = HTTP
       "answered ${res.status} ${res.statusText}: '${res.body}'"
     }
   }
-  .rescuing { e =>
-    case (e) {
-      h: HostError! => "heard nothing: ${h.name}"
-      else => "can't read it"
-    }
-  }
+  .attempt(
+    onSuccess: { s => s },
+    onError: { e =>
+      case (e) {
+        h: HostError! => "heard nothing: ${h.name}"
+        else => "can't read it"
+      }
+    },
+  )
 assert { counted.respond(answered(200, "OK", '{"n": 3}')) == "counted 3" }
 assert { counted.respond(answered(200, "OK", "")) == "can't read it" }
 assert { counted.respond(answered(200, "OK", '{"n": "3"}')) == "can't read it" }

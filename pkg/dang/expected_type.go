@@ -150,8 +150,8 @@ func collectResultHints(value Node, hint resultHint, hints map[Node]resultHint) 
 // selected off a receiver (sel), where a type is expected of call: when
 // the method returns its receiver's own type (`rescuing(…): Cmd[m]!` on a
 // Cmd[m]), the receiver is expected to be of that type as well, so a chain
-// `fetch(q).map { … }.rescuing { … }` where a Cmd[Msg!]! is expected maps
-// to a Msg!, as `fetch(q).map { … }` alone would.
+// `cmd.map { … }.rescuing { … }` where a Cmd[Msg!]! is expected maps
+// to a Msg!, as `cmd.map { … }` alone would.
 //
 // call is sel itself for a method auto-called (`Box(x).same`): then the
 // hint holds only for a method it calls, one taking no argument it needs.

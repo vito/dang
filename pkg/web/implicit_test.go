@@ -26,6 +26,17 @@ func init() {
 	// TestJSMatchesServer holds the two to the same HTML, commands and
 	// requests.
 	jsScripts["implicit"] = implicitScript
+	jsScripts["task"] = jsScript{app: implicitScript.app, events: []jsEvent{
+		{Version: 0, Path: "3", Type: "click"},
+	}, maxRequests: 2}
+}
+
+func TestTaskChain(t *testing.T) {
+	r := serverRunOf(t, jsScripts["task"])
+	if !slices.Equal(r.performed, []int{1, 1}) || r.requests.total() != 2 {
+		t.Errorf("requests per command: %v, total %d", r.performed, r.requests.total())
+	}
+	contains(t, r.view(), `data-version="2"`, `<ul><li>chain: John Doe</li></ul>`)
 }
 
 // A GraphQL expression in a web app is the query it describes: the command
@@ -126,7 +137,7 @@ func hostErrors(t *testing.T, dir string) (js, server string) {
 // importing GraphQL must say so in its dang.toml, where the editor and
 // `dang <dir>` read the target; one that does is served.
 func TestHostTarget(t *testing.T) {
-	const fetches = "emit fetch(primaryUser.{{name}}).map { u => u.name }"
+	const fetches = "emit fetch(primaryUser.{{name}}).map { u => u.name }.attempt(onSuccess: { s => s }, onError: { e => e.message })"
 
 	js, server := hostErrors(t, hostApp(t, "", fetches))
 	for mode, msg := range map[string]string{"compiled to JS": js, "on the server": server} {

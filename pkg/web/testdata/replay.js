@@ -34,12 +34,15 @@ const step = () => {
     const args = JSON.parse(cmd.args);
     switch (cmd.module + "." + cmd.name) {
       case "storage.load": {
-        const result = JSON.stringify(storage.has(args.key) ? storage.get(args.key) : null);
+        const result = JSON.stringify({ value: storage.has(args.key) ? storage.get(args.key) : null });
         queue.push((r) => r.answer(cmd.id, result));
         break;
       }
       case "storage.save":
         storage.set(args.key, args.value);
+        // fall through
+      case "dom.focus":
+        queue.push((r) => r.answer(cmd.id, '{"value":true}'));
         break;
       case "time.now": {
         const result = JSON.stringify({ time: new Date(clock).toISOString(), offsetMinutes: fakeClockOffset });
@@ -62,8 +65,6 @@ const step = () => {
           if (!res.ok) throw new Error("graphql " + res.status + ": " + text);
           return r.answer(cmd.id, text);
         });
-        break;
-      case "dom.focus":
         break;
       default:
         throw new Error("unknown command " + JSON.stringify(cmd));

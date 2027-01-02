@@ -1,0 +1,46 @@
+import FinderApp
+import Web
+
+let pending = start(FinderApp.Finder, init: FinderApp.Load).dispatch(FinderApp.Search).dispatch(FinderApp.More)
+let noPosts = '{"data":null,"errors":[{"message":"posts unavailable"}]}'
+let noGreeting = '{"data":null,"errors":[{"message":"greeting unavailable"}]}'
+let found = '{"data":{"f0":{"totalCount":7,"edges":[]}}}'
+
+# More and the greeting can both fail while Search is waiting.
+let disabledSearch = "<button disabled>Search</button>"
+let pageFailed = pending.answer(3, noPosts)
+assert { pageFailed.html.contains(disabledSearch) }
+let early = pageFailed.answer(1, noGreeting)
+assert { early.html.contains(disabledSearch) }
+let done = early.answer(2, found)
+assert { !done.html.contains("disabled") and done.html.contains("7 found") }
+assert { done.html.contains("posts unavailable") and done.html.contains("greeting unavailable") }
+
+# A later page failure doesn't replace the search total or its own error.
+let late = pending.answer(2, found).answer(3, noPosts)
+assert { late.html.contains("7 found") and late.html.contains("posts unavailable") }
+let noSearch = '{"data":null,"errors":[{"message":"search unavailable"}]}'
+let failed = pending.answer(2, noSearch).answer(3, noPosts)
+assert { failed.html.contains("search unavailable") and failed.html.contains("posts unavailable") }
+let lastPage = '{"data":{"f0":{"posts":{"posts":[{"title":"Sixth Post"}],"pageInfo":{"hasNextPage":false,"endCursor":null}}}}}'
+let disabledMore = '<button disabled data-on="click" data-path="6">More</button>'
+assert { !failed.html.contains(disabledMore) }
+let retried = failed.dispatch(FinderApp.More).answer(4, lastPage)
+assert { retried.html.contains("search unavailable") and retried.html.contains("<h2>Posts</h2>") }
+assert { retried.html.contains("<li>Sixth Post</li>") and retried.html.contains(disabledMore) }
+
+# Two clicks can reach update before the disabled button reaches the page.
+let once = start(FinderApp.Finder(cursor: "Post:4"), init: FinderApp.More)
+assert { once.html.contains(disabledMore) }
+let twice = once.dispatch(FinderApp.More)
+assert { twice.sent.isEmpty and twice.pending.length == 1 and twice.html.contains(disabledMore) }
+let last = twice.answer(1, lastPage)
+assert { last.pending.isEmpty and last.html.contains("<li>Sixth Post</li>") }
+assert { last.dispatch(FinderApp.More).sent.isEmpty }
+
+# The automatic first page and an early More share the same guard.
+let greeting = FinderApp.Loaded("Hello", 1, "Team")
+let automatic = start(FinderApp.Finder, init: greeting)
+assert { automatic.sent.length == 1 and automatic.dispatch(FinderApp.More).sent.isEmpty }
+assert { pending.dispatch(greeting).sent.isEmpty }
+assert { automatic.answer(1, noPosts).dispatch(FinderApp.More).sent.length == 1 }

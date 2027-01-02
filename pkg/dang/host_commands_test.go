@@ -19,14 +19,14 @@ import (
 // be, a library's reached only through another, and two files of one name.
 var hostProgram = map[string]string{
 	"layout/layout.dang": `import Web
-pub measure(selector: String!): Cmd[Int!]! {
+pub measure(selector: String!): Task[Int!]! {
   hostCommand("./js/page.mjs", "measure", {{selector}}) { r => r :: Int! }
 }
 pub flash[m]: Cmd[m]! { hostNotify("./js/page.mjs", "flash", {{}}) }
 `,
 	"layout/js/page.mjs": "export const measure = () => 1;\nexport const flash = () => {};\nexport const unused = () => {};\n",
 	"cards/dang.toml":    "[imports.Boxes]\npath = \"../layout\"\n",
-	"cards/cards.dang":   "import Boxes\nimport Web\npub card: Cmd[Int!]! { Boxes.measure(\"#card\") }\n",
+	"cards/cards.dang":   "import Boxes\nimport Web\npub card: Task[Int!]! { Boxes.measure(\"#card\") }\n",
 	"app/dang.toml":      "target = \"web\"\n[imports.Cards]\npath = \"../cards\"\n[imports.Page]\npath = \"../page\"\n",
 	"page/page.dang":     "import Web\npub page: Cmd[Int!]! { hostNotify(\"./x.mjs\", \"go\", {{}}) }\n",
 	"page/x.mjs":         "export const go = () => {};\n",
@@ -46,7 +46,7 @@ type Holder {
     [nested, inArgument, inArgument(hostNotify("./x.mjs", "go", {{at: "argument"}})), field] + blocks
   }
 }
-let shown = Holder.all.map { c => c.module } + [Holder.static.module, go.module, Cards.card.module, Page.page.module]
+let shown = Holder.all.map { c => c.module } + [Holder.static.module, go.module, Cards.card.discard.module, Page.page.module]
 print(shown.join("\n"))
 `,
 }
@@ -194,7 +194,7 @@ func TestHostCommandsFoundAnywhere(t *testing.T) {
 		"selected":           {said: `Web.{{c: ` + first + `}}.c.module`},
 		"selected, no alias": {said: `Web.{{` + first + `}}.hostNotify.module`},
 		"selected, answering": {
-			said: `Web.{{c: hostCommand("./x.mjs", "first", {{}}, decode: { r => 1 })}}.c.module`,
+			said: `Web.{{c: hostCommand("./x.mjs", "first", {{}}, decode: { r => 1 })}}.c.discard.module`,
 		},
 		"selected, arguments named": {
 			said: `Web.{{c: hostNotify(args: {{}}, name: "first", module: "./x.mjs")}}.c.module`,

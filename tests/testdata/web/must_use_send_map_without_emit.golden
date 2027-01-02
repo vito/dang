@@ -3,8 +3,8 @@ Error: this command is never performed: its value is dropped here; a command doe
      |
    4 | # Web's send, mapped, without emit.
    5 | update(msg: String!): String! emits Cmd[String!]! {
-   6 |   send(Mutation.addUser(name: msg).{{name}}).map { u => u.name }
-         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-   7 |   msg
-   8 | }
+   6 |   send(Mutation.addUser(name: msg).{{name}}).map { u => u.name }.attempt(
+         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   7 |     onSuccess: { s => s },
+   8 |     onError: { e => e.message },
      |

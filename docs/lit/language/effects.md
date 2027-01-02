@@ -393,7 +393,7 @@ covers, or in a `{{ }}` field, which runs concurrently with the others (see
 A web app's components (see [#web-apps]) emit their effects. Web's
 `Component[m]` declares `update(msg: m): Component[m]! emits Cmd[m]!`: a
 `Cmd[m]` is a command for the host to perform, such as storing a value,
-whose answer comes back as a message of type `m`. A method implementing an
+which can send a message of type `m` or discard the outcome (see [#web-tasks]). A method implementing an
 interface member that declares a row takes that row when it declares none,
 so `update` here may emit `Cmd[Increment!]`:
 
@@ -409,7 +409,7 @@ type Counter implements Component[Increment!] {
 
   update(msg: Increment!): Counter! {
     count += 1
-    emit saveItem("count", `${count}`)
+    emit saveItem("count", `${count}`).discard
     self
   }
 

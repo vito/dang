@@ -1,0 +1,149 @@
+import HTML
+import HTTP
+import Web
+
+# A correct terminal doesn't guarantee forwarding, or even a request.
+type Via implements Component[Msg!] {
+  loading: Boolean! = false
+
+  update(msg: Msg!): Via! {
+    case (msg) {
+      load: Load! => {
+        case (load.mode) {
+          1 => return quiet
+          2 => return loud
+          3 => {
+            loading = true
+            fetchUser.map { u => Loaded(u) }
+          }
+          else => {
+            # Even a handled command can be remapped to something raising.
+            loading = true
+            emit fetchUser.result(to: GotUser).map { m => raise "parent" }
+          }
+        }
+      }
+      else => { loading = false }
+    }
+    self
+  }
+
+  let quiet: Via! { inner }
+
+  let loud: Via! emits Cmd[Msg!]! { inner }
+
+  let inner: Via! emits Cmd[Msg!]! {
+    loading = true
+    emit fetchUser.result(to: GotUser)
+    self
+  }
+
+  view: View[Msg!]! { p("loading=${loading}") }
+}
+
+let via(mode: Int!): Runtime[Msg!]! { start(Via, init: Load(mode)) }
+
+[1, 3].each { mode =>
+  let dropped = via(mode)
+  assert { dropped.html.contains("loading=true") and dropped.sent.isEmpty and dropped.pending.isEmpty }
+}
+assert { via(2).sent.length == 1 and via(2).answer(1, failure).html.contains("loading=false") }
+
+let escaped(mode: Int!): String! {
+  via(mode).answer(1, failure) rescue {
+    e: Error! => return e.message
+  }
+  "not raised"
+}
+
+assert { escaped(4) == "parent" }
+
+# Neither the application nor its parent sees a discarded result. A failure
+# frees the pending id just like a success, even between two host calls.
+type Ignore implements Component[String!] {
+  update(msg: String!): Ignore! {
+    if (msg != "begin") { raise "unexpected message" }
+    let child: Cmd[Int!]! = fetchUser.andThen { user =>
+      saveItem("name", user.name)
+    }.discard
+    emit child.map { n => raise "unexpected parent map" }
+    self
+  }
+
+  view: View[String!]! { p("unchanged") }
+}
+
+let ignoring = start(Ignore, init: "begin")
+let writing = ignoring.answer(1, success)
+assert { writing.pending.map { p => p.id } == [2] and writing.version == 0 }
+assert { writing.sent[0]!.cmd.args == '{"key":"name","value":"Ada"}' }
+let saved = writing.answer(2, hostReply(true))
+assert { saved.completion == "" and saved.pending.isEmpty and saved.sent.isEmpty and saved.version == 0 }
+[
+  ignoring.answer(1, failure),
+  ignoring.answer(1, hostReply(Response(200, "", "{"))),
+  ignoring.answer(1, hostReply(Response(500, "", "private"))),
+  writing.answer(2, hostFailure("private")),
+  writing.answer(2, hostReply(42)),
+].each { finished =>
+  assert { finished.pending.isEmpty and finished.sent.isEmpty and finished.version == 0 }
+  assert { finished.completion!.hasPrefix("discarded task failed:") and !finished.completion!.contains("private") }
+  assert { finished.answer(1, failure).completion == "" and finished.answer(2, failure).completion == "" }
+}
+
+# Adapting an answering command keeps its recovery. The task map must run
+# on that command's fallback, even when the outer task is discarded.
+type Adapt implements Component[String!] {
+  update(msg: String!): Adapt! {
+    let first = loadItem("key").andThen { key => loadItem(key!) }.attempt(
+      onSuccess: { v => v ?? "empty" },
+      onError: { e => "fallback" },
+    )
+    let work = Task(first).map { value =>
+      print("mapped ${value}")
+      if (msg == "broken") { raise "broken transform" }
+      value
+    }
+    emit work.discard
+    self
+  }
+
+  view: View[String!]! { p("unchanged") }
+}
+
+let adapted = start(Adapt, init: "begin")
+let later = adapted.answer(1, hostReply("name"))
+[adapted.answer(1, failure), later.answer(2, failure), later.answer(2, hostReply("Ada"))].each { done =>
+  assert { done.completion == "" and done.pending.isEmpty and done.version == 0 }
+}
+let broken = start(Adapt, init: "broken").answer(1, failure)
+assert { broken.completion == "discarded task failed: storage.load" and broken.pending.isEmpty }
+
+# Preserve existing direct commands; only two send messages.
+type Begin {}
+type Tick {}
+type Ticked { at: DateTime!; offset: Int! }
+union TimeMsg = Begin | Tick | Ticked
+
+type Watch implements Component[TimeMsg!] {
+  ticks: Int! = 0
+
+  update(msg: TimeMsg!): Watch! {
+    case (msg) {
+      b: Begin! => {
+        emit after(1000, Tick)
+        emit now { at, offset => Ticked(at, offset) }
+        emit saveItem("key", "value").discard
+      }
+      else => { ticks += 1 }
+    }
+    self
+  }
+
+  view: View[TimeMsg!]! { p("ticks=${ticks}") }
+}
+
+let clocks = start(Watch, init: Begin)
+assert { clocks.sent.map { s => s.cmd.name } == ["after", "now", "save"] }
+assert { clocks.pending.map { s => s.id } == [1, 2, 3] and clocks.live.isEmpty }
+assert { clocks.answer(1, "null").answer(2, '{"time":"2026-01-01T00:00:00Z","offsetMinutes":0}').html.contains("ticks=2") }

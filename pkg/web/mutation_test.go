@@ -58,7 +58,7 @@ func mutationCommands(log []string) []string {
 
 // A mutation command (Web's send, and mutate) is performed by the host,
 // from where the runtime is, and its response makes the message: a GraphQL
-// error comes back as one too, through rescuing. Each command emitted is
+// error comes back as one too, through attempt. Each command emitted is
 // exactly one mutation request, on the server and compiled to JS alike:
 // the users the app counts after each say the same.
 func TestMutation(t *testing.T) {
@@ -243,8 +243,37 @@ func TestMutationPerformedOnce(t *testing.T) {
 	contains(t, res.HTML, `<li>added Ada as User:4: 4 users</li>`)
 }
 
+// A discarded mutation can finish between page posts. Keep its report
+// until the page asks, even when another finishes before the next sync.
+func TestDiscardedMutation(t *testing.T) {
+	_, requests, post := mutationServer(t)
+	for i := range 2 {
+		code, r, msg := post("/event", wireEvent{Version: i, Path: "3", Type: "click"})
+		if code != http.StatusOK {
+			t.Fatalf("click: %d %s", code, msg)
+		}
+		contains(t, commandsJSON(t, r), `"module":"graphql","name":"mutation"`)
+	}
+	for _, id := range []int{2, 1, 2, 1} {
+		if code, _, msg := post("/perform", wirePerform{ID: id}); code != http.StatusNoContent {
+			t.Fatalf("perform: %d %s", code, msg)
+		}
+	}
+	if got := requests.sentMutations(); !slices.Equal(got, []string{deleteUserMutation, deleteUserMutation}) {
+		t.Fatalf("sent %v, want one mutation per click", got)
+	}
+	const report = "discarded task failed: graphql.mutation"
+	for _, want := range [][]string{{report, report}, nil} {
+		_, r, _ := post("/sync", struct{}{})
+		contains(t, r.HTML, `data-version="2"`, `<ul></ul>`)
+		if !r.Unchanged || len(r.Commands) != 0 || !slices.Equal(r.Reports, want) {
+			t.Fatalf("sync: %+v, want only reports %v", r, want)
+		}
+	}
+}
+
 // A mutation whose answer the runtime couldn't take (here the server's
-// error, which nothing rescues, is the host's) was sent all the same: its
+// error is raised by the terminal builder) was sent all the same: its
 // command stays unanswered, and performing it again sends nothing.
 func TestMutationNotSentAgainAfterFailedAnswer(t *testing.T) {
 	_, requests, post := mutationServer(t)
@@ -513,7 +542,7 @@ func TestHostsAgreeOnMutations(t *testing.T) {
 		want   []string
 	}{
 		"sent": {
-			update: "emit send(" + adds + ").map { u => u.name }",
+			update: "emit send(" + adds + ").map { u => u.name }.attempt(onSuccess: { s => s }, onError: { e => e.message })",
 		},
 		"as its data": {
 			update: "names = [" + adds + ".name]",
@@ -524,13 +553,13 @@ func TestHostsAgreeOnMutations(t *testing.T) {
 			},
 		},
 		"fetched": {
-			update: "emit fetch(" + adds + ").map { u => u.name }",
+			update: "emit fetch(" + adds + ").map { u => u.name }.attempt(onSuccess: { s => s }, onError: { e => e.message })",
 			want: []string{
 				"cannot use GraphQL.Mutation[{name: String!}!]! as GraphQL.Query[r]!: a mutation is not a query, which may be sent again (refetched, cached): a mutation is sent once, by GraphQL.send or a host",
 			},
 		},
 		"in a query block": {
-			update: "emit query { " + adds + " }.map { u => u.name }",
+			update: "emit query { " + adds + " }.map { u => u.name }.attempt(onSuccess: { s => s }, onError: { e => e.message })",
 			want: []string{
 				"a query block only queries: a mutation is described in a mutation block (GraphQL.mutation { ... }, or Web's mutate { ... }), which is sent once",
 			},
@@ -568,7 +597,7 @@ func TestHostsAgreeOnMutations(t *testing.T) {
 func TestSiteRefusesMutations(t *testing.T) {
 	for dir, want := range map[string]string{
 		appDir(mutationApp): "the app queries and mutates Test",
-		hostApp(t, "target = \"web\"\n", `emit send(Mutation.deleteUser(id: msg :: ID!)).map { gone => msg }`): "the app mutates Test",
+		hostApp(t, "target = \"web\"\n", `emit send(Mutation.deleteUser(id: msg :: ID!)).map { gone => msg }.attempt(onSuccess: { s => s }, onError: { e => e.message })`): "the app mutates Test",
 	} {
 		_, err := SiteFiles(context.Background(), dir, dang.JSOptions{})
 		if err == nil || !strings.Contains(err.Error(), want) {

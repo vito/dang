@@ -27,19 +27,19 @@ import (
 var labFiles = map[string]string{
 	"lab/lab.dang": `import Web
 
-pub ask(what: String!): Cmd[Decoded]! {
+pub ask(what: String!): Task[Decoded]! {
   hostCommand("./js/page.mjs", "ask", {{what}}, rendered: false) { r => r }
 }
-pub number(what: String!): Cmd[Int!]! {
+pub number(what: String!): Task[Int!]! {
   hostCommand("./js/page.mjs", "ask", {{what}}, rendered: false) { r => r :: Int! }
 }
-pub broken: Cmd[Int!]! {
+pub broken: Task[Int!]! {
   hostCommand("./broken.mjs", "ask", {{}}, rendered: false) { r => r :: Int! }
 }
-pub width(selector: String!): Cmd[String!]! {
+pub width(selector: String!): Task[String!]! {
   hostCommand("./js/page.mjs", "width", {{selector}}) { r => r :: String! }
 }
-pub widthNow(selector: String!): Cmd[String!]! {
+pub widthNow(selector: String!): Task[String!]! {
   hostCommand("./js/page.mjs", "width", {{selector}}, rendered: false) { r => r :: String! }
 }
 pub note[m](text: String!): Cmd[m]! {
@@ -115,7 +115,7 @@ export const ask = () => 1;
 `,
 	"other/other.dang": `import Web
 
-pub ask(what: String!): Cmd[String!]! {
+pub ask(what: String!): Task[String!]! {
   hostCommand("./js/page.mjs", "ask", {{what}}, rendered: false) { r => r :: String! }
 }
 `,
@@ -129,7 +129,7 @@ export { ask };
 	"between/between.dang": `import Other
 import Web
 
-pub ask(what: String!): Cmd[String!]! { Other.ask(what).map { s => "between, ${s}" } }
+pub ask(what: String!): Task[String!]! { Other.ask(what).map { s => "between, ${s}" } }
 `,
 	"app/dang.toml": `[imports.Lab]
 path = "../lab"
@@ -154,7 +154,7 @@ type Child implements Component[ChildGot!] {
 
   update(msg: ChildGot!): Child! {
     if (msg.text == "ask") {
-      emit Lab.ask("held").map { r => ChildGot("child has ${JSON.encode(r)}") }
+      emit Lab.ask("held").map { r => ChildGot("child has ${JSON.encode(r)}") }.attempt(onSuccess: { value => value }, onError: { e => raise e })
     } else {
       text = msg.text
     }
@@ -174,32 +174,32 @@ type App implements Component[Msg!] {
       d: Do! => {
         text = d.what
         case (d.what) {
-          "other" => emit Between.ask("page").map { s => got("other", s) }
-          "broken" => emit Lab.broken.map { n => got("broken", "${n}") }.rescuing { e => failed("broken", e) }
-          "text" => emit Lab.number("text").map { n => got("text", "${n}") }.rescuing { e => failed("text", e) }
-          "raises" => emit Lab.ask("write").map { r => raise "nobody reads this" }
+          "other" => emit Between.ask("page").map { s => got("other", s) }.attempt(onSuccess: { value => value }, onError: { e => raise e })
+          "broken" => emit Lab.broken.map { n => got("broken", "${n}") }.attempt(onSuccess: { value => value }, onError: { e => failed("broken", e) })
+          "text" => emit Lab.number("text").map { n => got("text", "${n}") }.attempt(onSuccess: { value => value }, onError: { e => failed("text", e) })
+          "raises" => emit Lab.ask("write").result { r => raise "nobody reads this" }
           "bad note" => {
             emit Lab.note("bad")
             emit Lab.note("after bad")
           }
           "order" => {
-            emit saveItem("a", "1")
+            emit saveItem("a", "1").discard
             emit Lab.note("one")
-            emit loadItem("a") { v => got("order", "loaded") }
-            emit Lab.ask("write").map { r => got("order", "wrote") }
+            emit loadItem("a").attempt(onSuccess: { v => got("order", "loaded") }, onError: { e => raise e })
+            emit Lab.ask("write").map { r => got("order", "wrote") }.attempt(onSuccess: { value => value }, onError: { e => raise e })
             emit Lab.note("two")
           }
           "mixed" => {
             emit Lab.noteShown("shown")
             emit Lab.note("at once")
-            emit focus("input")
+            emit focus("input").discard
             emit Lab.noteShown("shown too")
           }
           "chain" => emit Lab.width("p")
             .andThen { w => Lab.ask("write") }
             .andThen { r => Lab.width("section") }
             .map { w => got("chain", w) }
-            .rescuing { e => failed("chain", e) }
+            .attempt(onSuccess: { value => value }, onError: { e => failed("chain", e) })
           "child" => {
             let c = child
             if (c != null) {
@@ -209,10 +209,10 @@ type App implements Component[Msg!] {
           else => {
             if (d.what.hasPrefix("z")) {
               let n = d.what.length
-              emit Lab.width("p").map { w => got("shown ${n}", w) }.rescuing { e => failed("shown", e) }
-              emit Lab.widthNow("p").map { w => got("now ${n}", w) }.rescuing { e => failed("now", e) }
+              emit Lab.width("p").map { w => got("shown ${n}", w) }.attempt(onSuccess: { value => value }, onError: { e => failed("shown", e) })
+              emit Lab.widthNow("p").map { w => got("now ${n}", w) }.attempt(onSuccess: { value => value }, onError: { e => failed("now", e) })
             } else {
-              emit Lab.ask(d.what).map { r => got(d.what, JSON.encode(r)) }.rescuing { e => failed(d.what, e) }
+              emit Lab.ask(d.what).map { r => got(d.what, JSON.encode(r)) }.attempt(onSuccess: { value => value }, onError: { e => failed(d.what, e) })
             }
           }
         }
@@ -519,7 +519,7 @@ func TestHostCommandAnswerCut(t *testing.T) {
 var selectedFiles = map[string]string{
 	"lib/lib.dang": `import Web
 
-pub count: Cmd[Int!]! {
+pub count: Task[Int!]! {
   Web.{{
     counted: hostCommand("./count.mjs", "count", {{by: 2}}, rendered: false, decode: { r => r :: Int! })
   }}.counted
@@ -541,7 +541,7 @@ type Got { text: String! }
 union Msg = Go | Got
 
 let asked(what: String!): Cmd[Msg!]! {
-  Web.{{hostCommand("./x.mjs", "ask", {{what}}, decode: { r => Got(r :: String!) })}}.hostCommand
+  Web.{{hostCommand("./x.mjs", "ask", {{what}}, decode: { r => Got(r :: String!) })}}.hostCommand.attempt(onSuccess: { value => value }, onError: { e => raise e })
 }
 
 type App implements Component[Msg!] {
@@ -551,7 +551,7 @@ type App implements Component[Msg!] {
       g: Go! => {
         emit Web.{{c: hostNotify("./x.mjs", "say", {{what: "it"}}, rendered: false)}}.c
         emit asked("this")
-        emit Lib.count.map { n => Got("${n}") }
+        emit Lib.count.map { n => Got("${n}") }.attempt(onSuccess: { value => value }, onError: { e => raise e })
       }
       g: Got! => { rows += [g.text] }
     }
@@ -683,7 +683,7 @@ let app = start(App)
 	if err := load(importing, dang.ImportConfig{Name: "Lib", DangModuleDir: lib}); err == nil || !strings.Contains(err.Error(), want) {
 		t.Errorf("a library's: got %v, want %q", err, want)
 	}
-	if err := load(app + "let hostNotify(name: String!): Cmd[Go!]! { saveItem(name, name) }\nlet ask: Cmd[Go!]! { hostNotify(\"x\") }\n"); err != nil {
+	if err := load(app + "let hostNotify(name: String!): Cmd[Go!]! { saveItem(name, name).discard }\nlet ask: Cmd[Go!]! { hostNotify(\"x\") }\n"); err != nil {
 		t.Errorf("an app with its own hostNotify: %v", err)
 	}
 }

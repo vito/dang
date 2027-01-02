@@ -1,0 +1,159 @@
+6 inference errors:
+
+Error 1:
+7 inference errors:
+
+Error 1:
+Error: function requires a block argument
+  --> web/task_rejected.dang:15:10
+     |
+  13 |     emit work
+  14 |     emit work.map { s => Loaded(s) }
+  15 |     emit work.attempt(onSuccess: Loaded)
+                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  16 |     emit work.attempt(onError: Failed)
+  17 |     emit work.attempt(onSuccess: Loaded, onError: Other)
+     |
+
+
+Error 2:
+Error: missing required argument: "onSuccess"
+  --> web/task_rejected.dang:16:10
+     |
+  14 |     emit work.map { s => Loaded(s) }
+  15 |     emit work.attempt(onSuccess: Loaded)
+  16 |     emit work.attempt(onError: Failed)
+                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  17 |     emit work.attempt(onSuccess: Loaded, onError: Other)
+  18 |     emit work.attempt(onSuccess: { s => 42 }, onError: Failed)
+     |
+
+
+Error 3:
+Error: cannot use Other! as Loaded!
+  --> web/task_rejected.dang:17:51
+     |
+  15 |     emit work.attempt(onSuccess: Loaded)
+  16 |     emit work.attempt(onError: Failed)
+  17 |     emit work.attempt(onSuccess: Loaded, onError: Other)
+                                                         ^^^^^
+  18 |     emit work.attempt(onSuccess: { s => 42 }, onError: Failed)
+  19 |     emit work.result { r => 42 }
+     |
+
+
+Error 4:
+Error: block argument body has type Int! but expected type Failed!; m is Failed! here, from argument "onError"
+  --> web/task_rejected.dang:18:34
+     |
+  16 |     emit work.attempt(onError: Failed)
+  17 |     emit work.attempt(onSuccess: Loaded, onError: Other)
+  18 |     emit work.attempt(onSuccess: { s => 42 }, onError: Failed)
+                                        ^^^^^^^^^^^
+  19 |     emit work.result { r => 42 }
+  20 |     emit work.result(to: Loaded)
+     |
+
+
+Error 5:
+Error: cannot use (name: String!): Loaded! as (result: Result[String!]!): Loaded!: its parameter name takes String!, but is given Result[String!]! (passed as result)
+  --> web/task_rejected.dang:20:26
+     |
+  18 |     emit work.attempt(onSuccess: { s => 42 }, onError: Failed)
+  19 |     emit work.result { r => 42 }
+  20 |     emit work.result(to: Loaded)
+                                ^^^^^^
+  21 |     emit work.result
+  22 |     emit saveItem("key", "value")
+     |
+
+
+Error 6:
+Error: function requires a block argument
+  --> web/task_rejected.dang:21:10
+     |
+  19 |     emit work.result { r => 42 }
+  20 |     emit work.result(to: Loaded)
+  21 |     emit work.result
+                ^^^^^^^^^^^
+  22 |     emit saveItem("key", "value")
+  23 |     emit focus("#target").map { ok => Loaded("focused") }
+     |
+
+
+Error 7:
+Error: "command" is a private member of Task and cannot be accessed from another module
+  --> web/task_rejected.dang:24:10
+     |
+  22 |     emit saveItem("key", "value")
+  23 |     emit focus("#target").map { ok => Loaded("focused") }
+  24 |     emit work.command
+                ^^^^^^^^^^^^
+  25 |     self
+  26 |   }
+     |
+
+
+Error 2:
+Error: this emits Task[String!], but App.update (as Component[Msg!].update) may only emit Cmd[Msg!]: handle it (`(emit …) handle { x: Task[String!]! => … }`), or declare it
+  --> web/task_rejected.dang:13:5
+     |
+  11 |   update(msg: Msg!): App! {
+  12 |     let work = Web.fetch(serverName)
+  13 |     emit work
+           ^^^^^^^^^
+  14 |     emit work.map { s => Loaded(s) }
+  15 |     emit work.attempt(onSuccess: Loaded)
+     |
+
+
+Error 3:
+Error: this emits Task[Loaded!], but App.update (as Component[Msg!].update) may only emit Cmd[Msg!]: handle it (`(emit …) handle { x: Task[Loaded!]! => … }`), or declare it
+  --> web/task_rejected.dang:14:5
+     |
+  12 |     let work = Web.fetch(serverName)
+  13 |     emit work
+  14 |     emit work.map { s => Loaded(s) }
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  15 |     emit work.attempt(onSuccess: Loaded)
+  16 |     emit work.attempt(onError: Failed)
+     |
+
+
+Error 4:
+Error: this emits Cmd[Int!], but App.update (as Component[Msg!].update) may only emit Cmd[Msg!]: handle it, and emit it as a Cmd[Msg!] (`(emit …) handle { x: Cmd[Int!]! => emit x.map { … } }`)
+  --> web/task_rejected.dang:19:5
+     |
+  17 |     emit work.attempt(onSuccess: Loaded, onError: Other)
+  18 |     emit work.attempt(onSuccess: { s => 42 }, onError: Failed)
+  19 |     emit work.result { r => 42 }
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  20 |     emit work.result(to: Loaded)
+  21 |     emit work.result
+     |
+
+
+Error 5:
+Error: this emits Task[Boolean!], but App.update (as Component[Msg!].update) may only emit Cmd[Msg!]: handle it (`(emit …) handle { x: Task[Boolean!]! => … }`), or declare it
+  --> web/task_rejected.dang:22:5
+     |
+  20 |     emit work.result(to: Loaded)
+  21 |     emit work.result
+  22 |     emit saveItem("key", "value")
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  23 |     emit focus("#target").map { ok => Loaded("focused") }
+  24 |     emit work.command
+     |
+
+
+Error 6:
+Error: this emits Task[Loaded!], but App.update (as Component[Msg!].update) may only emit Cmd[Msg!]: handle it (`(emit …) handle { x: Task[Loaded!]! => … }`), or declare it
+  --> web/task_rejected.dang:23:5
+     |
+  21 |     emit work.result
+  22 |     emit saveItem("key", "value")
+  23 |     emit focus("#target").map { ok => Loaded("focused") }
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  24 |     emit work.command
+  25 |     self
+     |

@@ -1,7 +1,7 @@
 7 inference errors:
 
 Error 1:
-Error: GraphQL.run is unavailable on the web target: it sends a query from where the program runs and waits for the response, and here a host sends the queries. Emit it with Web's fetch (a mutation with Web's send) and compute with the data in .map: `emit fetch(q).map { data => ... }`
+Error: GraphQL.run is unavailable on the web target: it sends a query from where the program runs and waits for the response, and here a host sends the queries. Emit it with Web's fetch (a mutation with Web's send) and handle both outcomes: `emit fetch(q).attempt(onSuccess: ..., onError: ...)`
   --> web/advice_with_web/main.dang:9:3
      |
    7 | # advised to hand them on instead.
@@ -14,7 +14,7 @@ Error: GraphQL.run is unavailable on the web target: it sends a query from where
 
 
 Error 2:
-Error: GraphQL.send is unavailable on the web target: it sends a mutation from where the program runs and waits for the response, and here a host sends the mutations. Emit it with Web's send and compute with the data in .map: `emit send(m).map { data => ... }`
+Error: GraphQL.send is unavailable on the web target: it sends a mutation from where the program runs and waits for the response, and here a host sends the mutations. Emit it with Web's send and handle both outcomes: `emit send(m).attempt(onSuccess: ..., onError: ...)`
   --> web/advice_with_web/main.dang:13:3
      |
   11 | 
@@ -37,7 +37,7 @@ Error: field "map" not found in GraphQL.Query[[{name: String!}!]!]
   18 | }
   19 | 
      |
-     = hint: on the web target this is a query, not its data: nothing is sent until a host fetches it, e.g. `emit fetch(...).map { data => ... }`
+     = hint: on the web target this is a query, not its data: nothing is sent until a host fetches it, e.g. `emit fetch(...).attempt(onSuccess: ..., onError: ...)`
      = docs: https://danglang.org/web-apps#graphql-on-the-web-target
 
 
@@ -52,7 +52,7 @@ Error: field "name" not found in GraphQL.Mutation[{name: String!}!]
   22 | }
   23 | 
      |
-     = hint: on the web target this is a mutation, not its data: nothing is sent until a host performs it, once, e.g. `emit send(...).map { data => ... }`
+     = hint: on the web target this is a mutation, not its data: nothing is sent until a host performs it, once, e.g. `emit send(...).attempt(onSuccess: ..., onError: ...)`
      = docs: https://danglang.org/web-apps#web-mutations
 
 
@@ -60,7 +60,7 @@ Error 5:
 2 inference errors:
 
 Error 1:
-Error: this query is never fetched: its value is dropped here; on the web target a query only describes a read: fetch it, `emit fetch(...).map { data => ... }`
+Error: this query is never fetched: its value is dropped here; on the web target a query only describes a read: fetch it, `emit fetch(...).attempt(onSuccess: ..., onError: ...)`
   --> web/advice_with_web/main.dang:25:9
      |
   23 | 
@@ -73,7 +73,7 @@ Error: this query is never fetched: its value is dropped here; on the web target
 
 
 Error 2:
-Error: this mutation is never sent: its value is dropped here; on the web target a mutation only describes a change: send it, `emit send(...).map { data => ... }`
+Error: this mutation is never sent: its value is dropped here; on the web target a mutation only describes a change: send it, `emit send(...).attempt(onSuccess: ..., onError: ...)`
   --> web/advice_with_web/main.dang:26:31
      |
   24 | update(msg: String!): String! {
@@ -96,12 +96,12 @@ Error: field "length" not found in GraphQL.Query[[{name: String!}!]!]
    6 | }
    7 | 
      |
-     = hint: on the web target this is a query, not its data: nothing is sent until a host fetches it, so return the query or pass it on, and compute with its data where it is fetched (a web app imports Web and emits `fetch(...)`)
+     = hint: on the web target this is a query, not its data: nothing is sent until a host fetches it, so return the query or pass it on, and compute with its data where it is fetched (a web app imports Web and emits `fetch(...).result { r => ... }`)
      = docs: https://danglang.org/web-apps#graphql-on-the-web-target
 
 
 Error 7:
-Error: GraphQL.run is unavailable on the web target: it sends a query from where the program runs and waits for the response, and here a host sends the queries. Return the query, or pass it on, for the host to send (a web app imports Web and emits `fetch(...)`)
+Error: GraphQL.run is unavailable on the web target: it sends a query from where the program runs and waits for the response, and here a host sends the queries. Return the query, or pass it on, for the host to send (a web app imports Web and emits `fetch(...).result { r => ... }`)
   --> web/advice_with_web/queries.dang:9:3
      |
    7 | 

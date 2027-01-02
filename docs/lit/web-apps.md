@@ -225,7 +225,7 @@ saves its todos there, if the message changed them:
 update(msg: Msg!): Todos! {
   let before = todos
   case (msg) {
-    l: Load! => emit loadItem("todos") { saved => Loaded(saved) }
+    l: Load! => emit loadItem("todos").attempt(onSuccess: { v => Loaded(v) }, onError: { e => Loaded(null) })
     l: Loaded! => {
       if (l.saved != null) { todos = JSON.decode(l.saved) }
       return self
@@ -235,7 +235,7 @@ update(msg: Msg!): Todos! {
     # …
   }
   if (todos != before) {
-    emit saveItem("todos", JSON.encode(todos))
+    emit saveItem("todos", JSON.encode(todos)).discard
   }
   self
 }
@@ -279,6 +279,77 @@ Some things need no message of their own:
 To take messages declared elsewhere, or that several unions share, name them,
 `union Msg = Saved | Failed`.
 
+## Tasks and commands {#web-tasks}
+
+A `Task[a]!` describes work that can fail. Making it sends nothing. Even a
+mapped task is not a command: `update` emits a `Cmd[Msg!]!`, so first decide
+what the answer means. For distinct messages, give `attempt` both builders:
+
+```dang
+# fetchUser: Task[User!]!, Loaded { user: User! }, Failed { error: Error! }
+emit fetchUser.attempt(onSuccess: Loaded, onError: Failed)
+```
+
+For one message with either outcome, use `emit fetchUser.result(to: GotUser)`.
+The builder takes a `Result[User!]!` from Web. `Ok` holds the value (even
+`Ok(null)` for a nullable result); `Err` holds the original `Error!`, including
+any fields of its own. Add a request number in the block to guard both outcomes
+and clear the spinner in one place:
+
+```dang
+# in Msg: GotUser { id: Int!; outcome: Result[User!]! }
+# in update:
+l: Load! => {
+  requestId += 1
+  loading = true
+  emit fetchUser.result { r => GotUser(requestId, r) }
+}
+g: GotUser! => {
+  if (g.id != requestId) { return self }
+  loading = false
+  case (g.outcome) {
+    ok: Ok[User!]! => { name = ok.value.name }
+    err: Err! => { problem = err.error.message }
+  }
+}
+```
+
+**Put fallible transformations in the task.** `map` transforms a success;
+`andThen` chooses another task from it, without a message in between. A failure
+in decoding, a transform or either request goes to the same error handler:
+
+```dang
+emit fetchUser.map { user => transform(user) }.attempt(onSuccess: Loaded, onError: Failed)
+```
+
+The host calls just one message builder, **after** the outcome is known.
+With `onSuccess: { user => Loaded(transform(user)) }` instead, a raised
+`transform` is an application error. The host reports it, not a second call
+to a builder. The same goes for `onError`, the block of `result`, and a
+parent's later `Cmd.map`. A `rescue` around *making* the task can't catch a
+failure *answering* it. Nor does a task guarantee delivery: unused work never
+starts, a helper can lose a command, and a page can go away.
+
+**If neither outcome needs a message**, say so with `discard`. The whole task
+still runs, including decoding and dependent steps. Success is ignored and
+failure reported once to the browser console, without the arguments or error
+text. Neither causes an update or another render.
+
+```dang
+emit focus("#search").discard
+emit saveItem("draft", text).attempt(
+  onSuccess: { Saved },
+  onError: { e => SaveFailed(e.message) },
+)
+```
+
+`focus` waits for the view; it fails if the target is missing or can't take
+focus. It and `saveItem` answer `true` on success. `loadItem` answers with the
+stored string, or null if absent. Denied storage access and a full store are
+failures. Use `attempt` or `result` to inspect the `HostError`, including its
+`name`. Timers and the clock already make commands: `emit after(1000, Tick)`
+and `emit now { at, offset => Ticked(at, offset) }`.
+
 ## The order things happen in {#web-order}
 
 In both modes the runtime takes one input step at a time: a visitor's event,
@@ -317,7 +388,7 @@ the answer to a command, or a batch of [source signals](#web-subscriptions).
   however many.
 - **No host sends an import a request again,** a query's or a mutation's. If
   its response is lost, or takes more than two minutes, its command is answered
-  with an error, for `rescuing` to handle: whether the import ran it isn't
+  with an error, for `attempt` or `result` to handle: whether the import ran it isn't
   known.
 - **With `--server`, a page outlasts a cut connection.** It posts again what got
   no reply, until it gets one, and the server handles each event, answer, query
@@ -383,8 +454,8 @@ What a key doesn't keep:
 
 ## JavaScript of a library's own {#web-host-commands}
 
-Web's commands store, focus and tell the time. For what else a page can do, a
-library ships JavaScript beside its Dang, and gives apps typed commands that
+Web can store, focus and tell the time. For what else a page can do, a
+library ships JavaScript beside its Dang, and gives apps typed tasks or commands that
 call it. This is experimental, and may change in any release.
 
 ```dang
@@ -393,7 +464,7 @@ import Web
 
 type Bounds { x: Float!; y: Float!; width: Float!; height: Float! }
 
-measure(selector: String!): Cmd[Bounds!]! {
+measure(selector: String!): Task[Bounds!]! {
   hostCommand("./layout.mjs", "measure", {{selector}}) { r => r :: Bounds! }
 }
 ```
@@ -413,7 +484,7 @@ emits its commands as it does Web's. There is no script to add, and nothing to
 register:
 
 ```dang
-emit Layout.measure("#box").map { b => Measured(b) }.rescuing { e => Failed(e.message) }
+emit Layout.measure("#box").attempt(onSuccess: Measured, onError: { e => Failed(e.message) })
 ```
 
 The repository has this library ([`demos/layout`][layout]) and an app using it
@@ -421,14 +492,14 @@ The repository has this library ([`demos/layout`][layout]) and an app using it
 
 [layout]: https://github.com/vito/dang/tree/main/demos/layout
 
-- `hostCommand(module, name, args, rendered:) { answer => … }` calls the export
+- `hostCommand(module, name, args, rendered:) { answer => … }` describes a task calling the export
   `name` with `args`. What it returns, or its promise resolves to, goes to the
   block, which gives it a type: `r :: Bounds!` raises if it isn't one.
-- `hostNotify(module, name, args, rendered:)` calls an export that answers
+- `hostNotify(module, name, args, rendered:)` makes a command calling an export that answers
   nothing. If it fails, the browser's console says so.
-- **What the export throws is an error to rescue,** a `HostError` with the
-  JavaScript error's `message` and `name`. So is an answer that isn't data, and a
-  page without the handler.
+- **If the export throws, the task fails** with a `HostError` that keeps the
+  JavaScript error's `message` and `name`. An answer that isn't data or a page
+  without the handler also gives a `HostError`.
 - **Only data crosses, both ways**: null, booleans, finite numbers, strings,
   lists, and plain objects of them. An answer holding a function, an element or
   another class's instance is an error, never an object with something missing.
@@ -444,13 +515,13 @@ The repository has this library ([`demos/layout`][layout]) and an app using it
   shows the view it was emitted with, or a later one, whose elements may have
   changed. While a visitor types faster than a `--server` replies, that is once
   they pause. Pass `rendered: false` for what doesn't look at the page (a
-  request, the clipboard), to have it go at once. `map`, `rescuing` and `andThen`
+  request, the clipboard), to have it go at once. `map`, `attempt` and `andThen`
   keep the setting, and each command of a chain has its own.
 
 **A helper that calls a function that emits, without declaring `emits
 Cmd[Msg!]!` itself, loses the command, and nothing says so** (see [#effects]).
 Have helpers return the command instead, and emit it in `update`: `measuring:
-Cmd[Msg!]! { Layout.measure("#box").map { … } }`, then `emit measuring`. The
+Cmd[Msg!]! { Layout.measure("#box").result { r => GotBounds(r) } }`, then `emit measuring`. The
 checker refuses a returned command that is dropped.
 
 To test a component, play the page, with no browser: `start(app).dispatch(msg)`
@@ -633,21 +704,19 @@ path = "../http"
 type Listing { sightings: [Sighting!]!; warnings: [String!]! }
 
 # The path is fixed here, and what is typed only fills in the query.
-let fetching(places: [String!]!): Cmd[Response!]! {
+let fetching(places: [String!]!): Task[Response!]! {
   HTTP.get("/api/sightings", query: ["place": places])
 }
 
-let read(attempt: Int!, res: Response!): Msg! {
-  if (res.status == 200) {
-    let listing: Listing! = JSON.decode(res.body)
-    Listed(attempt, listing)
-  } else {
-    NotListed(attempt, "the service answered ${res.status}")
-  }
+type BadStatus implements Error { message: String!; status: Int! }
+
+let read(res: Response!): Listing! {
+  if (res.status != 200) { raise BadStatus("the service answered ${res.status}", res.status) }
+  JSON.decode(res.body)
 }
 
 # In update, with attempt one more than the last:
-emit fetching(places).map { res => read(attempt, res) }.rescuing { e => NotListed(attempt, why(e)) }
+emit fetching(places).map { res => read(res) }.result { r => Read(attempt, r) }
 ```
 
 - `HTTP.get(path, query:, timeoutMs:)` sends each value of `query`, encoded, a
@@ -667,7 +736,7 @@ Where the path has a value in it, such as an id, have `appendPath` encode it, an
 refuse the empty one yourself:
 
 ```dang
-let item(id: String!): Cmd[Response!] {
+let item(id: String!): Task[Response!] {
   if (id == "") {
     null
   } else {
@@ -682,7 +751,7 @@ the whole list: here `item` is null for it, and `update` has to say what then.
 
 **Have the service send large ids as strings,** and declare them `String!`.
 Compiled to JS, decoding a number past 2^53 as an `Int!` fails with an error that
-nothing rescues (see [#js-contract]): the message is dropped, `rescuing` hears
+nothing rescues (see [#js-contract]): the message is dropped, `attempt` hears
 nothing of it, and the component goes on waiting. With `--server` the same number
 is decoded, so trying it there doesn't show it.
 
@@ -691,7 +760,7 @@ sent is written where it is sent. Give the app a function that takes what the
 service needs, and encodes a record of it:
 
 ```dang
-let posting(key: String!, species: String!, place: String!): Cmd[Response!]! {
+let posting(key: String!, species: String!, place: String!): Task[Response!]! {
   HTTP.post("/api/sightings", bodyJson: JSON.encode({{key, species, place}}))
 }
 ```
@@ -701,13 +770,13 @@ every field, the private `let` ones too, and leaves out any function without a
 word, at any depth: so name each field, of what is nested in it as well. The
 library sees only the text, and can't tell what is missing from it.
 
-What comes of a request is one of three things, which `why` can tell apart:
+What comes of a request is one of three things, which the app can tell apart:
 
 | | In | Is |
 |---|---|---|
 | The service answered, whatever its status | `map` | a `Response`: `status`, `statusText` (empty over HTTP/2) and `body`, its text, `""` if it had none |
-| No whole response came | `rescuing` | a `HostError`, whose `name` is `NetworkError` (none, or it was cut off), `TimeoutError` (not all of it within `timeoutMs`, 30 seconds unless given) or `RedirectError`. `RequestError` is a path or a timeout it doesn't take, a `bodyJson` that isn't JSON, or a page that is busy: nothing was sent, nor will be |
-| The body isn't what it should be | `rescuing`, if `map` decodes it | an error of `JSON.decode`'s, no `HostError` (but see above for large numbers) |
+| No whole response came | `Err` | a `HostError`, whose `name` is `NetworkError` (none, or it was cut off), `TimeoutError` (not all of it within `timeoutMs`, 30 seconds unless given) or `RedirectError`. `RequestError` is a path or a timeout it doesn't take, a `bodyJson` that isn't JSON, or a page that is busy: nothing was sent, nor will be |
+| The body isn't what it should be | `Err`, if `map` decodes it | an error of `JSON.decode`'s, no `HostError` (but see above for large numbers) |
 
 So look at the status before decoding: a proxy's 502 is seldom JSON.
 
@@ -758,7 +827,7 @@ The library sends a request, and says what came back. The rest is the app's, and
 - **Guard a write in `update`.** A second click can come from the view before
   the button was disabled.
 - **Keep a write and the read after it apart,** in two commands. In one chain,
-  one `rescuing` answers for both, and a list that doesn't load says that what
+  one `onError` answers for both, and a list that doesn't load says that what
   was saved isn't.
 - **Only the service's own word is a refusal,** or a `RequestError`, when nothing
   was sent. After a timeout, a lost response, a 500 or a body that can't be read,
@@ -832,23 +901,42 @@ and Back show something else.
 
 `Page.here` reads the address: its parameters, its fragment, and whether the
 visitor is `returning`, by Back, Forward or a reload. Start with it, and ask for
-what the address says once it answers:
+what the address says once it answers. Use `fetching` and `read` from
+[#web-http]. Each nonempty `place` in the address is a filter; with none,
+the service returns all sightings:
 
 ```dang
+union Msg {
+  Start
+  Arrived { here: Here! }
+  Listed { listing: Listing! }
+  Failed { message: String! }
+}
+
 type Search implements Component[Msg!] {
   here: Here = null
+  status: String! = "Looking…"
 
   update(msg: Msg!): Search! {
     case (msg) {
-      s: Start! => { emit Page.here.map { h => Arrived(h) } }
+      s: Start! => {
+        emit Page.here.attempt(onSuccess: Arrived, onError: { e => Failed(e.message) })
+      }
       a: Arrived! => {
         here = a.here
-        emit HTTP.get("/api/sightings", query: ["place": [a.here.param("place") ?? ""]]).map { … }
+        let places = (a.here.query["place"] ?? []).map { p => p.trimSpace }.reject { p => p == "" }
+        emit fetching(places).map { res => read(res) }.attempt(
+          onSuccess: Listed,
+          onError: { e => Failed(e.message) },
+        )
       }
-      # …
+      l: Listed! => { status = "${l.listing.sightings.length} found" }
+      f: Failed! => { status = f.message }
     }
     self
   }
+
+  view: View[Msg!]! { p(status, role: "status") }
 }
 
 let app = start(Search, init: Start)
@@ -859,9 +947,10 @@ the app reads them on the page that loads. What is typed and not sent is in no
 address, and goes when the page is left.
 
 **A fragment names what isn't there yet,** when a list comes after the page has
-loaded: the browser looked for it, and gave up. Emit `Page.reveal` with the view
-that has the list. It goes there once a load, unless the visitor has scrolled by
-then, or is returning. If nothing has that id it is an error to rescue: say so.
+loaded: the browser looked for it, and gave up. Emit `Page.reveal.attempt(...)`
+with the view that has the list. It goes there once a load, unless the visitor
+has scrolled by then, or is returning. If nothing has that id, tell the visitor:
+handle the failure in `onError`, or with `Err` if using `Page.reveal.result`.
 
 **On Back, a browser returns to where the visitor was as the page loads,** with the
 list still to come. If the page is short then, that is at its top. So give the list
@@ -918,7 +1007,7 @@ type Steps implements Component[Msg!] {
   update(msg: Msg!): Steps! {
     case (msg) {
       s: Start! => { emit History.begin }
-      n: Next! => { emit History.push("?step=2").map { a => Moved(a) }.rescuing { e => Failed(e.message) } }
+      n: Next! => { emit History.push("?step=2").attempt(onSuccess: Moved, onError: { e => Failed(e.message) }) }
       m: Moved! => { address = m.address }
       # …
     }
@@ -936,9 +1025,9 @@ type Steps implements Component[Msg!] {
 let app = start(Steps, init: Start)
 ```
 
-- **Show what the page says, never what was asked for.** The address is changed when
-  `push` answers, and may not be: it is an error to rescue if it is of another page,
-  or another path of this one, which `push` can't go to, or if the browser refuses.
+- **Show what the page says, never what was asked for.** The address changes when
+  `push` succeeds. Handle failure in `onError` or `Err`: `push` can't go to another
+  page or path, and the browser can refuse a change.
 - **A second click can come before `push` answers,** with `--server`. Counted from
   what is shown, it asks for the same address again, and then one Back does nothing.
   Count from what was asked for last, as `demos/web/steps` does, or ignore it.
@@ -952,8 +1041,8 @@ let app = start(Steps, init: Start)
   shows the view that was left, and loses it if the one there is then is shorter:
   in every browser with `--server`, and in some compiled to JS. Where the position
   matters, use a link that loads the page.
-- **`push` scrolls nowhere,** whatever the fragment. Emit `Layout.bringIntoView` once
-  it answers.
+- **`push` scrolls nowhere,** whatever the fragment. Once it succeeds, emit a
+  command such as `Layout.bringIntoView("#notes").attempt(...)`.
 - **Emit `begin` from the first message only,** which a page that is gone back to
   sends again.
 - **Two entries with one address are the same to the app.** Put in the address what
@@ -971,14 +1060,13 @@ the view may be another.
 
 - `measure(selector)` and `viewport` say how big things are, and where.
   `bringIntoView(selector)` scrolls to an element, no further than it takes.
-- `focusOn(selector)` moves the focus. It is an error if it can't, unlike Web's
-  `focus`.
+- `focusOn(selector)` moves the focus. Like Web's `focus`, it fails if it can't. It answers with the selector on success.
 - `focusLeaves(selector)` waits for the focus to go elsewhere, once, to close what
   was opened.
 
 **Name an element by what it is,** `#row-12`, never by where: if it is gone, that is
-a `NotFoundError` to rescue, and no other is taken for it. **Number what you ask
-for,** and ignore an answer to a question the app is no longer asking, such as
+a `NotFoundError` for `onError` or `Err`, and no other is taken for it. **Number
+what you ask for,** and ignore an answer to a question the app is no longer asking, such as
 where a menu fits that has been closed. No element is ever an answer: the app gets
 numbers and text.
 
@@ -1066,10 +1154,9 @@ Error: GitHub is a GraphQL import in a build for the web target (dang serve, dan
 On the web target a GraphQL expression is a **query block without the block**
 (see [#query-blocks]): its type is `GraphQL.Query[T]`, `T` the data it
 selects, and nothing is sent where it is evaluated. Web's `fetch` makes a
-command of a query, which the host sends, every root field in one request,
-answering with the response; `.map` makes the message of the data,
-`.rescuing` of an error, and `.andThen` sends another query with what the
-first brought:
+[task](#web-tasks) of a query, every root field in one request. Transform the
+answer with `.map`, chain a second task with `.andThen`, then decide how the
+command should answer:
 
 ```dang
 import Test
@@ -1078,28 +1165,34 @@ import Web
 fragment Greeting on Query {{ me: primaryUser.{{ name }} }}
 
 type Greeted { text: String! }
+type Failed { error: Error! }
+union Msg = Greeted | Failed
 
 let greeting = Test.{{ ...Greeting }}   # GraphQL.Query[Greeting]!: nothing sent
 
-let greet: Cmd[Greeted!]! {
-  fetch(greeting).map { r => Greeted(r.me.name) }
+let greet: Cmd[Msg!]! {
+  fetch(greeting).map { r => r.me.name }.attempt(onSuccess: Greeted, onError: Failed)
 }
 
 # The same, with the block written: Web's query fetches what its block describes.
-let greetAgain: Cmd[Greeted!]! {
-  query { Test.{{ ...Greeting }} }.map { r => Greeted(r.me.name) }
+let greetAgain: Cmd[Msg!]! {
+  query { Test.{{ ...Greeting }} }.map { r => r.me.name }.attempt(onSuccess: Greeted, onError: Failed)
 }
 ```
 
 The two are one `Query`: the same type, document and variables, in the
 interpreter (`dang serve --server`) and compiled to JS alike.
 
-Where the command goes says what message it makes: emitted from a
-component's `update`, or returned as a declared `Cmd[Msg!]!`, the chain
-`fetch(q).map { r => Loaded(r) }.rescuing { e => Failed(e.message) }` maps to
-a `Msg!`, so `.rescuing` may make any message of the union. `.rescuing`
-returns its receiver's type, which is therefore expected to be a `Cmd[Msg!]`
-too.
+An `emit` in a component's `update` gives both blocks of `attempt` the
+expected message type, so one can make `Greeted`, the other `Failed`. For a
+local with two literal blocks and no such context, give the command its type:
+
+```dang
+let cmd: Cmd[Msg!]! = fetch(greeting).attempt(
+  onSuccess: { g => Greeted(g.me.name) },
+  onError: { e => Failed(e) },
+)
+```
 
 The expression is the whole of it: from a root field of the import (by its
 name, or off the import), through every field selected and called after it,
@@ -1125,7 +1218,7 @@ Error: field "map" not found in GraphQL.Query[[{name: String!}!]!]
   10 |     names = users.{{name}}.map { u => u.name }
                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
      |
-     = hint: on the web target this is a query, not its data: nothing is sent until a host fetches it, e.g. `emit fetch(...).map { data => ... }`
+     = hint: on the web target this is a query, not its data: nothing is sent until a host fetches it, e.g. `emit fetch(...).attempt(onSuccess: ..., onError: ...)`
 ```
 
 The advice fits where the error is. A file that imports Web, as an app's
@@ -1141,7 +1234,7 @@ checked for the web target too, which is rarely what its author meant, and
 - an expression inside a query block is the block's, not a query of its own
 - named fragments, the types they name and the data itself go anywhere; reuse a query's fields with a fragment on the import's `Query` type, as `Greeting` above, and name its data's type by it (`greet(g: Greeting!)`)
 - interpolating a GraphQL expression (`"${serverInfo.version}"`) is an error too: it would show the query, not the version. (A query held in a name interpolates as its document, as in a script.) So is testing a query for null (`user(id: id).{{ name }} != null`): it is the query, which never is, so test the data where it is fetched. `??` is no different: `user(id: id).name ?? "nobody"` goes in `.map`, on the data
-- `rescue` around a GraphQL expression catches only what its arguments raise: nothing is sent there. The request fails where the host sends it, which the command's `.rescuing` handles. Where the arguments can't fail, a warning says so: `this rescue can never fire: on the web target this only describes a query`
+- `rescue` around a GraphQL expression catches only what its arguments raise: nothing is sent there. The request fails where the host sends it, which the task's `.attempt` handles. Where the arguments can't fail, a warning says so: `this rescue can never fire: on the web target this only describes a query`
 
 ### What can't be a query {#web-refused}
 
@@ -1151,8 +1244,8 @@ expression:
 - **a GraphQL object can't be held**: `let u = user(id: id)`, a null check or a `case` on one, an object passed to a function. A query selects data: `on the web target a GraphQL object can't be held: select its fields, user(id: id).{{ ... }}`. A function taking one (`f(u: User!)`) can't select from it either: a query starts at a root field, and selects its data in the same expression
 - **list methods on a list of GraphQL objects** (`users.map { … }`, `users.length`): select the elements' fields, and compute with the data where the query is fetched (`.map`)
 - **an argument that queries** (`user(id: viewer.id).{{ name }}`): an argument is evaluated where the query is made, so fetch what it needs first and chain the query on it with `andThen`
-- **`GraphQL.run`** and **`GraphQL.send`**, which send a query or a mutation and wait, however they are reached (`GraphQL.{{run}}` too): `GraphQL.run is unavailable on the web target … Emit it with Web's fetch (a mutation with Web's send)`, `GraphQL.send is unavailable on the web target … Emit it with Web's send`, or in a file that doesn't import Web, `… Return the query, or pass it on, for the host to send (a web app imports Web and emits fetch(...))`
-- **a `!` in a query's expression** (`user(id: id)!.name`, `user(id: id).{{ name }}!`): there is no data yet to assert. Assert it where it is fetched, `fetch(user(id: id).{{ name }}).map { u => Loaded(u!.name) }`. (In a mutation's expression a `!` is part of what is described: see [#web-mutations])
+- **`GraphQL.run`** and **`GraphQL.send`**, which send a query or a mutation and wait, however they are reached (`GraphQL.{{run}}` too): `GraphQL.run is unavailable on the web target … Emit it with Web's fetch (a mutation with Web's send)`, `GraphQL.send is unavailable on the web target … Emit it with Web's send`, or in a file that doesn't import Web, `… Return the query, or pass it on, for the host to send (a web app imports Web and emits fetch(...).result { r => ... })`
+- **a `!` in a query's expression** (`user(id: id)!.name`, `user(id: id).{{ name }}!`): there is no data yet to assert. Assert it where it is fetched, `fetch(user(id: id).{{ name }}).map { u => u!.name }.attempt(onSuccess: Loaded, onError: Failed)`. (In a mutation's expression a `!` is part of what is described: see [#web-mutations])
 - an ID that Dang reads as an object (`@expectedType`), and a fragment selecting no fields (`... on User`), which is an object too
 
 ### Mutations {#web-mutations}
@@ -1161,8 +1254,8 @@ A GraphQL expression that starts at an import's `Mutation` is a **mutation
 block without the block** (see [#mutation-blocks]), as one that starts at a
 root field is a query block: its type is `GraphQL.Mutation[T]`, `T` the data
 it selects, and it changes nothing where it is evaluated. Web's `send` makes
-a command of a mutation, which the host performs, answering with the
-response; `.map`, `.rescuing` and `.andThen` work as they do for a query.
+a task of a mutation, which the host performs, answering with the
+response; `.map`, `.attempt` and `.andThen` work as they do for a query.
 
 ```dang
 import Test
@@ -1181,22 +1274,22 @@ let rename(id: ID!, to: String): GraphQL.Mutation[{{name: String!}}]! {
 
 # What update emits for a click: one command, which the host sends once.
 let renaming(id: ID!): Cmd[Msg!]! {
-  send(rename(id, "Grace")).map { u => Renamed(u!.name) }.rescuing { e => Failed(e.message) }
+  send(rename(id, "Grace")).map { u => u!.name }.attempt(onSuccess: Renamed, onError: { e => Failed(e.message) })
 }
 
-# The same, with the block written: Web's mutate sends what its block describes.
+# The same, with the block written: mutate makes a task of what its block describes.
 let removing(id: ID!): Cmd[Msg!]! {
-  mutate { Mutation.deleteUser(id: id) }.map { gone => Removed(id) }
+  mutate { Mutation.deleteUser(id: id) }.attempt(onSuccess: { gone => Removed(id) }, onError: { e => Failed(e.message) })
 }
 ```
 
 - the expression runs from `Mutation` (or `Test.Mutation`) through a field of it and whatever is selected after, to the `.{{ }}` selection or the leaf that ends it; a selection of several fields, `Mutation.{{ a: …, b: … }}`, is one request, which the server runs in order
 - a `GraphQL.Mutation` is **not** a `GraphQL.Query`, though it has the same members: a query may be sent again (refetched, polled, served from a cache) and a mutation may not, so nothing that takes one takes the other. `fetch` and `query { }` refuse a mutation, `send` and `mutate { }` a query, when the app is checked: `cannot use GraphQL.Mutation[…]! as GraphQL.Query[r]!: a mutation is not a query, which may be sent again (refetched, cached): a mutation is sent once, by GraphQL.send or a host`
-- used as its data, a mutation is the same type error a query is, with a hint of its own: `on the web target this is a mutation, not its data: nothing is sent until a host performs it, once, e.g. emit send(...).map { data => ... }`, where Web is imported
-- a `!` asserts the step it is written on, as in a script (see [#graphql-mutations]), when the answer is decoded: `Mutation.f(x)!.age` raises for a null result and is `null` for a null `age`, `Mutation.f(x)!.age!` raises for either, and the error, which names the null's path, goes to `.rescuing`. The server has run the mutation by then, and nothing sends it again. `??` isn't part of the expression: use it on the data, in `.map`
+- used as its data, a mutation is the same type error a query is, with a hint of its own: `on the web target this is a mutation, not its data: nothing is sent until a host performs it, once, e.g. emit send(...).attempt(onSuccess: ..., onError: ...)`, where Web is imported
+- a `!` asserts the step it is written on, as in a script (see [#graphql-mutations]), when the answer is decoded: `Mutation.f(x)!.age` raises for a null result and is `null` for a null `age`, `Mutation.f(x)!.age!` raises for either, and the error, which names the null's path, goes to `onError` or `Err`. The server has run the mutation by then, and nothing sends it again. `??` isn't part of the expression: use it on the data, in `.map`
 - an argument can't read GraphQL itself: fetch what the mutation needs first, and chain it, `fetch(viewer.{{ id }}).andThen { v => send(Mutation.deleteUser(id: v.id)) }`. A query chains on a mutation the same way, to read what it changed
 - an input object is sent as a variable, built with its constructor, `UpdateUserInput(name: to)`, or as a record written where the input is expected, `{{name: to}}`, whose fields are typed by the input's (a bare `null`, a bare enum value). A field left out is left out of the variable; a field written `null` is sent as null, which an API may read as "clear this field"
-- a mutation, a query or a command whose value goes nowhere does nothing, so it is refused wherever it is written (see [#dropped-results]): a statement (`Mutation.deleteUser(id: id)` on a line of its own, which sends it in a script), the tail of an `if`, a `case` arm or a block used as one, the block of `each` or any function that ignores what its block gives, a `let` nothing in its block reads, and `send(...)` or `fetch(...)` without `emit`: `this mutation is never sent: its value is dropped here; on the web target a mutation only describes a change: send it, emit send(...).map { data => ... }` (in a file that doesn't import Web, `… return it, or pass it on, for the host to send (a web app imports Web and emits send(...))`), `this command is never performed: … emit it`. Emit it, or return it to a caller that does
+- a mutation, a query or a command whose value goes nowhere does nothing, so it is refused wherever it is written (see [#dropped-results]): a statement (`Mutation.deleteUser(id: id)` on a line of its own, which sends it in a script), the tail of an `if`, a `case` arm or a block used as one, the block of `each` or any function that ignores what its block gives, a `let` nothing in its block reads, and `send(...).attempt(...)` or `fetch(...).result { … }` without `emit`: `this mutation is never sent: its value is dropped here; on the web target a mutation only describes a change: send it, emit send(...).attempt(onSuccess: ..., onError: ...)` (in a file that doesn't import Web, `… return it, or pass it on, for the host to send (a web app imports Web and emits send(...).result { r => ... })`), `this command is never performed: … emit it`. Emit it, or return it to a caller that does
 
 #### One request each {#one-request-each}
 
@@ -1206,12 +1299,12 @@ a property of the hosts, which the app can't lose:
 - a runtime hands its host each command once, with the step that emitted it, and the page performs it once: re-rendering a view performs nothing
 - compiled to JS, the page posts the request to the proxy in one `fetch`, never tried again. A browser may post it again by itself, where it finds the connection cut; the post is keyed by the command, and the proxy answers one made again as the first, sending nothing. Two commands are two requests, alike as they may be: `--graphql-ttl` keeps no mutation's response. A page that goes away leaves its mutation to finish. Relaying one makes it forget what it keeps of that import's queries, so a query chained on a mutation reads what it wrote
 - with `--server`, the client posts the command's id and the server sends the request the runtime holds for it. Asked for the same id again (by a page whose connection was cut before the reply, or one restored from the browser's cache), the server sends nothing: the command is answered already, or its request went and its answer failed, which is an error. A request that went has its answer dispatched even if the page left meanwhile, so the visitor's runtime knows what came of it. A client can't answer a mutation itself
-- nothing in Web sends a request again, and nothing that refetches could be given a mutation: `fetch` takes no `Mutation`, and only `fetch` and `send` make a GraphQL command. The runtime refuses a `graphql` command built by hand (`Cmd("graphql", "query", args: m.request)`), the same on both hosts, and a host sends the request `fetch` or `send` put in a command, whatever its `args` say
+- nothing in Web sends a request again, and nothing that refetches could be given a mutation: `fetch` takes no `Mutation`, and only tasks from `fetch` and `send` carry a valid GraphQL command. The runtime refuses a `graphql` command built by hand (`Cmd("graphql", "query", args: m.request)`), the same on both hosts, and a host sends the request `fetch` or `send` put in a command, whatever its `args` say
 - no host retries a failed request. The only re-sending underneath is HTTP's own, of a request the import provably never received
 
 What it does **not** cover:
 
-- **a lost response.** If the import's response never arrives (the connection drops after the request left, or it takes minutes), the host answers the command with an error (`GraphQL request to Test failed: …`), which `.rescuing` sees, and can't know whether the mutation ran. Nothing retries it; an app that must know asks (a query chained after, or on the next load), or the API takes an idempotency key as an argument. With `--server` there is a second hop, from the page to the server: a page whose connection is cut asks again, by the command's id, until it has a reply, and the server answers from what it did
+- **a lost response.** If the import's response never arrives (the connection drops after the request left, or it takes minutes), the host answers the command with an error (`GraphQL request to Test failed: …`), which `attempt` or `result` sees, and can't know whether the mutation ran. Nothing retries it; an app that must know asks (a query chained after, or on the next load), or the API takes an idempotency key as an argument. With `--server` there is a second hop, from the page to the server: a page whose connection is cut asks again, by the command's id, until it has a reply, and the server answers from what it did
 - **a command emitted twice.** A button clicked twice sends its message twice, and `update` emits two commands: two requests. Guard in `update`, by ignoring the message while one is pending, which only that one's own answer ends, not another request's that was out already ([#web-app-mutation] shows one way): disabling the button isn't enough, since a second click can arrive from the view before it was disabled. A mutation emitted when the app starts (`start(app, init: …)`) is emitted on every page load
 - **`GraphQL.send` in a script**, which sends once per call: call it twice, and it mutates twice
 - **several fields in one mutation**: the server runs them in order, and an error in a later one fails the whole response though the earlier ones ran
@@ -1230,7 +1323,7 @@ Error: `Users` (imported at app/main.dang:4) is checked for the web target: fiel
    4 |   users.{{name}}.map { u => u.name }
          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
      |
-     = hint: on the web target this is a query, not its data: nothing is sent until a host fetches it, so return the query or pass it on, and compute with its data where it is fetched (a web app imports Web and emits `fetch(...)`)
+     = hint: on the web target this is a query, not its data: nothing is sent until a host fetches it, so return the query or pass it on, and compute with its data where it is fetched (a web app imports Web and emits `fetch(...).result { r => ... }`)
 ```
 
 The other way round is said too: a library declaring the web target itself,
@@ -1274,7 +1367,7 @@ waits for the data:
 
 ```dang
 # in an app's update
-emit fetch(Users.userQuery(id)).map { u => Loaded(u!.name) }
+emit fetch(Users.userQuery(id)).map { u => u!.name }.attempt(onSuccess: Loaded, onError: Failed)
 
 # in a script
 print(GraphQL.run(Users.everyone).map { u => u.name })

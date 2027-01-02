@@ -334,8 +334,8 @@ pass test_multiplication.dang
 compile test_multiselect_args_graphql.dang: field "name" not found in GraphQL.Query[{name: String!, posts: {posts: [{content: String!, title: String!}!]!}!}]
 pass test_multiselect_args_simple.dang
 pass test_multiselect_args_subselect.dang
-compile test_must_use.dang: GraphQL.run is unavailable on the web target: it sends a query from where the program runs and waits for the response, and here a host sends the queries. Return the query, or pass it on, for the host to send (a web app imports Web and emits `fetch(...)`)
-compile test_must_use_iterators.dang: GraphQL.send is unavailable on the web target: it sends a mutation from where the program runs and waits for the response, and here a host sends the mutations. Return the mutation, or pass it on, for the host to send (a web app imports Web and emits `send(...)`)
+compile test_must_use.dang: GraphQL.run is unavailable on the web target: it sends a query from where the program runs and waits for the response, and here a host sends the queries. Return the query, or pass it on, for the host to send (a web app imports Web and emits `fetch(...).result { r => ... }`)
+compile test_must_use_iterators.dang: GraphQL.send is unavailable on the web target: it sends a mutation from where the program runs and waits for the response, and here a host sends the mutations. Return the mutation, or pass it on, for the host to send (a web app imports Web and emits `send(...).result { r => ... }`)
 compile test_mutation.dang: field "id" not found in GraphQL.Mutation[{id: ID!, posts: {pageInfo: {hasNextPage: Boolean!}!, posts: [{title: String!}!]!}!}!]
 compile test_mutation_conflict.dang: field "name" not found in GraphQL.Mutation[{id: ID!, name: String!}!]
 pass test_named_block_args.dang
@@ -387,7 +387,7 @@ pass test_object_mutation.dang
 compile test_object_scoping.dang: operator addition is not defined between types GraphQL.Query[Int!]! and Int!
 pass test_object_selection.dang
 pass test_object_shadowing.dang
-compile test_operation_send.dang: GraphQL.run is unavailable on the web target: it sends a query from where the program runs and waits for the response, and here a host sends the queries. Return the query, or pass it on, for the host to send (a web app imports Web and emits `fetch(...)`)
+compile test_operation_send.dang: GraphQL.run is unavailable on the web target: it sends a query from where the program runs and waits for the response, and here a host sends the queries. Return the query, or pass it on, for the host to send (a web app imports Web and emits `fetch(...).result { r => ... }`)
 pass test_operation_values.dang
 pass test_operator_nonnull_operands.dang
 pass test_operator_precedence.dang

@@ -61,10 +61,10 @@ func TestReplShowsCommands(t *testing.T) {
 	s := newTestReplSession(t)
 	_, err := s.enter("import Web")
 	require.NoError(t, err)
-	v, err := s.enter("saveItem(\"k\", \"a\")\nsaveItem(\"k\", \"b\")")
+	v, err := s.enter("saveItem(\"k\", \"a\").discard\nsaveItem(\"k\", \"b\").discard")
 	require.NoError(t, err)
 	require.Contains(t, dang.Repr(v), "save")
-	_, err = s.enter("[1].each { x => saveItem(\"k\", \"c\") }")
+	_, err = s.enter("[1].each { x => saveItem(\"k\", \"c\").discard }")
 	require.ErrorContains(t, err, "this command is never performed: its value is dropped here")
 }
 

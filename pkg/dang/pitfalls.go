@@ -100,7 +100,7 @@ var (
 	// running one (see implicit_query.go): the habit of a script.
 	PitfallQueryAsData = &Pitfall{
 		ID:      "query-as-data",
-		Hint:    "on the web target this is a query, not its data: nothing is sent until a host fetches it, e.g. `emit fetch(...).map { data => ... }`",
+		Hint:    "on the web target this is a query, not its data: nothing is sent until a host fetches it, e.g. `emit fetch(...).attempt(onSuccess: ..., onError: ...)`",
 		Docs:    docsURL("web-apps", "graphql-on-the-web-target"),
 		typeErr: isQueryAsData,
 	}
@@ -110,7 +110,7 @@ var (
 	// changes nothing until a host performs it.
 	PitfallMutationAsData = &Pitfall{
 		ID:      "mutation-as-data",
-		Hint:    "on the web target this is a mutation, not its data: nothing is sent until a host performs it, once, e.g. `emit send(...).map { data => ... }`",
+		Hint:    "on the web target this is a mutation, not its data: nothing is sent until a host performs it, once, e.g. `emit send(...).attempt(onSuccess: ..., onError: ...)`",
 		Docs:    docsURL("web-apps", "web-mutations"),
 		typeErr: isMutationAsData,
 	}

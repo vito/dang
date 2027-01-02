@@ -1,0 +1,10 @@
+Error: block argument body has type Failed! but expected type Loaded!
+  --> web/task_inference.dang:10:68
+     |
+   8 | let inferred = work.attempt(onSuccess: Loaded, onError: Failed)
+   9 | let annotated: Cmd[Msg!]! = work.attempt(onSuccess: { s => Loaded(s) }, onError: { e => Failed(e) })
+  10 | let untyped = work.attempt(onSuccess: { s => Loaded(s) }, onError: { e => Failed(e) })
+                                                                          ^^^^^^^^^^^^^^^^^^
+  11 | print([inferred.name, annotated.name, untyped.name])
+  12 | 
+     |

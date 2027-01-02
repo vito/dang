@@ -13,6 +13,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -154,17 +155,17 @@ type App implements Component[Msg!] {
   update(msg: Msg!): App! {
     case (msg) {
       g: Go! => {
-        emit loadItem("K") { v => Got("first", v) }
-        emit saveItem("K", "sibling")
-        emit loadItem("K") { v => Got("second", v) }
-        emit focus(".go")
-        emit saveItem("after", "all")
+        emit loadItem("K").attempt(onSuccess: { v => Got("first", v) }, onError: { e => raise e })
+        emit saveItem("K", "sibling").discard
+        emit loadItem("K").attempt(onSuccess: { v => Got("second", v) }, onError: { e => raise e })
+        emit focus(".go").discard
+        emit saveItem("after", "all").discard
       }
       g: Got! => {
         seen += ["${g.load}=${g.value}"]
         if (g.load == "first") {
-          emit saveItem("K", "nested")
-          emit loadItem("K") { v => Got("third", v) }
+          emit saveItem("K", "nested").discard
+          emit loadItem("K").attempt(onSuccess: { v => Got("third", v) }, onError: { e => raise e })
         }
       }
     }
@@ -217,7 +218,7 @@ func TestClientCommandFails(t *testing.T) {
 			localStorage.setItem = (k, v) => { if (v === "sibling") throw new Error("full"); set(k, v); };
 			fire("0", "click")`)
 		page.until("first=null second=null third=nested")
-		if got := page.strings("return errors"); len(got) != 1 || !strings.Contains(got[0], "full") {
+		if got := page.strings("return errors"); len(got) != 1 || !strings.Contains(got[0], "discarded task failed: storage.save") {
 			t.Errorf("reported %q, want the failure", got)
 		}
 	})
@@ -240,8 +241,8 @@ type App implements Component[Msg!] {
     case (msg) {
       e: Edit! => {
         editing = true
-        emit focus(".edit")
-        emit saveItem("editing", "yes")
+        emit focus(".edit").discard
+        emit saveItem("editing", "yes").discard
       }
       c: Count! => { count += 1 }
     }
@@ -384,13 +385,13 @@ type App implements Component[Msg!] {
       d: Draft! => { draft = d.text }
       a: Ask! => { emit ask }
       a: AskTwice! => {
-        emit ask.andThen { g => saveItem("chained", "yes") }
+        emit ask.andThen { g => saveItem("chained", "yes").discard }
       }
       c: Count! => { count += 1 }
       r: Remove! => { rows = rows.reject { x => x == r.row } }
       g: Greeted! => {
         rows = [g.text] + rows
-        emit saveItem("greeted", "${g.text} at ${count}")
+        emit saveItem("greeted", "${g.text} at ${count}").discard
       }
       f: Failed! => { rows = ["failed: ${f.message}"] + rows }
     }
@@ -402,12 +403,12 @@ type App implements Component[Msg!] {
   let ask: Cmd[Msg!]! {
     let name = draft
     if (name == "broken" or name == "slow") {
-      query { greet(name: name) }.map { g => Greeted(g) }.rescuing { e => Failed(e.message) }
+      query { greet(name: name) }.map { g => Greeted(g) }.attempt(onSuccess: { value => value }, onError: { e => Failed(e.message) })
     } else {
-      query { greet(name: name) }.map { g =>
+      query { greet(name: name) }.attempt(onSuccess: { g =>
         if (g == "hello boom") { raise "no greeting for boom" }
         Greeted(g)
-      }
+      }, onError: { e => raise e })
     }
   }
 
@@ -620,6 +621,50 @@ func TestClientAnswersFail(t *testing.T) {
 	})
 }
 
+// A builder bug must not acquire the private input of the task failure as
+// its implicit cause, whether that failure stopped the chain early or not.
+func TestClientTaskErrorBoundary(t *testing.T) {
+	dir := writeApp(t, map[string]string{"app/main.dang": `import HTML
+import Web
+
+let number(key: String!): Task[Int!]! { loadItem(key).map { s => s!.toInt } }
+
+type App implements Component[String!] {
+  update(msg: String!): App! {
+    let work = number("a").andThen { n => number("b") }
+    case (msg) {
+      "attempt" => emit work.attempt(onSuccess: { v => "ok" }, onError: { e => raise "builder bug" })
+      "result" => emit work.result { r => raise "builder bug" }
+      "dispatch" => emit work.result { r => "failed" }
+      "follow" => emit work.result { r => raise "builder bug" }.andThen { m => after(1, "ok") }
+      else => raise "update bug"
+    }
+    self
+  }
+  view: View[String!]! { input(onInput: { v => v }) }
+}
+let app = start(App)
+`})
+	onHosts(t, dir, func(t *testing.T, _ string, host http.Handler) {
+		page := open(t, host)
+		for _, mode := range []string{"attempt", "result", "dispatch", "follow"} {
+			for _, bad := range []string{"a", "b"} {
+				page.run(fmt.Sprintf(`storage.a = storage.b = "42"; storage[%q] = "private draft";
+					fire("", "input", {value: %q})`, bad, mode))
+				eventually(t, func() bool { return page.run("return errors.length > 0") == true }, func() string { return "expected application error" })
+				errs := page.strings("return errors.splice(0)")
+				want := "builder bug"
+				if mode == "dispatch" {
+					want = "update bug"
+				}
+				if len(errs) != 1 || !strings.Contains(errs[0], want) || strings.Contains(errs[0], "private draft") || strings.Contains(errs[0], "caused by:") {
+					t.Errorf("%s, failing %s: want only %s, got %q", mode, bad, want, errs)
+				}
+			}
+		}
+	})
+}
+
 // leavingFiles are an app of two inputs that Done replaces, the first with a
 // field whose change means something else, the second with an element that
 // takes none. It lists the changes, by the handler they reached. Later has Done
@@ -646,7 +691,7 @@ type App implements Component[Msg!] {
       t: Typed! => { text = t.text }
       d: Done! => { done = true }
       l: Later! => {
-        Int.range(0, 20).each { i => emit loadItem("K") { v => Done } }
+        Int.range(0, 20).each { i => emit loadItem("K").attempt(onSuccess: { v => Done }, onError: { e => raise e }) }
       }
     }
     self
@@ -806,7 +851,7 @@ type App implements Component[Msg!] {
 
   update(msg: Msg!): App! {
     case (msg) {
-      l: Load! => { emit loadItem("K") { v => Loaded(v) } }
+      l: Load! => { emit loadItem("K").attempt(onSuccess: { v => Loaded(v) }, onError: { e => raise e }) }
       l: Loaded! => {
         text = l.value ?? ""
         what = "loaded"
@@ -818,7 +863,7 @@ type App implements Component[Msg!] {
       a: Add! => {
         text += "+"
         what = "saved"
-        emit saveItem("K", text)
+        emit saveItem("K", text).discard
       }
     }
     self
@@ -836,6 +881,98 @@ type App implements Component[Msg!] {
 
 let app = start(App)
 `}
+
+// A Raw root has no data-version. An unchanged reply must leave an edit
+// alone on the current page, but bring a cached copy up to date on Back.
+func TestClientDiscardRaw(t *testing.T) {
+	dir := writeApp(t, map[string]string{"app/main.dang": `import HTML
+import Web
+
+union Msg { Load; Loaded }
+type App implements Component[Msg!] {
+  ready: Boolean! = false
+  update(msg: Msg!): App! {
+    case (msg) {
+      l: Load! => { emit loadItem("key").result { r => Loaded } }
+      l: Loaded! => {
+        ready = true
+        emit focus("#draft").discard
+        emit loadItem("other").map { s => s!.toInt }.discard
+      }
+    }
+    self
+  }
+  view: View[Msg!]! {
+    raw(if (ready) { '<form><input id="draft"></form>' } else { "loading" })
+  }
+}
+let app = start(App, init: Load)
+`})
+	onHosts(t, dir, func(t *testing.T, name string, host http.Handler) {
+		if name != "server" {
+			return
+		}
+		cached := cachedDocument(host)
+		release := make(chan struct{})
+		var answers atomic.Int32
+		page := open(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path == "/answer" && answers.Add(1) == 2 {
+				select {
+				case <-release:
+				case <-r.Context().Done():
+					return
+				}
+			}
+			cached.ServeHTTP(w, r)
+		}))
+		page.until("draft")
+		page.run(`document.activeElement.value = "typed"`)
+		close(release)
+		eventually(t, func() bool { return page.run("return errors.length > 0") == true }, func() string { return "missing discard report" })
+		if got := page.strings("return errors"); !slices.Equal(got, []string{"discarded task failed: storage.load"}) {
+			t.Errorf("reports: %q", got)
+		}
+		if got := page.run(`return document.querySelector("#draft").value`); got != "typed" {
+			t.Errorf("discard restored %q", got)
+		}
+		page.leave()
+		back := open(t, cached)
+		back.until("draft")
+		back.noErrors()
+	})
+}
+
+// Back can load version zero for a visitor whose startup command already
+// settled. Neither a duplicate /answer nor a /sync after a repeated /perform
+// produces a new view on the server, but the page still needs the current one.
+func TestClientRestoredStartup(t *testing.T) {
+	storage := with(bigFiles, "app/main.dang", strings.Replace(bigFiles["app/main.dang"], "start(App)", "start(App, init: Load)", 1))
+	for _, tc := range []struct{ name, dir, want string }{
+		{"storage", writeApp(t, storage), "loaded 0"},
+		{"query", appDir("../tutorial/3-mutation"), "John Doe"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if _, err := exec.LookPath("node"); err != nil {
+				t.Skip("node is not installed")
+			}
+			host, err := NewHost(context.Background(), tc.dir, Options{Server: true})
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(host.Close)
+			cached := cachedDocument(host)
+			for range 2 {
+				page := open(t, cached)
+				page.until(tc.want)
+				if version := page.run(`return document.getElementById("app").firstElementChild.dataset.version`); version != "1" {
+					t.Fatalf("version %v, want the original answer, not another dispatch", version)
+				}
+				page.noErrors()
+				page.leave()
+			}
+		})
+	}
+}
 
 // What an app could store it can load, and a field may hold as much: however
 // long it is, nothing of it is lost, and its length costs little time.

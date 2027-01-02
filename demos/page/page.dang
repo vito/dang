@@ -31,23 +31,23 @@ type Here {
 }
 
 """
-The command reading the address, for an app to start with. It changes nothing.
+The task reading the address, for an app to start with. It changes nothing.
 """
-here: Cmd[Here!]! {
+here: Task[Here!]! {
   hostCommand("./page.mjs", "here", {{}}, rendered: false) { r => r :: Here! }
 }
 
 """
-The command going to what the address's fragment names, once the page shows the
-view it was emitted with: for what came too late for the browser to. Emit it with
-each view that may be the first to have it. It answers whether it went there.
+The task going to what the address's fragment names, if it arrived too late for
+the browser. Emit the command from reveal.attempt or reveal.result with each
+view that may be the first to have it. It answers whether it went there.
 
 It goes once a page load, after here. It doesn't if there is no fragment, on Back,
 Forward or a reload, whose position is the browser's, or if the page was scrolled
-since here. If nothing has that id, that is an error, for rescuing.
+since here. If nothing has that id, that is an error, for attempt or result.
 
 It only scrolls: CSS's :target doesn't match, and the focus stays where it is.
 """
-reveal: Cmd[Boolean!]! {
+reveal: Task[Boolean!]! {
   hostCommand("./page.mjs", "reveal", {{}}) { r => r :: Boolean! }
 }

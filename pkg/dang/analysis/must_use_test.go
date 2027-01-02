@@ -26,7 +26,7 @@ func TestDiagnosticsOfDroppedValues(t *testing.T) {
 	diags := a.Diagnostics()
 	require.Len(t, diags, 1)
 	require.Equal(t, analysis.SeverityError, diags[0].Severity)
-	require.Equal(t, "this mutation is never sent: its value is dropped here; on the web target a mutation only describes a change: send it, `emit send(...).map { data => ... }`", diags[0].Message)
+	require.Equal(t, "this mutation is never sent: its value is dropped here; on the web target a mutation only describes a change: send it, `emit send(...).attempt(onSuccess: ..., onError: ...)`", diags[0].Message)
 	require.Empty(t, diags[0].Pitfall)
 	require.Equal(t, analysis.Pos{Line: 5, Column: len("  if (go) { ") + 1}, diags[0].Range.Start)
 }

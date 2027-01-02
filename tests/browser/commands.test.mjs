@@ -93,7 +93,7 @@ type App implements Component[Msg!] {
     case (msg) {
       g: Go! => {
         emit Web.{{c: hostNotify("./x.mjs", "mark", {{text: "+"}}, rendered: false)}}.c
-        emit Web.{{hostCommand("./x.mjs", "ask", {{}}, decode: { r => Got(r :: Int!) })}}.hostCommand
+        emit Web.{{hostCommand("./x.mjs", "ask", {{}}, decode: { r => Got(r :: Int!) })}}.hostCommand.attempt(onSuccess: { m => m }, onError: { e => raise e })
       }
       g: Got! => { got = "answer " + toString(g.n) }
     }

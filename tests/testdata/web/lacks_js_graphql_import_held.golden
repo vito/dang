@@ -5,6 +5,6 @@ Error: Test is an import, which on the web target can't be held as a value: sele
    5 | update(msg: String!): String! emits Cmd[String!]! {
    6 |   let t = Test
                  ^^^^
-   7 |   emit fetch(t.users.{{name}}).map { us => us[0]!.name }
-   8 |   msg
+   7 |   emit fetch(t.users.{{name}}).map { us => us[0]!.name }.attempt(
+   8 |     onSuccess: { s => s },
      |

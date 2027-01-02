@@ -131,10 +131,10 @@ type App implements Component[Msg!] {
     self
   }
 
-  let readTotal: Cmd[Msg!]! { fetch(total).map { n => Total(n) } }
+  let readTotal: Cmd[Msg!]! { fetch(total).attempt(onSuccess: Total, onError: { e => Failed(e.message) }) }
 
   let add(name: String!): Cmd[Msg!]! {
-    send(Mutation.add(name: name)!.name).map { n => Added(n) }.rescuing { e => Failed(e.message) }
+    send(Mutation.add(name: name)!.name).map { n => Added(n) }.attempt(onSuccess: { value => value }, onError: { e => Failed(e.message) })
   }
 
   view: View[Msg!]! {

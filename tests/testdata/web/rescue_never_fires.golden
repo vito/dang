@@ -1,4 +1,4 @@
-Warning: this rescue can never fire: on the web target this only describes a query — nothing is sent inside the rescue; it fails where a host fetches it, and its command's .rescuing handles that (a web app imports Web and emits `fetch(...)`)
+Warning: this rescue can never fire: on the web target this only describes a query — nothing is sent inside the rescue; it fails where a host fetches it, and its task's .attempt handles that (a web app imports Web and emits `fetch(...).result { r => ... }`)
   --> web/rescue_never_fires.dang:14:7
      |
   12 | let who = "ann"
@@ -8,7 +8,7 @@ Warning: this rescue can never fire: on the web target this only describes a que
   15 |   e: Error! => "none"
   16 | })
      |
-Warning: this rescue can never fire: on the web target this only describes a query — nothing is sent inside the rescue; it fails where a host fetches it, and its command's .rescuing handles that (a web app imports Web and emits `fetch(...)`)
+Warning: this rescue can never fire: on the web target this only describes a query — nothing is sent inside the rescue; it fails where a host fetches it, and its task's .attempt handles that (a web app imports Web and emits `fetch(...).result { r => ... }`)
   --> web/rescue_never_fires.dang:17:7
      |
   15 |   e: Error! => "none"
@@ -18,7 +18,7 @@ Warning: this rescue can never fire: on the web target this only describes a que
   18 | print(search(query: "a", status: UP).{{... on User {{ name }}}} rescue {
   19 |   else => "none"
      |
-Warning: this rescue can never fire: on the web target this only describes a query — nothing is sent inside the rescue; it fails where a host fetches it, and its command's .rescuing handles that (a web app imports Web and emits `fetch(...)`)
+Warning: this rescue can never fire: on the web target this only describes a query — nothing is sent inside the rescue; it fails where a host fetches it, and its task's .attempt handles that (a web app imports Web and emits `fetch(...).result { r => ... }`)
   --> web/rescue_never_fires.dang:18:7
      |
   16 | })
@@ -28,7 +28,7 @@ Warning: this rescue can never fire: on the web target this only describes a que
   19 |   else => "none"
   20 | })
      |
-Warning: this rescue can never fire: on the web target this only describes a query — nothing is sent inside the rescue; it fails where a host fetches it, and its command's .rescuing handles that (a web app imports Web and emits `fetch(...)`)
+Warning: this rescue can never fire: on the web target this only describes a query — nothing is sent inside the rescue; it fails where a host fetches it, and its task's .attempt handles that (a web app imports Web and emits `fetch(...).result { r => ... }`)
   --> web/rescue_never_fires.dang:21:7
      |
   19 |   else => "none"
@@ -38,7 +38,7 @@ Warning: this rescue can never fire: on the web target this only describes a que
   22 | print(Mutation.rename(from: "a", to: who)!.name rescue "none")
   23 | 
      |
-Warning: this rescue can never fire: on the web target this only describes a mutation — nothing is sent inside the rescue; it fails where a host performs it, and its command's .rescuing handles that (a web app imports Web and emits `send(...)`)
+Warning: this rescue can never fire: on the web target this only describes a mutation — nothing is sent inside the rescue; it fails where a host performs it, and its task's .attempt handles that (a web app imports Web and emits `send(...).result { r => ... }`)
   --> web/rescue_never_fires.dang:22:7
      |
   20 | })

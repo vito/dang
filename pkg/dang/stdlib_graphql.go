@@ -172,7 +172,7 @@ func registerGraphQL() {
 	StaticMethod(GraphQLModule, "run").
 		Doc("sends q, a Query, to its import and returns its data, in one request; a GraphQL error raises, a GraphQLError. "+
 			"A Mutation is sent with GraphQL.send. "+
-			"Unavailable on the web target, where nothing waits for a response: a web app's queries are commands its host performs (see Web's fetch)").
+			"Unavailable on the web target, where nothing waits for a response: a web app's queries become tasks for its host (see Web's fetch)").
 		Params("q", queryOf(r)).
 		Returns(r).
 		Impl(sendOperation("run", "q"))
@@ -180,7 +180,7 @@ func registerGraphQL() {
 	StaticMethod(GraphQLModule, "send").
 		Doc("sends m, a Mutation, to its import and returns its data, in one request; a GraphQL error raises, a GraphQLError. "+
 			"Each call sends m once: a Mutation sent twice mutates twice. A Query is sent with GraphQL.run. "+
-			"Unavailable on the web target, where nothing waits for a response: a web app's mutations are commands its host performs (see Web's send)").
+			"Unavailable on the web target, where nothing waits for a response: a web app's mutations become tasks for its host (see Web's send)").
 		Params("m", mutationOf(r)).
 		Returns(r).
 		Impl(sendOperation("send", "m"))

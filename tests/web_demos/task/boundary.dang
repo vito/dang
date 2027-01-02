@@ -1,0 +1,115 @@
+# TestWebDemos checks the exact builder and transform counts from the
+# interpreter and Node without mutating captured state.
+
+import HTML
+import HTTP
+import Web
+
+let success = hostReply(Response(200, "", '{"name":"Ada"}'))
+let failure = hostFailure("cut", name: "NetworkError")
+
+# Keep HTTP semantics: decoding the envelope, checking status in a task map,
+# then decoding the body, are three different ways to fail.
+let describeError(e: Error!): String! {
+  case (e) {
+    h: HostError! => "${h.name}:${h.message}"
+    s: Status! => "status:${s.code}"
+    else => "decode"
+  }
+}
+
+let typed = fetchUser.attempt(onSuccess: Loaded, onError: Failed)
+let both: Cmd[Msg!]! = typed
+let literal: Cmd[Msg!]! = fetchUser.attempt(onSuccess: { u => Loaded(u) }, onError: { e => Failed(e) })
+let checked = fetchUser.attempt(onSuccess: { u => u.name }, onError: &describeError)
+let one = fetchUser.result { r =>
+  case (r) {
+    o: Ok[User!]! => o.value.name
+    e: Err! => describeError(e.error)
+  }
+}
+assert { both.respond(success) == Loaded(User("Ada")) }
+assert { literal.respond(success) == Loaded(User("Ada")) }
+[checked, one].each { cmd =>
+  assert { cmd.respond(failure) == "NetworkError:cut" }
+  assert { cmd.respond(hostReply(17)) == "decode" }
+  assert { cmd.respond(hostReply(Response(404, "", "<html>"))) == "status:404" }
+  assert { cmd.respond(hostReply(Response(503, "", "<html>"))) == "status:503" }
+  assert { cmd.respond(hostReply(Response(200, "", "{"))) == "decode" }
+  assert { cmd.respond(success) == "Ada" }
+}
+
+let nullable: Task[String]! = loadItem("name")
+let optional = nullable.result { r =>
+  case (r) {
+    o: Ok[String]! => o.value ?? "empty"
+    e: Err! => "broken"
+  }
+}
+assert { optional.respond(hostReply(null)) == "empty" }
+assert { optional.respond(hostReply(42)) == "broken" }
+
+# At the actual dispatch boundary, not just Cmd.respond. A broken terminal
+# should escape once; a different error proves a second invocation.
+type Probe implements Component[String!] {
+  update(msg: String!): Probe! {
+    case (msg) {
+      "split" => emit fetchUser.attempt(
+        onSuccess: { u =>
+          print("onSuccess")
+          raise "success builder"
+        },
+        onError: { e =>
+          print("onError")
+          raise "error builder: ${e.message}"
+        },
+      )
+      "single" => emit fetchUser.result { r =>
+        case (r) {
+          ok: Ok[User!]! => { print("to Ok"); raise "single builder" }
+          err: Err! => { print("to Err"); raise "single builder: ${err.error.message}" }
+        }
+      }
+      "chain" => emit fetchUser.andThen { u => fetchUser }.result { r =>
+        print("to chain")
+        raise "chain builder"
+      }
+      else => raise "unexpected dispatch"
+    }
+    self
+  }
+
+  view: View[String!]! { p("waiting") }
+}
+
+let raised(r: Runtime[String!]!, id: Int!, answer: String!): String! {
+  r.answer(id, answer) rescue {
+    e: Error! => return e.message
+  }
+  "not raised"
+}
+
+let split = start(Probe, init: "split")
+let single = start(Probe, init: "single")
+let chain = start(Probe, init: "chain")
+assert { raised(split, 1, success) == "success builder" }
+assert { raised(split, 1, failure) == "error builder: cut" }
+assert { raised(single, 1, success) == "single builder" }
+assert { raised(single, 1, failure) == "single builder: cut" }
+assert { raised(chain, 1, failure) == "chain builder" }
+assert { raised(chain.answer(1, success), 2, success) == "chain builder" }
+
+# A raised transform, unlike the success builder, is a task failure.
+let before = fetchUser.map { u => raise "transform" }.attempt(
+  onSuccess: { v => "unexpected" },
+  onError: { e => "failed: ${e.message}" },
+)
+assert { before.respond(success) == "failed: transform" }
+let afterRecovery: Cmd[String!]! = before.map { s => raise "late" }
+assert {
+  (
+    afterRecovery.respond(success) rescue {
+      e: Error! => e.message
+    }
+  ) == "late"
+}

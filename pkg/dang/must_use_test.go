@@ -59,11 +59,11 @@ func TestMustUseInScripts(t *testing.T) {
 			want: "this mutation is never sent: its value is dropped here",
 		},
 		"a command not emitted before another command": {
-			src:  "import Web\n\npub save: Int! emits Cmd[String!]! {\n  saveItem(\"k\", \"a\")\n  emit saveItem(\"k\", \"b\")\n  1\n}",
+			src:  "import Web\n\npub save: Int! emits Cmd[String!]! {\n  saveItem(\"k\", \"a\").discard\n  emit saveItem(\"k\", \"b\").discard\n  1\n}",
 			want: commandDropped,
 		},
 		"a command or a query": {
-			src:  "import Web\n\nif (true) { saveItem(\"k\", \"b\") } else { GraphQL.query { users.{{name}} } }\nprint(\"done\")",
+			src:  "import Web\n\nif (true) { saveItem(\"k\", \"b\").discard } else { GraphQL.query { users.{{name}} } }\nprint(\"done\")",
 			want: "this command is never performed: its value is dropped here",
 		},
 		"a command forwarded without emit": {
@@ -72,7 +72,7 @@ func TestMustUseInScripts(t *testing.T) {
 type Child {
   n: Int! = 0
   update(msg: String!): Child! emits Cmd[String!]! {
-    emit saveItem("k", msg)
+    emit saveItem("k", msg).discard
     self
   }
 }
@@ -100,7 +100,7 @@ func TestMustUseInScriptsAccepts(t *testing.T) {
 	for name, src := range map[string]string{
 		"a handle bound": "type Tick { n: Int! }\nlet q = { emit Tick(1); GraphQL.query { users.{{name}} } } handle { t: Tick! => {} }\nprint(toString(q != null))",
 		"a let returned": "let mk(): GraphQL.Query[[{{name: String!}}!]!]! {\n  let q = GraphQL.query { users.{{name}} }\n}\n\nprint(toString(mk() != null))",
-		"a command let returned": "import Web\n\nlet mk(): Cmd[String!]! {\n  let c = saveItem(\"k\", \"v\")\n}\n\nprint(mk().name)",
+		"a command let returned": "import Web\n\nlet mk(): Cmd[String!]! {\n  let c = saveItem(\"k\", \"v\").discard\n}\n\nprint(mk().name)",
 		"a rescue bound": "let q = GraphQL.query { users.{{name}} } rescue null\nprint(toString(q != null))",
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -111,7 +111,7 @@ func TestMustUseInScriptsAccepts(t *testing.T) {
 
 	// A callee reading the block's result keeps its own error: sortBy's
 	// key is Ordered, which a command isn't.
-	dir := writeFiles(t, mutationFiles("", "import Web\nimport Test\n\nlet sorted = [\"a\"].sortBy { s => saveItem(s, \"v\") }\n"))
+	dir := writeFiles(t, mutationFiles("", "import Web\nimport Test\n\nlet sorted = [\"a\"].sortBy { s => saveItem(s, \"v\").discard }\n"))
 	err := RunFile(context.Background(), filepath.Join(dir, "main.dang"), false)
 	require.Error(t, err)
 	require.NotContains(t, err.Error(), "never performed")

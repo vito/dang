@@ -28,7 +28,8 @@ let show(m: Msg!): String! {
 }
 
 let answered(key: String!): Cmd[String!]! {
-  loadItem(key) { v =>
+  Cmd("storage", "load", args: JSON.encode({{key}})).decoding { r =>
+    let v: String = JSON.decode(r)
     if (v == null) { raise "nothing under ${key}" }
     v
   }
@@ -151,10 +152,10 @@ let refused(f: Cmd[String!]!): String! {
   }
 }
 
-assert { refused(saveItem("k", "v")).hasPrefix("storage.save has no answer, so andThen can't follow it") }
-assert { refused(focus("#k").map { s => s }).hasPrefix("dom.focus has no answer") }
+assert { refused(Cmd("storage", "save")).hasPrefix("storage.save has no answer, so andThen can't follow it") }
+assert { refused(Cmd("dom", "focus").map { s => s }).hasPrefix("dom.focus has no answer") }
 assert { refused(load) == "load" }
-let saving = load.andThen { s => saveItem("k", s) }
+let saving: Cmd[String!]! = load.andThen { s => Cmd("storage", "save") }
 assert { saving.next("\"v\"").name == "save" }
 let past = saving.andThen { s => answered(s) }.rescuing { e => e.message }
 assert {
@@ -199,7 +200,7 @@ type Child implements Component[Msg!] {
         if (l.text == "start") {
           text = "loading"
           emit answered(key).map { s => Loaded(s) }.rescuing { e => Failed(e.message) }
-          emit saveItem("log", key)
+          emit saveItem("log", key).discard
           emit answered(key).andThen { s => answered(s) }.map { s =>
             Loaded("${s} (chained)")
           }.rescuing { e => Failed("chained, ${e.message}") }
@@ -234,11 +235,12 @@ type Parent implements Component[At!] {
   }
 }
 
-let run = start(
+let begun = start(
   Parent([Child("a"), Child("b")]),
   init: At(1, Loaded("start")),
 )
-assert { run.sent.map { s => s.cmd.name } == ["load", "save", "load"] }
+let run = begun.answer(2, hostReply(true))
+assert { begun.sent.map { s => s.cmd.name } == ["load", "save", "load"] }
 assert { run.pending.map { s => s.id } == [1, 3] }
 assert { run.html == "<div data-version=\"0\"><p>-</p><p>loading</p></div>" }
 

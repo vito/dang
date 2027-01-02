@@ -41,7 +41,9 @@
   // handler, not the event target or where a script may have moved it.
   const incoming = new Set();
   let leaving = null;
-  const version = () => leaving ?? Number(app.firstElementChild?.dataset.version || 0);
+  // Server views also carry their version independently of the root markup.
+  let displayed = Number(app.dataset.initialVersion ?? 0);
+  const version = () => leaving ?? Number(app.firstElementChild?.dataset.version ?? displayed);
 
   for (const type of types) {
     app.addEventListener(type, (ev) => {
@@ -102,16 +104,12 @@
     }
   };
 
-  // render renders a view as its HTML, which is all that a server sends of it.
-  const render = (html, bootstrap = false) => {
+  // render renders a view as its HTML, whether sent by the server or
+  // written here by lookThrough. Its root need not be an Element.
+  const render = (html) => {
     const next = document.createElement("template");
     next.innerHTML = html;
     const nodes = [...next.content.childNodes];
-    const incomingVersion = nodes.find((n) => n.nodeType === Node.ELEMENT_NODE)?.dataset.version;
-    // The startup source check may bring a newer view on Back. If this
-    // document already shows it, leave uncommitted field edits alone.
-    if (bootstrap && incomingVersion != null && incomingVersion === app.firstElementChild?.dataset.version) return;
-    showing = incomingVersion ?? "0";
     rendering(() => match(app, nodes, []));
   };
 
@@ -177,14 +175,28 @@
         query(cmd);
         break;
       case "storage.load":
-        answer(cmd.id, JSON.stringify(storage().getItem(args.key)));
-        break;
       case "storage.save":
-        storage().setItem(args.key, args.value);
+      case "dom.focus": {
+        let reply;
+        try {
+          if (cmd.name === "load") {
+            reply = { value: storage().getItem(args.key) };
+          } else {
+            if (cmd.name === "save") storage().setItem(args.key, args.value);
+            else {
+              const target = document.querySelector(args.selector);
+              if (!target) throw new DOMException("No matching focus target", "NotFoundError");
+              target.focus();
+              if (document.activeElement !== target) throw new Error("Could not focus target");
+            }
+            reply = { value: true };
+          }
+        } catch (err) {
+          reply = { error: reason(err) };
+        }
+        answer(cmd.id, JSON.stringify(reply));
         break;
-      case "dom.focus":
-        document.querySelector(args.selector)?.focus();
-        break;
+      }
       // Web's now: the time, and the offset of the visitor's clock in
       // minutes ahead of UTC (getTimezoneOffset counts the other way).
       case "time.now": {
@@ -1281,7 +1293,7 @@
     const step = (input, timed, batch) => {
       const t0 = performance.now();
       const next = input(runtime);
-      if (!next) return; // A queued source was retired.
+      if (!next) return; // No view to apply.
       const t1 = performance.now();
       const html = lookThrough(next);
       const commands = JSON.parse(next.commands);
@@ -1296,7 +1308,15 @@
       }
       perform(commands, answer, query);
     };
-    const answer = (id, result) => take((r) => r.answer(id, result));
+    const answer = (id, result) => take((r) => {
+      const next = r.answer(id, result);
+      if (next.completion == null) return next;
+      // No message: retire the answer, run any next leg and leave the DOM alone.
+      runtime = next;
+      if (next.completion) console.error(next.completion);
+      perform(JSON.parse(next.commands), answer, query);
+      return null;
+    });
     // A query's request (Web's Query.request) posts to the host, which
     // sends it on with the import's credentials; the response answers it,
     // or, failing that, a GraphQL error saying why. A mutation's request
@@ -1403,8 +1423,8 @@
       // for fails, and brings none. The commands on the page's elements
       // (focus), and those that say they wait for their view (Cmd.rendered),
       // that came meanwhile wait for it too, in order; the rest go ahead.
-      let html = null;
-      let initialView = false;
+      let view = null;
+      let onlyIfNew = false;
       let held = [];
       while (queue.length) {
         const [route, input, done] = queue.shift();
@@ -1424,19 +1444,28 @@
         const res = await post(route, { ...body, views }, page + "." + ++posts);
         if (route === "/sync") syncing--;
         let cmds = res ? res.commands : [];
-        if (res) {
-          html = res.html;
-          initialView = input === bootstrap;
+        // Unchanged means the server already sent this view, not that this
+        // document shows it. Don't replace a render waiting on queued events.
+        if (res && (!res.unchanged || view === null)) {
+          view = res;
+          onlyIfNew = res.unchanged || input === bootstrap;
         }
         try {
+          for (const report of res?.reports || []) console.error(report);
           if (res?.sources) wanted(res.sources, done);
           else if (res && sources) failed();
           if (!res && !gone && (done || (sources && route === "/sync"))) failed();
-          if (html !== null && !queue.some(([route]) => route === "/event")) {
-            render(html, initialView);
-            html = null;
+          if (view && !queue.some(([route]) => route === "/event")) {
+            // On Back even an unchanged reply can bring a newer view. If
+            // already displayed, leave uncommitted field edits alone.
+            if (!onlyIfNew || view.version !== displayed) {
+              showing = String(view.version);
+              render(view.html);
+              displayed = view.version;
+            }
+            view = null;
           }
-          if (html === null) {
+          if (!view) {
             cmds = held.concat(cmds);
             held = [];
           } else {

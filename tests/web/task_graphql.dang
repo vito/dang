@@ -1,0 +1,59 @@
+import HTML
+import Test
+import Web
+
+type Load {}
+type Loaded { name: String! }
+type Failed { error: Error! }
+union Msg = Load | Loaded | Failed
+
+type App implements Component[Msg!] {
+  results: [String!]! = []
+
+  update(msg: Msg!): App! {
+    case (msg) {
+      l: Load! => {
+        emit Web.fetch(serverName).andThen { name =>
+          if (name == "stop") { raise "between" }
+          Web.fetch(user(name: name).{{name}}).map { u =>
+            if (u == null) { raise "missing" }
+            u.name
+          }
+        }.attempt(onSuccess: Loaded, onError: Failed)
+      }
+      l: Loaded! => { results += ["ok:${l.name}"] }
+      f: Failed! => { results += ["error:${f.error.message}"] }
+    }
+    self
+  }
+
+  view: View[Msg!]! { p(results.join(",")) }
+}
+
+let app = start(App)
+assert { app.sent.isEmpty and app.pending.isEmpty }
+let first = app.dispatch(Load)
+assert { first.pending.length == 1 and first.sent.length == 1 }
+assert { first.request(1)!.contains("serverName") }
+let second = first.answer(1, '{"data":{"f0":"Ada"}}')
+assert { second.version == first.version and second.html == first.html }
+assert { second.pending.length == 1 and second.sent.length == 1 }
+assert { second.request(1) == null and second.request(2)!.contains('"v0":"Ada"') }
+assert { second.answer(1, "bad").sent.isEmpty }
+
+let failed = '{"data":null,"errors":[{"message":"down"}]}'
+
+let done(r: Runtime[Msg!]!, line: String!, requests: Int!): Boolean! {
+  assert { r.version == first.version + 1 and r.html.contains(">${line}</p>") }
+  assert { r.pending.isEmpty and r.sent.isEmpty and r.nextId == requests + 1 }
+  let duplicate = r.answer(requests, failed)
+  duplicate.version == r.version and duplicate.sent.isEmpty
+}
+
+assert { done(first.answer(1, failed), "error:down", 1) }
+assert { done(first.answer(1, '{"data":{"f0":"stop"}}'), "error:between", 1) }
+assert { done(second.answer(2, failed), "error:down", 2) }
+assert { done(second.answer(2, '{"data":{"f0":null}}'), "error:missing", 2) }
+assert {
+  done(second.answer(2, '{"data":{"f0":{"name":"Alice"}}}'), "ok:Alice", 2)
+}

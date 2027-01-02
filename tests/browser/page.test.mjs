@@ -121,8 +121,8 @@ type App implements Component[Msg!] {
   update(msg: Msg!): App! {
     case (msg) {
       s: Start! => { emit History.begin }
-      g: Go! => { emit History.push(g.to).map { a => Went(a) }.rescuing { e => Failed(e.message) } }
-      s: Swap! => { emit History.replace(s.to).map { a => Went(a) }.rescuing { e => Failed(e.message) } }
+      g: Go! => { emit History.push(g.to).attempt(onSuccess: Went, onError: { e => Failed(e.message) }) }
+      s: Swap! => { emit History.replace(s.to).attempt(onSuccess: Went, onError: { e => Failed(e.message) }) }
       w: Went! => {
         address = w.address
         went += 1
@@ -205,7 +205,7 @@ type App implements Component[Msg!] {
       }
       r: Race! => {
         box = true
-        emit Layout.viewport.map { v => Drop }
+        emit Layout.viewport.attempt(onSuccess: { v => Drop }, onError: { e => Drop })
         return ask(Layout.viewport.andThen { v => Layout.measure("#box") }.map { b => size(b) })
       }
       s: Said! => { log += [if (s.n == n) { s.what } else { "late: \${s.what}" }] }
@@ -214,15 +214,15 @@ type App implements Component[Msg!] {
     self
   }
 
-  let ask(cmd: Cmd[String!]!): App! emits Cmd[Msg!]! {
+  let ask(cmd: Task[String!]!): App! emits Cmd[Msg!]! {
     n += 1
     let m = n
-    emit cmd.map { what => Said(m, what) }.rescuing { e =>
+    emit cmd.map { what => Said(m, what) }.attempt(onSuccess: { value => value }, onError: { e =>
       case (e) {
         h: HostError! => Failed(m, h.name)
         else => Failed(m, e.message)
       }
-    }
+    })
     self
   }
 
@@ -624,6 +624,25 @@ for (const name of BROWSERS) {
       describe(`logbook, ${mode}`, () => {
         let it;
         before(() => (it = at.logbook[mode]));
+        // With queued server events the view that finally renders can have
+        // closed the menu already. Every discarded focus on a missing item
+        // should then report exactly once, not dispatch another message.
+        const trackFocus = (page) => {
+          const missing = new Set();
+          if (mode === "server") page.on("request", (r) => {
+            const url = new URL(r.url());
+            if (url.pathname !== "/answer") return;
+            const { id, result } = r.postDataJSON();
+            const error = JSON.parse(result)?.error;
+            if (error?.name === "NotFoundError" && /^nothing matches #sort-(recorded|species|place)$/.test(error.message)) {
+              missing.add(`${url.searchParams.get("visitor")}:${id}`);
+            }
+          });
+          return async () => {
+            for (const end = Date.now() + TIMEOUT; page.errors.length < missing.size && Date.now() < end;) await frames(page);
+            assert.deepEqual(page.errors, Array(missing.size).fill("discarded task failed: js:Layout/layout.mjs.focusOn"));
+          };
+        };
         const listed = (page) => page.locator("#list li").first().waitFor();
         const start = async (t, address = "", options) => {
           const page = await open(t, it, address, options);
@@ -738,6 +757,7 @@ for (const name of BROWSERS) {
 
         test("goes to that row also if the order was changed before it came", async (t) => {
           const [page, rows] = await hold(t, "#sighting-b120");
+          const checkFocus = trackFocus(page);
           await sort(page).click();
           await page.click("#sort-species");
           await page.waitForURL("**/?sort=species#sighting-b120");
@@ -747,7 +767,7 @@ for (const name of BROWSERS) {
           const y = await top(page, "sighting-b120");
           assert.ok(y >= 0 && y < 60, `the row is at ${y}`);
           assert.equal(await text(page, "notice"), "");
-          assert.deepEqual(page.errors, []);
+          await checkFocus();
         });
 
         test("says so if the row its address names isn't there", async (t) => {
@@ -825,6 +845,7 @@ for (const name of BROWSERS) {
 
         test("has the order the menu gave it in its address", async (t) => {
           const page = await start(t, "?place=&sort=recorded&x=1");
+          const checkFocus = trackFocus(page);
           const length = await page.evaluate(() => history.length);
           await sort(page).click();
           await page.click("#sort-species");
@@ -855,7 +876,7 @@ for (const name of BROWSERS) {
           assert.ok(page.url().endsWith("&sort=species&x=1"), page.url());
           await page.goForward();
           await says(page, "shown", "Birds seen anywhere, by place");
-          assert.deepEqual(page.errors, []);
+          await checkFocus();
         });
 
         test("left before any rows came, can still get them", async (t) => {
@@ -1108,6 +1129,7 @@ for (const name of BROWSERS) {
 
         test("takes keys as fast as they come, and none from the pointer", async (t) => {
           const page = await start(t, "", few);
+          const checkFocus = trackFocus(page);
           it.slow = mode === "server" ? 100 : 0;
           await sort(page).focus();
           for (const [downs, label] of [[2, "by species"], [3, "by place"], [4, "as recorded"]]) {
@@ -1130,7 +1152,7 @@ for (const name of BROWSERS) {
           assert.equal(await page.evaluate(() => document.activeElement.id), "sort-recorded");
           await page.click("#sort-place");
           await says(page, "shown", "Birds seen anywhere, by place");
-          assert.deepEqual(page.errors, []);
+          await checkFocus();
         });
 
         test("puts the menu where the window has room, each time", async (t) => {
@@ -1168,6 +1190,7 @@ for (const name of BROWSERS) {
 
         test("keeps the pinned row in sight as the order changes", async (t) => {
           const page = await start(t, "", few);
+          const checkFocus = trackFocus(page);
           const pin = page.locator("#sighting-b2").getByRole("button");
           const inSight = () =>
             page.waitForFunction(() => {
@@ -1193,7 +1216,7 @@ for (const name of BROWSERS) {
           await sort(page).click();
           await page.click("#sort-species");
           await says(page, "notice", "The pinned sighting isn't in this list.");
-          assert.deepEqual(page.errors, []);
+          await checkFocus();
         });
 
         test("keeps the focus on a row's button as the row moves", async (t) => {

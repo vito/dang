@@ -3,6 +3,11 @@ import Web
 
 # A command a branch drops.
 update(msg: String!): String! emits Cmd[String!]! {
-  if (msg != "") { send(Mutation.addUser(name: msg).{{name}}).map { u => u.name } }
+  if (msg != "") {
+    send(Mutation.addUser(name: msg).{{name}}).map { u => u.name }.attempt(
+      onSuccess: { s => s },
+      onError: { e => e.message },
+    )
+  }
   msg
 }

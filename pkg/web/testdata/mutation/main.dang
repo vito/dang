@@ -9,9 +9,10 @@ import Web
 type Add {}
 type Rename {}
 type Remove {}
+type Forget {}
 type Added { id: ID!; line: String! }
 type Done { line: String! }
-union Msg = Add | Rename | Remove | Added | Done
+union Msg = Add | Rename | Remove | Forget | Added | Done
 
 type Users implements Component[Msg!] {
   lines: [String!]! = []
@@ -32,22 +33,26 @@ type Users implements Component[Msg!] {
           Mutation.createUser(input: CreateUserInput(name: "Ada", email: "ada@example.com")).{{id, name}},
         ).andThen { u =>
           fetch(users.{{id}}).map { us => Added(u.id, "added ${u.name} as ${u.id}: ${us.length} users") }
-        }
+        }.attempt(onSuccess: { value => value }, onError: { e => Done("failed: ${e.message}") })
       }
       r: Rename! => {
-        # The same as a mutation block. Nothing rescues it: an error the
-        # server answers with is the host's. A record where the input is
+        # The same as a mutation block. A record where the input is
         # expected is one: it changes the name, and leaves the rest out.
         emit mutate {
           Mutation.updateUser(id: last, input: {{name: "Grace"}}).{{name}}
-        }.map { u => Done("renamed to ${u!.name}") }
+        }.map { u => Done("renamed to ${u!.name}") }.attempt(
+          onSuccess: { value => value },
+          # Exercise a broken terminal: the host must not repeat the write.
+          onError: { e => raise e },
+        )
       }
+      f: Forget! => emit send(Test.Mutation.deleteUser(id: last)).discard
       d: Remove! => {
         # A leaf. Removing a user who is gone fails, and the error is the
         # message.
         emit send(Test.Mutation.deleteUser(id: last)).andThen { gone =>
           fetch(users.{{id}}).map { us => Done("removed ${last}: ${us.length} users") }
-        }.rescuing { e => Done("failed: ${e.message}") }
+        }.attempt(onSuccess: { value => value }, onError: { e => Done("failed: ${e.message}") })
       }
       a: Added! => {
         last = a.id
@@ -63,6 +68,7 @@ type Users implements Component[Msg!] {
       button("Add", onClick: Add),
       button("Rename", onClick: Rename),
       button("Remove", onClick: Remove),
+      button("Forget", onClick: Forget),
       ul { lines.map { l => li(l) } },
     ]}
   }

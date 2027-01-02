@@ -206,7 +206,10 @@ type Dash implements Component[Msg!] {
   update(msg: Msg!): Dash! {
     case (msg) {
       b: Begin! => {
-        emit loadItem(autoRefreshKey) { saved => AutoLoaded(saved) }
+        emit loadItem(autoRefreshKey).attempt(
+          onSuccess: { v => AutoLoaded(v) },
+          onError: { e => AutoLoaded(null) },
+        )
         emit now { at, offset => Ticked(at, offset) }
       }
       t: Tick! => emit now { at, offset => Ticked(at, offset) }
@@ -225,7 +228,7 @@ type Dash implements Component[Msg!] {
         auto = s.on
         # Count a minute from now, as ghdash does.
         if (auto and settledAt != null) { settledAt = time }
-        emit saveItem(autoRefreshKey, if (auto) { "on" } else { "off" })
+        emit saveItem(autoRefreshKey, if (auto) { "on" } else { "off" }).discard
       }
       r: Refresh! => {
         if (canRefresh) { return loading }

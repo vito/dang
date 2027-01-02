@@ -1,0 +1,29 @@
+import HTML
+import Test
+import Web
+
+type Loaded { name: String! }
+type Failed { error: Error! }
+type Other { error: Error! }
+union Msg = Loaded | Failed
+
+type App implements Component[Msg!] {
+  update(msg: Msg!): App! {
+    let work = Web.fetch(serverName)
+    emit work
+    emit work.map { s => Loaded(s) }
+    emit work.attempt(onSuccess: Loaded)
+    emit work.attempt(onError: Failed)
+    emit work.attempt(onSuccess: Loaded, onError: Other)
+    emit work.attempt(onSuccess: { s => 42 }, onError: Failed)
+    emit work.result { r => 42 }
+    emit work.result(to: Loaded)
+    emit work.result
+    emit saveItem("key", "value")
+    emit focus("#target").map { ok => Loaded("focused") }
+    emit work.command
+    self
+  }
+
+  view: View[Msg!]! { p("test") }
+}

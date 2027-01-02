@@ -1,0 +1,69 @@
+type Ok[a] { value: a }
+type Err { error: Error! }
+union Result[a] = Ok[a] | Err
+
+"""
+Fallible work, not yet performed. Transform the value with map or use it
+to choose the next task with andThen. Only the command from attempt, result
+or discard can be emitted by a component.
+"""
+type Task[a] {
+  let command: Cmd[a]!
+
+  new(source: Cmd[a]!) {
+    if (!source.answers or source.ignored != null) { raise "a task needs an answering command" }
+    # When wrapping a custom command chain, check every continuation too:
+    # a notification or an already discarded command would lose the result.
+    command = source
+    if (source.chained) {
+      let checked(r: String!): Cmd[a]! { Task(source.next(r)).command }
+      command.next = &checked
+    }
+    self
+  }
+
+  map[b](&f(value: a): b): Task[b]! {
+    Task(command.map { x => f(x) })
+  }
+
+  andThen[b](&f(value: a): Task[b]!): Task[b]! {
+    Task(command.andThen { x => f(x).command })
+  }
+
+  """
+  Make a command with separate success and failure messages. Both builders
+  are required. Errors in decoding, map or andThen reach onError; a builder
+  that raises reports an application error to the host instead.
+  """
+  attempt[m](&onSuccess(value: a): m, &onError(error: Error!): m): Cmd[m]! {
+    result { r =>
+      case (r) {
+        ok: Ok[a]! => onSuccess(ok.value)
+        err: Err! => onError(err.error)
+      }
+    }
+  }
+
+  """
+  Make one message from either outcome: Ok(value) or Err(error).
+  """
+  result[m](&to(result: Result[a]!): m): Cmd[m]! {
+    # End recovery before calling either kind of application builder.
+    let settled: Cmd[Result[a]!]! = command.map { x => Ok(x) }.rescuing { e => Err(e) }
+    settled.map { r => to(r) }
+  }
+
+  """
+  Perform all the work, including decoding, but dispatch no message.
+  Only failures are reported, to the browser console.
+  """
+  discard[m]: Cmd[m]! {
+    discarding(command.map { value => true })
+  }
+}
+
+let discarding[m](work: Cmd[Boolean!]!): Cmd[m]! {
+  let c: Cmd[m]! = work.envelope
+  c.ignored = work
+  c
+}

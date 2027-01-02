@@ -28,8 +28,8 @@ type Kid implements Component[KidMsg!] {
     case (msg) {
       b: Bump! => {
         n += 1
-        emit saveItem(name, toString(n))
-        emit loadItem(name) { s => Typed(s ?? "") }
+        emit saveItem(name, toString(n)).discard
+        emit loadItem(name).attempt(onSuccess: { s => Typed(s ?? "") }, onError: { e => raise e })
       }
       t: Typed! => { name = t.value }
       w: Went! => null
@@ -177,8 +177,10 @@ assert { logged(later.keep([]).fire(0, "0.0.0", "click")) == [] }
 # ── what it emits ────────────────────────────────────────────────────────
 print("commands")
 let bumped = run.fire(0, "1.0.0", "click")
-assert { bumped.sent.map { s => s.cmd.name } == ["save", "load"] and bumped.pending.length == 1 }
-let answered = bumped.answer(2, "\"new\"")
+assert { bumped.sent.map { s => s.cmd.name } == ["save", "load"] and bumped.pending.length == 2 }
+let saved = bumped.answer(1, hostReply(true))
+assert { saved.version == bumped.version and saved.pending.length == 1 and saved.sent.isEmpty }
+let answered = saved.answer(2, hostReply("new"))
 assert { logged(answered) == ["right 1 bump 0", "right 1 typed new"] and answered.sent.isEmpty }
 assert { answered.answer(2, "\"again\"").version == answered.version }
 
@@ -220,7 +222,7 @@ assert {
     else => false
   }
 }
-assert { deep.sent.length == 2 and deep.answer(2, "null").version == 2 }
+assert { deep.sent.length == 2 and deep.answer(2, hostReply(null)).version == 2 }
 
 # A page whose whole view is another's says its version on that.
 type Whole implements Component[At!] {

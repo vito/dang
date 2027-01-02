@@ -9,14 +9,17 @@ union Msg = Loaded | Failed
 load: String! emits Cmd[Msg!]! {
   emit fetch(serverName rescue {
     e: Error! => raise e
-  }).map { n => Loaded(n) }
-  emit fetch(serverName).map { n => Loaded(n) }.rescuing { e => Failed(e.message) }
+  }).map { n => Loaded(n) }.attempt(onSuccess: { m => m }, onError: { e => Failed(e.message) })
+  emit fetch(serverName).map { n => Loaded(n) }.attempt(
+    onSuccess: { value => value },
+    onError: { e => Failed(e.message) },
+  )
   "loading"
 }
 
 change: String! emits Cmd[Msg!]! {
   emit send(Mutation.removeUser(name: "a") rescue {
     e: Error! => raise e
-  }).map { ok => Loaded("a") }
+  }).map { ok => Loaded("a") }.attempt(onSuccess: { m => m }, onError: { e => Failed(e.message) })
   "changing"
 }

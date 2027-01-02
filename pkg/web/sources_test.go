@@ -75,15 +75,15 @@ type App implements Subscribing[Msg!] {
             if (e.data == "join") { topics += ["A"] }
             if (e.data == "finish") {
               topics = []
-              emit saveItem("final", "${h.panel}")
+              emit saveItem("final", "${h.panel}").discard
             }
             if (e.data != "skip") { cursor = e.id }
-            if (e.data == "save") { emit saveItem("note", e.id ?? "") }
+            if (e.data == "save") { emit saveItem("note", e.id ?? "").discard }
             e.data
           }
           l: SourceLost! => "lost"
           e: SourceEnded! => {
-            emit saveItem("ended", "${h.panel}")
+            emit saveItem("ended", "${h.panel}").discard
             "ended"
           }
         }
@@ -167,7 +167,7 @@ type Pair implements Subscribing[Msg!] {
         case (h.signal) {
           o: SourceOpened! => {
             if (o.from == null) {
-              emit hostCommand("./feed.mjs", "snapshot", {{}}) { r => Got(h.panel, r :: String!) }
+              emit hostCommand("./feed.mjs", "snapshot", {{}}) { r => Got(h.panel, r :: String!) }.attempt(onSuccess: { m => m }, onError: { e => raise e })
             }
           }
           else => {}

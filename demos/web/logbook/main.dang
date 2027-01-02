@@ -89,7 +89,12 @@ type Logbook implements Component[Msg!] {
   update(msg: Msg!): Logbook! {
     case (msg) {
       s: Start! => {
-        emit Page.here.map { h => Arrived(h) }
+        emit Page.here.attempt(
+          onSuccess: Arrived,
+          onError: { e =>
+            NotListed(attempt, e.message)
+          },
+        )
         emit History.begin
       }
       a: Arrived! => {
@@ -107,9 +112,12 @@ type Logbook implements Component[Msg!] {
           looking = false
           listing = l.listing
           # The address may name a row, which the browser looked for too early.
-          emit Page.reveal.map { went => Done }.rescuing { e =>
-            Missed("The sighting this address names isn't here.")
-          }
+          emit Page.reveal.attempt(
+            onSuccess: { Done },
+            onError: { e =>
+              Missed("The sighting this address names isn't here.")
+            },
+          )
         }
       }
       n: NotListed! => {
@@ -168,9 +176,12 @@ type Logbook implements Component[Msg!] {
     notice = ""
     let n = attempt
     let query: Map[[String!]!]! = if (place == "") { [:] } else { ["place": [place]] }
-    emit HTTP.get("/api/sightings", query: query).map { res => read(n, res) }.rescuing { e =>
-      NotListed(n, e.message)
-    }
+    emit HTTP.get("/api/sightings", query: query).map { res => read(n, res) }.attempt(
+      onSuccess: { value => value },
+      onError: { e =>
+        NotListed(n, e.message)
+      },
+    )
     self
   }
 
@@ -185,20 +196,23 @@ type Logbook implements Component[Msg!] {
     above = false
     at = i
     let n = opening
-    emit Layout.focusLeaves("#sort").map { left => if (left) { Left(n) } else { Done } }
+    emit Layout.focusLeaves("#sort").attempt(
+      onSuccess: { left => if (left) { Left(n) } else { Done } },
+      onError: { e => Done },
+    )
     emit placing(n)
     self
   }
 
   let moveTo(i: Int!): Logbook! emits Cmd[Msg!]! {
     at = (i + orders.length) % orders.length
-    emit Layout.focusOn("#sort-${orders[at]!.id}").map { s => Done }.rescuing { e => Done }
+    emit Layout.focusOn("#sort-${orders[at]!.id}").discard
     self
   }
 
   let close: Logbook! emits Cmd[Msg!]! {
     open = false
-    emit Layout.focusOn("#sort-button").map { s => Done }.rescuing { e => Done }
+    emit Layout.focusOn("#sort-button").discard
     self
   }
 
@@ -216,13 +230,19 @@ type Logbook implements Component[Msg!] {
     let n = sorting
     let query = here.query.merge(["sort": [orders[i]!.id]])
     let to = URL("").withQuery(query).withFragment(address.fragment ?? here.fragment)
-    emit History.replace(to.string).map { a => Sorted(n, a) }.rescuing { e =>
-      NotSorted(n, e.message)
-    }
+    emit History.replace(to.string).attempt(
+      onSuccess: { a => Sorted(n, a) },
+      onError: { e =>
+        NotSorted(n, e.message)
+      },
+    )
     if (pinned != null) {
-      emit Layout.bringIntoView("#sighting-${pinned}").map { b => Done }.rescuing { e =>
-        Missed("The pinned sighting isn't in this list.")
-      }
+      emit Layout.bringIntoView("#sighting-${pinned}").attempt(
+        onSuccess: { Done },
+        onError: { e =>
+          Missed("The pinned sighting isn't in this list.")
+        },
+      )
     }
     closed
   }
@@ -345,7 +365,7 @@ let placing(opening: Int!): Cmd[Msg!]! {
     Layout.measure("#sort-menu").map { b =>
       Placed(opening, b.y + b.height > v.height and b.y > v.height - b.y)
     }
-  }.rescuing { e => Done }
+  }.attempt(onSuccess: { value => value }, onError: { e => Done })
 }
 
 """

@@ -1262,7 +1262,7 @@
     return "<!DOCTYPE html><html lang=\"en\"><head><meta charset=\"utf-8\">" +
       "<style>" + appAssets.style + APP_FRAME_STYLE + "</style>" +
       inlineScript(frameShim(store)) +
-      "</head><body><div id=\"app\" data-visitor=\"demo\" data-commands=\"" + escapeAttr(res.commands) + "\">" +
+      "</head><body><div id=\"app\" data-visitor=\"demo\" data-initial-version=\"" + res.version + "\" data-commands=\"" + escapeAttr(res.commands) + "\">" +
       res.html + "</div>" + inlineScript(appAssets.client) + "</body></html>";
   }
 
@@ -1396,7 +1396,7 @@
           showErrors();
         }
         if (res.commands === undefined) return { status: 204, body: null };
-        return { status: 200, body: JSON.stringify({ html: res.html, commands: JSON.parse(res.commands) }) };
+        return { status: 200, body: JSON.stringify({ html: res.html, version: res.version, commands: JSON.parse(res.commands), unchanged: res.unchanged, reports: JSON.parse(res.reports) }) };
       }
       appError = "Runtime error: " + res.error;
       showErrors();

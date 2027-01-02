@@ -30,9 +30,9 @@ Mutation.addUser(name: "x").{{name}}
 		"this mutation is never sent: its value is dropped here; " + fmt.Sprintf(asScript, "a mutation only describes a change"),
 	}
 	module := []string{
-		"= hint: on the web target this is a query, not its data: nothing is sent until a host fetches it, so return the query or pass it on, and compute with its data where it is fetched (a web app imports Web and emits `fetch(...)`)",
-		"GraphQL.run is unavailable on the web target: it sends a query from where the program runs and waits for the response, and here a host sends the queries. Return the query, or pass it on, for the host to send (a web app imports Web and emits `fetch(...)`)",
-		"this mutation is never sent: its value is dropped here; on the web target a mutation only describes a change: return it, or pass it on, for the host to send (a web app imports Web and emits `send(...)`)",
+		"= hint: on the web target this is a query, not its data: nothing is sent until a host fetches it, so return the query or pass it on, and compute with its data where it is fetched (a web app imports Web and emits `fetch(...).result { r => ... }`)",
+		"GraphQL.run is unavailable on the web target: it sends a query from where the program runs and waits for the response, and here a host sends the queries. Return the query, or pass it on, for the host to send (a web app imports Web and emits `fetch(...).result { r => ... }`)",
+		"this mutation is never sent: its value is dropped here; on the web target a mutation only describes a change: return it, or pass it on, for the host to send (a web app imports Web and emits `send(...).result { r => ... }`)",
 	}
 
 	files := mutationFiles("web", code)

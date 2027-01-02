@@ -39,10 +39,10 @@ type Measure implements Component[Msg!] {
   """
   measuring: Cmd[Msg!]! {
     let letters = text.length
-    Layout
-      .measure("#box")
-      .map { b => Measured(letters, b) }
-      .rescuing { e => Failed(e.message) }
+    Layout.measure("#box").attempt(
+      onSuccess: { b => Measured(letters, b) },
+      onError: { e => Failed(e.message) },
+    )
   }
 
   view: View[Msg!]! {

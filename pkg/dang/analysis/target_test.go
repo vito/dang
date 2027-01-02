@@ -14,7 +14,7 @@ import (
 
 // The hint of names.dang, which imports no Web: main.dang's import of it
 // isn't names.dang's.
-const queryAsDataHint = "on the web target this is a query, not its data: nothing is sent until a host fetches it, so return the query or pass it on, and compute with its data where it is fetched (a web app imports Web and emits `fetch(...)`)"
+const queryAsDataHint = "on the web target this is a query, not its data: nothing is sent until a host fetches it, so return the query or pass it on, and compute with its data where it is fetched (a web app imports Web and emits `fetch(...).result { r => ... }`)"
 
 // A directory is analysed for the target it declares: on the web target a
 // GraphQL expression is a query, and using one as its data is a type error
@@ -25,7 +25,7 @@ func TestDiagnosticsOnTheWebTarget(t *testing.T) {
 	require.NoError(t, err)
 	files := map[string]string{
 		"app/main.dang": "import Web\nimport Test\n\nfragment Named on User {{name}}\n\n" +
-			"pub load: Cmd[[Named!]!]! { query { users.{{...Named}} } }\n\nlet app = true\n",
+			"pub load: Task[[Named!]!]! { query { users.{{...Named}} } }\n\nlet app = true\n",
 		"app/names.dang": "import Test\n\npub names = users.{{name}}.map { u => u.name }\n",
 	}
 	imports := []dang.ImportConfig{{Name: "Test", Schema: schema}}

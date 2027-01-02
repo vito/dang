@@ -3,7 +3,7 @@ import Test
 import Web
 
 # A search over the test suite's GraphQL server (tests/gqlserver), querying
-# it with Web's query commands, Queries as data: on a server, the server
+# it with Web's query tasks, Queries as data: on a server, the server
 # sends them; in a browser, the page posts them to its host, which holds the
 # credentials.
 type Hit {
@@ -14,11 +14,13 @@ type Hit {
 union Msg {
   Load
   Loaded { greeting: String!; users: Int!; team: String! }
+  LoadFailed { message: String! }
   Draft { text: String! }
   Search
   Found { total: Int!; hits: [Hit!]! }
   More
   Page { titles: [String!]!; cursor: String; more: Boolean! }
+  PageFailed { message: String! }
   # Asks for a field the server always fails, to show the error path.
   Break
   Failed { message: String! }
@@ -45,7 +47,10 @@ type Finder implements Component[Msg!] {
   titles: [String!]! = []
   cursor: String = null
   hasMore: Boolean! = true
+  paging: Boolean! = false
   error: String = null
+  loadError: String = null
+  pageError: String = null
 
   update(msg: Msg!): Finder! {
     case (msg) {
@@ -65,12 +70,14 @@ type Finder implements Component[Msg!] {
             }
             Loaded(greet(r.greeting), r.greeting.info.users, team)
           }
-        }
+        }.attempt(onSuccess: { value => value }, onError: { e => LoadFailed(e.message) })
       }
+      f: LoadFailed! => { loadError = f.message }
       l: Loaded! => {
+        loadError = null
         greeting = l.greeting
         team = l.team
-        emit nextPage
+        return nextPage
       }
       d: Draft! => { draft = d.text }
       s: Search! => {
@@ -96,25 +103,31 @@ type Finder implements Component[Msg!] {
               }
             },
           )
-        }.rescuing { e => Failed(e.message) }
+        }.attempt(onSuccess: { value => value }, onError: { e => Failed(e.message) })
       }
       f: Found! => {
         busy = false
         total = f.total
         hits = f.hits
       }
-      m: More! => { emit nextPage }
+      m: More! => return nextPage
+      f: PageFailed! => {
+        paging = false
+        pageError = f.message
+      }
       p: Page! => {
+        paging = false
+        pageError = null
         titles += p.titles
         cursor = p.cursor
         hasMore = p.more
       }
       b: Break! => {
         busy = true
-        # The second query fails: the chain's rescuing makes the message.
+        # The second query fails: the chain's error handler makes the message.
         emit query { secondaryUser.{{id}} }.andThen { u =>
           query { user(id: u.id).{{alwaysFails}} }.map { r => Found(0, []) }
-        }.rescuing { e => Failed(e.message) }
+        }.attempt(onSuccess: { value => value }, onError: { e => Failed(e.message) })
       }
       f: Failed! => {
         busy = false
@@ -124,21 +137,25 @@ type Finder implements Component[Msg!] {
     self
   }
 
-  # The primary user's next page of posts, after the cursor.
-  let nextPage: Cmd[Msg!]! {
-    query {
+  # Both the greeting and a click can ask for the same page before the
+  # disabled button is shown. Allow only one request for this cursor.
+  let nextPage: Finder! emits Cmd[Msg!]! {
+    if (paging or !hasMore) { return self }
+    paging = true
+    emit query {
       primaryUser.posts(first: 1, after: cursor).{{
         posts.{{title}},
         pageInfo.{{hasNextPage, endCursor}}
       }}
     }.map { r =>
       Page(r.posts.map { p => p.title }, r.pageInfo.endCursor, r.pageInfo.hasNextPage)
-    }
+    }.attempt(onSuccess: { value => value }, onError: { e => PageFailed(e.message) })
+    self
   }
 
   view: View[Msg!]! {
     section(class: "search") {[
-      h1(greeting),
+      h1(if (loadError != null) { "Greeting failed: ${loadError}" } else { greeting }),
       form(onSubmit: Search) {[
         input(value: draft, placeholder: "Search users and posts", onInput: { v => Draft(v) }),
         button("Search", disabled: busy),
@@ -155,9 +172,9 @@ type Finder implements Component[Msg!] {
         class: if (error != null) { "error" } else { null },
       ),
       ul(class: "hits") { hits.map { h => li("${h.kind}: ${h.label}") } },
-      h2("Posts"),
+      h2(if (pageError != null) { "Posts: ${pageError}" } else { "Posts" }),
       ul(class: "posts") { titles.map { t => li(t) } },
-      button("More", disabled: !hasMore, onClick: More),
+      button("More", disabled: paging or !hasMore, onClick: More),
       p(team, class: "team"),
     ]}
   }

@@ -16,13 +16,13 @@ type Created { id: String! }
 type Refusal { reason: String! }
 
 # The requests, each to a path of its own: what is typed only fills them in.
-let fetching(places: String!): Cmd[Response!]! {
+let fetching(places: String!): Task[Response!]! {
   let named = places.split(",").map { p => p.trimSpace }.reject { p => p == "" }
   HTTP.get("/api/sightings", query: ["place": named])
 }
 
 # The service gets these three, whatever else a draft may come to hold.
-let posting(key: String!, species: String!, place: String!): Cmd[Response!]! {
+let posting(key: String!, species: String!, place: String!): Task[Response!]! {
   HTTP.post("/api/sightings", bodyJson: JSON.encode({{key, species, place}}))
 }
 
@@ -36,8 +36,7 @@ union Msg {
   Save
   StopWaiting
   # What came of a read, by the number of the attempt.
-  Listed { attempt: Int!; listing: Listing! }
-  NotListed { attempt: Int!; why: String! }
+  Read { attempt: Int!; outcome: Result[Listing!]! }
   # What came of a write, by the number of the submission. Only the service's own
   # word is that it saved it. It is refused if the service says so, or nothing was
   # sent. Unsure is anything else.
@@ -78,16 +77,12 @@ type Sightings implements Component[Msg!] {
         return look
       }
       r: Retry! => return look
-      l: Listed! => {
-        if (l.attempt == attempt) {
-          looking = false
-          shown = Shown(applied, l.listing)
-        }
-      }
-      n: NotListed! => {
-        if (n.attempt == attempt) {
-          looking = false
-          problem = n.why
+      r: Read! => {
+        if (r.attempt != attempt) { return self }
+        looking = false
+        case (r.outcome) {
+          ok: Ok[Listing!]! => { shown = Shown(applied, ok.value) }
+          err: Err! => { problem = why(err.error) }
         }
       }
 
@@ -101,9 +96,12 @@ type Sightings implements Component[Msg!] {
         let n = submission
         emit posting(UUID.v4, sent.species, sent.place)
           .map { res => written(n, res) }
-          .rescuing { e =>
-            if (unsent(e)) { Refused(n, why(e)) } else { Unsure(n, why(e)) }
-          }
+          .attempt(
+            onSuccess: { m => m },
+            onError: { e =>
+              if (unsent(e)) { Refused(n, why(e)) } else { Unsure(n, why(e)) }
+            },
+          )
       }
       s: Saved! => {
         if (s.submission == submission) {
@@ -140,9 +138,7 @@ type Sightings implements Component[Msg!] {
     looking = true
     problem = ""
     let n = attempt
-    emit fetching(applied).map { res => read(n, res) }.rescuing { e =>
-      NotListed(n, why(e))
-    }
+    emit fetching(applied).map { res => read(res) }.result { r => Read(n, r) }
     self
   }
 
@@ -224,13 +220,16 @@ let at(places: String!): String! {
 }
 
 # What a read's response says, by its status first: only a 200 holds a listing.
-let read(attempt: Int!, res: Response!): Msg! {
-  if (res.status == 200) {
-    let listing: Listing! = JSON.decode(res.body)
-    Listed(attempt, listing)
-  } else {
-    NotListed(attempt, "the service answered ${res.status} ${res.statusText}".trimSpace)
+type BadStatus implements Error { message: String!; status: Int! }
+
+let read(res: Response!): Listing! {
+  if (res.status != 200) {
+    raise BadStatus(
+      "the service answered ${res.status} ${res.statusText}".trimSpace,
+      res.status,
+    )
   }
+  JSON.decode(res.body)
 }
 
 # What a write's response says: a 500, say, may come of one that was saved.
@@ -260,6 +259,7 @@ let unsent(e: Error!): Boolean! {
 let why(e: Error!): String! {
   case (e) {
     h: HostError! => h.message
+    s: BadStatus! => s.message
     else => "the service's answer can't be read (${e.message})"
   }
 }

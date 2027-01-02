@@ -23,18 +23,24 @@ type App implements Component[String!] {
 let app = start(App)
 
 expression(msg: String!): String! emits Cmd[String!]! {
-  emit fetch(users.{{name}}).map { us => us[0]!.name }
+  emit fetch(users.{{name}}).map { us => us[0]!.name }.attempt(
+    onSuccess: { s => s },
+    onError: { e => e.message },
+  )
   msg
 }
 
 block(msg: String!): String! emits Cmd[String!]! {
-  emit query { users.{{name}} }.map { us => us[0]!.name }
+  emit query { users.{{name}} }.map { us => us[0]!.name }.attempt(
+    onSuccess: { s => s },
+    onError: { e => e.message },
+  )
   msg
 }
 
 held(msg: String!): String! emits Cmd[String!]! {
   let q = user(name: msg).{{name}}
-  emit fetch(q).map { u => u!.name }
+  emit fetch(q).map { u => u!.name }.attempt(onSuccess: { s => s }, onError: { e => e.message })
   msg
 }
 
@@ -43,17 +49,23 @@ let named(name: String!): GraphQL.Query[{{name: String!}}]! {
 }
 
 ofAFunction(msg: String!): String! emits Cmd[String!]! {
-  emit fetch(named(msg)).map { u => u!.name }
+  emit fetch(named(msg)).map { u => u!.name }.attempt(onSuccess: { s => s }, onError: { e => e.message })
   msg
 }
 
 leaf(msg: String!): String! emits Cmd[String!]! {
-  emit fetch(serverName).map { s => s }
+  emit fetch(serverName).map { s => s }.attempt(onSuccess: { s => s }, onError: { e => e.message })
   msg
 }
 
 library(msg: String!): String! emits Cmd[String!]! {
-  emit fetch(Users.usersQuery).map { us => us[0]!.name }
-  emit fetch(userQuery(msg)).map { u => shout(u!.name) }
+  emit fetch(Users.usersQuery).map { us => us[0]!.name }.attempt(
+    onSuccess: { s => s },
+    onError: { e => e.message },
+  )
+  emit fetch(userQuery(msg)).map { u => shout(u!.name) }.attempt(
+    onSuccess: { s => s },
+    onError: { e => e.message },
+  )
   msg
 }

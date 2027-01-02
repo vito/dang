@@ -9,7 +9,7 @@ type App implements Component[String!] {
   names: [String!]! = []
 
   update(msg: String!): App! {
-    let c = fetch(serverName).map { s => s }
+    let c = fetch(serverName).attempt(onSuccess: { s => s }, onError: { e => e.message })
     c.args = Mutation.removeUser(name: msg).request
     c.name = "mutation"
     c.module = "storage"

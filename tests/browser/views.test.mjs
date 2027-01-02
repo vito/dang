@@ -109,10 +109,10 @@ type App implements Component[Msg!] {
     case (msg) {
       d: Do! => {
         state = JSON.decode(d.line) :: State!
-        emit saveItem("title", state.title)
+        emit saveItem("title", state.title).discard
         if (state.ticks > 0) { emit after(0, Tick(state.ticks)) }
         if (state.scene == "connecting") {
-          Int.range(0, 20).each { i => emit loadItem("K") { v => Loaded } }
+          Int.range(0, 20).each { i => emit loadItem("K").attempt(onSuccess: { v => Loaded }, onError: { e => raise e }) }
         }
       }
       l: Loaded! => { state.n += 1 }

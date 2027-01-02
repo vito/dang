@@ -317,7 +317,7 @@ them.
 A web app can't wait for a response, so it never runs a query itself: its
 host sends them. In a module declaring `target = "web"` every GraphQL
 expression is a query block, written or not (`users.{{ name }}` there is a
-`GraphQL.Query`, and sends nothing), which Web's `fetch` makes a command
+`GraphQL.Query`, and sends nothing), which Web's `fetch` makes a task
 of, or, when it starts at `Mutation`, a mutation block ([#mutation-blocks]);
 `GraphQL.run` and `GraphQL.send` are unavailable. See
 [#graphql-on-the-web-target].
@@ -437,8 +437,10 @@ GraphQL.send(touch).id
 
 Ordinary mutations are sent where they are called. A web app never runs
 one: in a module declaring `target = "web"` an expression that starts at
-`Mutation` is a mutation block, written or not, which Web's `send` makes a
-command of, and the app's host sends once. See [#web-mutations].
+`Mutation` is a mutation block, written or not. Web's `send(m)` and
+`mutate { … }` make a task. Use `attempt`, `result` or `discard` to make a
+command and emit it. The host sends the mutation once per emitted command.
+See [#web-mutations].
 
 > Laziness: GraphQL field access in Dang is lazy. A `GraphQLValue` accumulates a query chain (`.field`, `.{{...}}` selections, args); no request is sent until the value is **forced** — i.e. materialized at an expected-type boundary (assertion, `print`, assignment to a typed field, indexing into a result, etc.). Forcing runs the built-up selection as a single `Execute` against the endpoint. This is the desugaring that makes `user.{{ name, posts.{{ title }} }}` one round-trip. Two exceptions send a small query early: a handle that may be `null` is checked when it escapes the chain (see [#nullable-object-fields]), and `case` asks for the concrete type of an interface or union value it matches type patterns against (see [#interfaces-unions]). See [#graphql-mutations] for why a mutation's result is never a lazy object. Showing an object handle (`print`, `toString`, interpolation, `List.join`, the REPL) doesn't force it: it renders the lazy query it is, its type and the chain it holds, `<Container: container.from(address: …).withEnv(name: …, value: …)>`. Argument values are never shown, only their names, since any of them could be a secret. Select `.id` for the ID.
 

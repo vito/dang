@@ -8,9 +8,9 @@ import Web
 # tests/browser/page.test.mjs has it for real.
 
 # What looks at the page waits for its view. The address is there before it.
-assert { !Page.here.rendered and Page.reveal.rendered }
-assert { Layout.viewport.rendered and Layout.measure("#a").rendered }
-assert { Layout.focusOn("#a").args == '{"selector":"#a"}' }
+assert { !Page.here.result { r => r }.rendered and Page.reveal.result { r => r }.rendered }
+assert { Layout.viewport.result { r => r }.rendered and Layout.measure("#a").result { r => r }.rendered }
+assert { Layout.focusOn("#a").result { r => r }.args == '{"selector":"#a"}' }
 
 let names(runtime: Runtime[Logbook.Msg!]!): [String!]! {
   runtime.sent.map { s => s.cmd.name }

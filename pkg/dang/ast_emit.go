@@ -34,7 +34,7 @@ func (e *Emit) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.Type
 	return WithInferErrorHandling(e, func() (hm.Type, error) {
 		// The value is expected to be what values of its type constructor
 		// go to here, once a call's callee says what that is: `emit
-		// fetch(q).map { … }.rescuing { … }` going to a Cmd[Msg!] handler
+		// cmd.map { … }.rescuing { … }` going to a Cmd[Msg!] handler
 		// maps to a Msg!.
 		scope := emitScopeFrom(ctx)
 		markInEmit(e.Value)

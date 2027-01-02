@@ -4,7 +4,7 @@ import Web
 # What makes a command a query or a mutation is private to Web: an app
 # can't set it.
 update(msg: String!): String! emits Cmd[String!]! {
-  let c = fetch(serverName)
+  let c = fetch(serverName).attempt(onSuccess: { s => s }, onError: { e => e.message })
   c.request = Mutation.removeUser(name: msg).request
   emit c
   msg

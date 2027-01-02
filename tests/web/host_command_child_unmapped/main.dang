@@ -10,7 +10,10 @@ type FromChild { msg: Sized! }
 
 type Parent implements Component[FromChild!] {
   update(msg: FromChild!): Parent! {
-    let child: Cmd[Sized!]! = Layout.measure("#child").map { b => Sized(b.width) }
+    let child: Cmd[Sized!]! = Layout.measure("#child").attempt(
+      onSuccess: { b => Sized(b.width) },
+      onError: { e => raise e },
+    )
     emit child
     self
   }

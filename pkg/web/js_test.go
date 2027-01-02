@@ -232,9 +232,12 @@ func (h *fakeHost) step(t testing.TB, res response) {
 				b, _ := json.Marshal(v)
 				result = string(b)
 			}
-			h.queue = append(h.queue, func() response { return h.answer(c.ID, result) })
+			h.queue = append(h.queue, func() response { return h.answer(c.ID, `{"value":`+result+`}`) })
 		case "storage.save":
 			h.storage[args.Key] = args.Value
+			fallthrough
+		case "dom.focus":
+			h.queue = append(h.queue, func() response { return h.answer(c.ID, `{"value":true}`) })
 		case "time.now":
 			b, _ := json.Marshal(map[string]any{
 				"time":          time.UnixMilli(h.clock).UTC().Format("2006-01-02T15:04:05.000Z"),
@@ -245,7 +248,6 @@ func (h *fakeHost) step(t testing.TB, res response) {
 			h.timers = append(h.timers, fakeTimer{c.ID, args.MS})
 		case "graphql.query", "graphql.mutation":
 			h.queue = append(h.queue, func() response { return h.perform(c.ID) })
-		case "dom.focus":
 		default:
 			t.Fatalf("unknown command %+v", c)
 		}
