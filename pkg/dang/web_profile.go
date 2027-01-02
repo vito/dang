@@ -65,6 +65,14 @@ func (p *appProfile) imported(i *ImportDecl) {
 	}
 }
 
+// A native type can import a schema into its own body. Reading a root
+// field off the native object doesn't supply a lexical operation source.
+func refuseAppMemberRead(ctx context.Context, at SourceLocatable, name string) {
+	if p := profileOf(ctx); p != nil && !inQueryBlock(ctx) {
+		p.refuse(at, "%s reads GraphQL directly; describe a query on the import and let the host fetch it", name)
+	}
+}
+
 func (p *appProfile) finish(files []*FileBlock, scope TypeScope) error {
 	scheme, ok := scope.LocalSchemeOf("app")
 	if !ok {

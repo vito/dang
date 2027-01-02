@@ -71,6 +71,31 @@ let result = label { s => "safe" }`,
 	}
 }
 
+// A member of a native type can be a GraphQL root, even though neither
+// the receiver nor the result has a GraphQL type. It isn't a query plan.
+func TestAppUnplannedRead(t *testing.T) {
+	schema, err := SchemaFromSDL(`type Query { hello: String! }`, "api.graphqls")
+	require.NoError(t, err)
+	client := &scriptClient{handle: func(context.Context, string) (any, error) {
+		return map[string]any{"hello": "unexpected"}, nil
+	}}
+	ctx := ContextWithImportConfigs(ContextWithTarget(context.Background(), TargetWeb), ImportConfig{Name: "Api", Schema: schema, Client: client})
+	for _, body := range []string{
+		"type T { import Api }\nlet direct = T.hello",
+		"type T { self { import Api } }\nlet direct = T.hello",
+		"type T { import Api }\nlet projection = T.{{hello}}",
+	} {
+		src := body + "\n" + profileApp
+		dir := writeFiles(t, map[string]string{"main.dang": src})
+		require.ErrorContains(t, CheckDir(ctx, dir), "reads GraphQL directly")
+		_, err := LoadDir(ctx, dir, LoadOptions{Eager: true})
+		require.ErrorContains(t, err, "reads GraphQL directly")
+		_, err = CompileJS(ctx, dir, JSOptions{})
+		require.ErrorContains(t, err, "reads GraphQL directly")
+		require.Empty(t, client.sent())
+	}
+}
+
 func TestAppContext(t *testing.T) {
 	ctx := WithStdModuleCache(context.Background(), &sync.Map{})
 	dir := writeFiles(t, map[string]string{"main.dang": profileApp})
