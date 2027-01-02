@@ -178,7 +178,7 @@ func typeBindingFrame(env hm.Env, name string) TypeScope {
 			}
 		case *Type:
 			if _, found := e.LocalNamedType(name); found {
-				return e
+				return e.localTypeOwner()
 			}
 			env = e.Parent
 		case TypeScope:

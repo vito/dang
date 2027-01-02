@@ -797,6 +797,33 @@ func (o *spreadOrigin) argEnv(site hm.Env) hm.Env {
 	return o.fragment.env
 }
 
+// resolveScope checks the path to the declaration environment only when
+// expansion actually reaches an argument. A type can qualify a fragment
+// without providing a runtime namespace. An argument in a nested spread
+// needs the whole path, including the spreads that led to that fragment.
+func (o *spreadOrigin) resolveScope(site hm.Env) error {
+	if o == nil || o.namespaces != nil {
+		return nil
+	}
+	if err := o.outer.resolveScope(site); err != nil {
+		return err
+	}
+	slots := []string{}
+	if s := o.spread; s.Qualifier != "" {
+		env := o.outer.argEnv(site)
+		for _, name := range strings.Split(s.Qualifier, ".") {
+			frame, ok := typeBindingFrame(env, name).(*Type)
+			if !ok || frame.namespaceSlots[name] == "" {
+				return NewInferError(fmt.Errorf("...%s: %s is not an imported namespace for the fragment's arguments", s.Spelling(), name), s)
+			}
+			slots = append(slots, frame.namespaceSlots[name])
+			env, _ = frame.LocalNamedType(name)
+		}
+	}
+	o.namespaces = slots
+	return nil
+}
+
 // scope finds the scope the field's arguments are evaluated in, from the
 // scope the selection is evaluated in: the fragment's declaration's, reached
 // by the names its spreads are written with, as they were resolved.
@@ -836,7 +863,7 @@ func (o *spreadOrigin) scope(ctx context.Context, site ValueScope) (ValueScope, 
 // declaration scope is shared, so the field gets a fork of it, as a `{{ }}`
 // field does of its own.
 func (f *FieldSelection) argScope(ctx context.Context, site ValueScope) (ValueScope, error) {
-	if f.origin == nil {
+	if f.origin == nil || len(f.Args) == 0 {
 		return site, nil
 	}
 	scope, err := f.origin.scope(ctx, site)
@@ -1108,6 +1135,11 @@ func (x *fragmentExpander) field(f *FieldSelection, origin *spreadOrigin) (*Fiel
 	}
 	nf := f
 	if origin != nil {
+		if len(f.Args) > 0 {
+			if err := origin.resolveScope(x.site); err != nil {
+				return nil, false, err
+			}
+		}
 		c := *f
 		c.InferredTypeHolder = InferredTypeHolder{}
 		c.keepCallable = false
@@ -1287,17 +1319,6 @@ func (x *fragmentExpander) spread(s *FragmentSpread, origin *spreadOrigin) ([]*F
 	}
 
 	inner := &spreadOrigin{spread: s, fragment: decl, outer: origin}
-	if s.Qualifier != "" {
-		env := origin.argEnv(x.site)
-		for _, name := range strings.Split(s.Qualifier, ".") {
-			frame, ok := typeBindingFrame(env, name).(*Type)
-			if !ok || frame.Origin().namespaceSlots[name] == "" {
-				return nil, nil, nil, NewInferError(fmt.Errorf("...%s: %s is not an imported namespace", s.Spelling(), name), s)
-			}
-			inner.namespaces = append(inner.namespaces, frame.Origin().namespaceSlots[name])
-			env, _ = frame.LocalNamedType(name)
-		}
-	}
 	x.push(decl)
 	fields, frags, spreads, err := x.items(decl.Selection.sourceItems(), inner)
 	x.pop()

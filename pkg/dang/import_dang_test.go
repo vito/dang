@@ -63,6 +63,66 @@ let hidden: String! = "h"
 	}
 }
 
+func TestQualifiedFragmentScopes(t *testing.T) {
+	program := func(src string) string {
+		return writeFiles(t, map[string]string{
+			"dang.toml": `[imports.Lib]
+path = "lib"`,
+			"lib/lib.dang": `type Post {
+  title: String! = "foo"
+  excerpt(n: Int!): Int! { n }
+}
+let count = 42
+fragment Short on Post {{excerpt(count)}}
+fragment Nested on Post {{...Short}}
+fragment Fields on Post {{title}}
+fragment Names on Post {{...Fields}}`,
+			"main.dang": src,
+		})
+	}
+	ctx := context.Background()
+	// A type can qualify a spread that only supplies fields. JS doesn't
+	// support reading T.Lib as a value, so run that path as a script.
+	dir := program(`type T { import Lib }
+print(T.Lib.Post.{{...T.Lib.Fields}}.title)
+print(T.Lib.Post.{{...T.Lib.Names}}.title)`)
+	require.Equal(t, "foo\nfoo", runMain(ctx, t, dir))
+
+	// With a directly imported receiver the same type-only qualifier
+	// works on both backends, even under a same-named value.
+	dir = program(`import Lib
+type T { import Lib }
+read(T: Int!): String! { Lib.Post.{{...T.Lib.Names}}.title }
+print(read(1))`)
+	require.Equal(t, "foo", runMain(ctx, t, dir))
+	require.Equal(t, "foo\n", runJS(t, filepath.Join(dir, "main.dang")))
+
+	// The nested spread needs a real declaration scope. Don't substitute
+	// a same-named caller binding for the missing runtime namespace.
+	dir = program(`type T { import Lib }
+let count = 1
+print(T.Lib.Post.{{...T.Lib.Nested}}.excerpt)`)
+	path := filepath.Join(dir, "main.dang")
+	require.ErrorContains(t, RunFile(ctx, path, false), "T is not an imported namespace")
+	_, err := CompileJS(ctx, path, JSOptions{})
+	require.ErrorContains(t, err, "T is not an imported namespace")
+
+	// A conditional extension forwards the type's imports. Both forms
+	// of spread must see the library's private count, not either parameter.
+	dir = program(`import Lib
+type T[a] { import Lib; x: a }
+extend type T[Int!] {
+  read: Int! { Lib.Post.{{...Lib.Short}}.excerpt }
+  nested(Lib: Int!, count: Int!): Int! { Post.{{...Lib.Nested}}.excerpt }
+  bare: Int! { Post.{{...Short}}.excerpt }
+}
+print(T(1).read)
+print(T(1).nested(2, 3))
+print(T(1).bare)`)
+	require.Equal(t, "42\n42\n42", runMain(ctx, t, dir))
+	require.Equal(t, "42\n42\n42\n", runJS(t, filepath.Join(dir, "main.dang")))
+}
+
 // Failed checks on fragment fields must not let an import enter the cache.
 func TestFragmentImplementsWithImportCache(t *testing.T) {
 	inherited := `interface Slot[t] {}

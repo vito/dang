@@ -1266,15 +1266,20 @@ func (e *Type) NamedType(name string) (TypeScope, bool) {
 	return nil, false
 }
 
-func (e *Type) LocalNamedType(name string) (TypeScope, bool) {
+// localTypeOwner is the frame that declares the types visible as local
+// here. Instances and extensions both see the original type's declarations.
+func (e *Type) localTypeOwner() *Type {
 	if e.origin != nil {
-		return e.origin.LocalNamedType(name)
+		return e.origin.localTypeOwner()
 	}
 	if e.extends != nil {
-		// A type's extensions see the types its body declares.
-		return e.extends.origin.LocalNamedType(name)
+		return e.extends.origin.localTypeOwner()
 	}
-	t, ok := e.objects[name]
+	return e
+}
+
+func (e *Type) LocalNamedType(name string) (TypeScope, bool) {
+	t, ok := e.localTypeOwner().objects[name]
 	return t, ok
 }
 
