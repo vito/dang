@@ -1,0 +1,15 @@
+import HTML
+import Web
+
+type App implements Component[Int!] {
+  update(msg: Int!): App! { self }
+  view: View[Int!]! { text("checked") }
+}
+
+let made: View[Int!]! = text("outside")
+let r = start(App)
+r.tree = made
+r.app = App
+r.past = [made]
+r.version = 2
+Runtime(App, made)

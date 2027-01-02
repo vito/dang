@@ -39,6 +39,8 @@ let dropped(r: Runtime[Msg!]!): [Int!]! {
 }
 
 let began: Runtime[Msg!]! = start(Rows)
+assert { Runtime(Rows).tree.render == began.tree.render }
+assert { Runtime(Rows, init: Next).html == start(Rows, init: Next).html }
 
 # The last 16 views are remembered, and one from further back is not taken for
 # another.

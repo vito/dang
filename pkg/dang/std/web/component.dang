@@ -117,13 +117,16 @@ A running component: the current one, and the views it rendered, whose
 handlers events go to.
 """
 type Runtime[m] {
-  app: Component[m]!
-  tree: View[m]!
+  app: Component[m]! { current }
+  let current: Component[m]!
+  tree: View[m]! { shown }
+  let shown: View[m]!
 
   """
   The version of tree. A batch of source signals makes one new version.
   """
-  version: Int! = 0
+  version: Int! { revision }
+  let revision: Int! = 0
 
   """
   The views before tree, newest first. A client sends events from the view
@@ -131,7 +134,14 @@ type Runtime[m] {
   handlers are found in that view, not in whatever sits at the same place
   now.
   """
-  past: [View[m]!]! = []
+  past: [View[m]!]! { history }
+  let history: [View[m]!]! = []
+
+  new(app: Component[m]!, init: m? = null) {
+    current = app
+    shown = app.view
+    if (init == null) { wanting } else { step(init!) }
+  }
 
   # The views kept beside past's, however old they get (see keep).
   let kept: [{{version: Int!, view: View[m]!}}!]! = []
@@ -140,17 +150,20 @@ type Runtime[m] {
   The commands the last step emitted, for the host to perform, each with
   the id its answer goes back with (see answer).
   """
-  sent: [Sent[m]!]! = []
+  sent: [Sent[m]!]! { outgoing }
+  let outgoing: [Sent[m]!]! = []
 
   """
   The commands sent that the host is to answer, until it does.
   """
-  pending: [Sent[m]!]! = []
+  pending: [Sent[m]!]! { awaiting }
+  let awaiting: [Sent[m]!]! = []
 
   """
   The id of the next command sent.
   """
-  nextId: Int! = 1
+  nextId: Int! { sequence }
+  let sequence: Int! = 1
 
   """
   The runtime after a DOM event in the view of the given version, at path:
@@ -179,12 +192,12 @@ type Runtime[m] {
     checked: Boolean!,
     key: String!,
   ): Runtime[m]! {
-    completion = null
+    outcome = null
     let e = Event(type, value: value, checked: checked, key: key)
     let h = if (seen == null) { null } else { handlerIn(seen, parsePath(path), e) }
     if (h == null) {
       # The last step's commands were performed already.
-      sent = []
+      outgoing = []
       self
     } else {
       dispatch(h.decode(e))
@@ -212,9 +225,9 @@ type Runtime[m] {
   The runtime after msg: the component updated, and viewed again.
   """
   dispatch(msg: m): Runtime[m]! {
-    past = ([tree] + past).takeFirst(remembered)
+    history = ([tree] + past).takeFirst(remembered)
     let next = step(msg)
-    next.version += 1
+    next.revision += 1
     next
   }
 
@@ -225,15 +238,15 @@ type Runtime[m] {
   nothing.
   """
   answer(id: Int!, result: String!): Runtime[m]! {
-    completion = null
+    outcome = null
     let s = pending.find { s => s.id == id }
     if (s == null) {
-      completion = ""
+      outcome = ""
       # The last step's commands were performed already.
-      sent = []
+      outgoing = []
       self
     } else {
-      pending = pending.reject { p => p.id == id }
+      awaiting = pending.reject { p => p.id == id }
       let c = s.cmd
       let work = c.ignored
       if (work != null) { return finish(work, result) }
@@ -252,22 +265,23 @@ type Runtime[m] {
 
   let follow(following: Cmd[m]!): Runtime[m]! {
     let s = Sent(nextId, hosted(following))
-    sent = [s]
-    if (s.cmd.answers) { pending += [s] }
-    nextId += 1
+    outgoing = [s]
+    if (s.cmd.answers) { awaiting += [s] }
+    sequence += 1
     self
   }
 
   # A completion without a message: empty for success, otherwise a console
   # report. Don't log arguments or error text: either can contain private data.
-  completion: String = null
+  completion: String { outcome }
+  let outcome: String = null
 
   let finish(work: Cmd[Boolean!]!, result: String!): Runtime[m]! {
-    sent = []
-    completion = ""
+    outgoing = []
+    outcome = ""
     let following = advanceIgnored(work, result) rescue {
       e: Error! => {
-        completion = "discarded task failed: ${work.module}.${work.name}"
+        outcome = "discarded task failed: ${work.module}.${work.name}"
         return self
       }
     }
@@ -324,11 +338,11 @@ type Runtime[m] {
   emitted sent.
   """
   step(msg: m): Runtime[m]! {
-    sent = []
-    completion = null
-    faults = []
+    outgoing = []
+    outcome = null
+    failures = []
     let next = advance(msg)
-    next.tree = next.app.view
+    next.shown = next.app.view
     next
   }
 
@@ -337,20 +351,22 @@ type Runtime[m] {
   let advance(msg: m): Runtime[m]! {
     let updated = updating(app, msg)
     let more = updated.cmds.map { c, i => Sent(nextId + i, c) }
-    sent += more
-    pending += more.filter { s => s.cmd.answers }
-    nextId += more.length
-    app = updated.app
+    outgoing += more
+    awaiting += more.filter { s => s.cmd.answers }
+    sequence += more.length
+    current = updated.app
     wanting
   }
 
-  live: [Live[m]!]! = []
-  faults: [String!]! = []
+  live: [Live[m]!]! { active }
+  let active: [Live[m]!]! = []
+  faults: [String!]! { failures }
+  let failures: [String!]! = []
 
   let wanting: Runtime[m]! {
     let wanted = wantedBy(app, live, nextId)
-    live = wanted.live
-    nextId = wanted.nextId
+    active = wanted.live
+    sequence = wanted.nextId
     self
   }
 
@@ -362,9 +378,9 @@ type Runtime[m] {
   """
   deliver(id: Int!, signals: String!): Runtime[m]! {
     let got: [WireSignal!]! = JSON.decode(signals)
-    sent = []
-    completion = null
-    faults = []
+    outgoing = []
+    outcome = null
+    failures = []
     let r = self
     let handled = false
     got.each { w =>
@@ -373,7 +389,7 @@ type Runtime[m] {
         if (w.kind == "ended") {
           # A join earlier in this batch hears this end. A join made
           # while handling the end itself still needs to hear it.
-          r.live = r.live.map { current =>
+          r.active = r.live.map { current =>
             if (current.id == id) {
               current.ended = current.ended ?? WireSignal("ended", data: w.data)
               current.endedThrough = current.joins
@@ -390,9 +406,9 @@ type Runtime[m] {
       }
     }
     if (handled) {
-      r.past = ([tree] + past).takeFirst(remembered)
-      r.tree = r.app.view
-      r.version = version + 1
+      r.history = ([tree] + past).takeFirst(remembered)
+      r.shown = r.app.view
+      r.revision = version + 1
     }
     r
   }
@@ -400,7 +416,7 @@ type Runtime[m] {
   let received(s: Sub[m]!, w: WireSignal!): Runtime[m]! {
     advance(s.receive(w.signal)) rescue {
       e: Error! => {
-        faults += ["${s.module}.${s.name}: ${e.message}"]
+        failures += ["${s.module}.${s.name}: ${e.message}"]
         self
       }
     }
@@ -505,8 +521,7 @@ Starts a component; with init, updated with it first, for the commands it
 starts with (loading what it stored, say), at version 0.
 """
 start[m](app: Component[m]!, init: m = null): Runtime[m]! {
-  let r = Runtime(app, app.view)
-  if (init == null) { r.wanting } else { r.step(init!) }
+  Runtime(app, init)
 }
 
 let parsePath(path: String!): [Int!]! {

@@ -1,0 +1,65 @@
+5 inference errors:
+
+Error 1:
+[1m[31mError:[0m cannot assign to r.tree: tree is a method of Runtime, whose code is the same for every value; to have each value hold its own, declare a field, `tree: View[m]!`, or a block field, `&tree: View[m]!`, for a function
+  [2m[34m--> errors/web_runtime.dang:11:1[0m
+ [2m    |[0m
+ [2m  9 | let made: View[Int!]! = text("outside")[0m
+ [2m 10 | let r = start(App)[0m
+ [2m[34m[1m 11 | [0mr.tree = made
+[2m       [31m^^^^^^^^^^^^^[0m
+ [2m 12 | r.app = App[0m
+ [2m 13 | r.past = [made][0m
+ [2m    |[0m
+
+
+Error 2:
+[1m[31mError:[0m cannot assign to r.app: app is a method of Runtime, whose code is the same for every value; to have each value hold its own, declare a field, `app: Component[m]!`, or a block field, `&app: Component[m]!`, for a function
+  [2m[34m--> errors/web_runtime.dang:12:1[0m
+ [2m    |[0m
+ [2m 10 | let r = start(App)[0m
+ [2m 11 | r.tree = made[0m
+ [2m[34m[1m 12 | [0mr.app = App
+[2m       [31m^^^^^^^^^^^[0m
+ [2m 13 | r.past = [made][0m
+ [2m 14 | r.version = 2[0m
+ [2m    |[0m
+
+
+Error 3:
+[1m[31mError:[0m cannot assign to r.past: past is a method of Runtime, whose code is the same for every value; to have each value hold its own, declare a field, `past: [View[m]!]!`, or a block field, `&past: [View[m]!]!`, for a function
+  [2m[34m--> errors/web_runtime.dang:13:1[0m
+ [2m    |[0m
+ [2m 11 | r.tree = made[0m
+ [2m 12 | r.app = App[0m
+ [2m[34m[1m 13 | [0mr.past = [made]
+[2m       [31m^^^^^^^^^^^^^^^[0m
+ [2m 14 | r.version = 2[0m
+ [2m 15 | Runtime(App, made)[0m
+ [2m    |[0m
+
+
+Error 4:
+[1m[31mError:[0m cannot assign to r.version: version is a method of Runtime, whose code is the same for every value; to have each value hold its own, declare a field, `version: Int!`, or a block field, `&version: Int!`, for a function
+  [2m[34m--> errors/web_runtime.dang:14:1[0m
+ [2m    |[0m
+ [2m 12 | r.app = App[0m
+ [2m 13 | r.past = [made][0m
+ [2m[34m[1m 14 | [0mr.version = 2
+[2m       [31m^^^^^^^^^^^^^[0m
+ [2m 15 | Runtime(App, made)[0m
+ [2m 16 | [0m
+ [2m    |[0m
+
+
+Error 5:
+[1m[31mError:[0m cannot use View[Int!]! as Int!
+  [2m[34m--> errors/web_runtime.dang:15:14[0m
+ [2m    |[0m
+ [2m 13 | r.past = [made][0m
+ [2m 14 | r.version = 2[0m
+ [2m[34m[1m 15 | [0mRuntime(App, made)
+[2m                    [31m^^^^[0m
+ [2m 16 | [0m
+ [2m    |[0m
+
