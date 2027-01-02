@@ -43,6 +43,11 @@ let wrap: String! { write }
 		{"null", label, `text(label(null))`, loss},
 		{"supplied", label, `text(label("ok"))`, ""},
 		{"constructor", ctor, `text(Label.s)`, loss},
+		{"extension", `type Box[a] { val: a }
+extend type Box[Int!] { show: String! { wrap } }`, `text(Box(1).show)`, loss},
+		{"selected extension", `type Box[a] { val: a }
+extend type Box[Int!] { show: String! { wrap } }`, `text(Box(1).{{show}}.show)`, loss},
+		{"unused fragment", `type T { show(s: String!): String! { s } }`, `fragment F on T {{show(wrap)}}; text("ok")`, ""},
 		{"override", ctor, `text(Label("ok").s)`, ""},
 		{"named", both, `text(both(a: &wrap, b: { "ok" }))`, loss},
 		{"relay", both + "\n" + `let pass(&g: String!): String! { both(a: &g, b: { "ok" }) }`, `text(pass { wrap })`, loss},
@@ -76,6 +81,69 @@ let mixed: String! emits Log! { emit Log(1); write }`, `text(mixed handle { l: L
 				require.ErrorContains(t, err, tc.want)
 				require.ErrorContains(t, err, "main.dang:")
 			}
+		})
+	}
+}
+
+func TestAppViewCommandsRequireRuntime(t *testing.T) {
+	src := strings.Replace(profileApp, `text("ok")`, `text(write)`, 1) + `
+let write: String! emits Cmd[Int!]! { emit saveItem("k", "v").discard; "ok" }
+`
+	ctx := WithStdModuleCache(ContextWithTarget(context.Background(), TargetWeb), &sync.Map{})
+	for _, app := range []bool{false, true, false} {
+		code := src
+		if !app {
+			code = strings.Replace(src, "let app = start(App)", "let app = App", 1)
+		}
+		dir := writeFiles(t, map[string]string{"main.dang": code})
+		err := CheckDir(ctx, dir)
+		if app {
+			require.ErrorContains(t, err, "App.view → write")
+		} else {
+			require.NoError(t, err)
+		}
+	}
+}
+
+func TestAppViewCommandBindings(t *testing.T) {
+	const lib = `import Web
+let write: String! emits Cmd[Int!]! { emit saveItem("k", "v").discard; "lost" }
+pub noisy: String! { write }
+pub quiet: String! { "ok" }
+type Row { show(s: String!): String! { s } }
+fragment Line on Row {{show(noisy)}}
+fragment Nested on Row {{...Line}}
+`
+	ctx := WithStdModuleCache(ContextWithTarget(context.Background(), TargetWeb), &sync.Map{})
+	for _, tc := range []struct{ name, view, want string }{
+		{"copy", `import Lib; text(noisy)`, "noisy → write"},
+		{"same cell", `import Lib; quiet = &noisy; import Lib; text(quiet)`, "reassigned function"},
+		{"other cell", `import Lib; noisy = &quiet; text(quiet)`, ""},
+		{"fresh cell", `import Lib; quiet = &noisy; let s = { import Lib; quiet }; text(s)`, ""},
+		{"module", `import Lib; quiet = &noisy; text(Lib.quiet)`, ""},
+		{"fragment", `import Lib; let noisy: String! { "ok" }; text(Row.{{...Lib.Nested}}.show)`, "noisy → write"},
+		{"enum", `import Lib; import HTML; CHECKBOX = HTML.InputType.EMAIL; import HTML; text(toString(CHECKBOX))`, ""},
+		{"provisional", `import Lib; type T { let noisy: String! = "safe"; pub s = noisy }; text(T.s)`, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			src := strings.Replace(profileApp, `text("ok")`, tc.view, 1)
+			root := writeFiles(t, map[string]string{
+				"lib/main.dang": lib,
+				"app/dang.toml": "[imports.Lib]\npath = \"../lib\"\n",
+				"app/main.dang": src,
+			})
+			dir := filepath.Join(root, "app")
+			check := func(err error) {
+				t.Helper()
+				if tc.want == "" {
+					require.NoError(t, err)
+				} else {
+					require.ErrorContains(t, err, tc.want)
+				}
+			}
+			check(CheckDir(ctx, dir))
+			_, err := CompileJS(ctx, dir, JSOptions{Checked: (*CheckedModule).CheckWebApp})
+			check(err)
 		})
 	}
 }

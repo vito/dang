@@ -1765,7 +1765,11 @@ var _ Evaluator = (*Symbol)(nil)
 
 func (s *Symbol) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.Type, error) {
 	return WithInferErrorHandling(s, func() (hm.Type, error) {
-		profileOf(ctx).resetRoute(s)
+		profile := profileOf(ctx)
+		if profile != nil {
+			delete(profile.commands.bindings, s)
+			profile.resetRoute(s)
+		}
 		s.implicit = nil
 		s.localBinding = localBinding{}
 		s.source, s.gqlEntry = nil, nil
@@ -1773,9 +1777,6 @@ func (s *Symbol) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.Ty
 			return nil, err
 		}
 		scheme, status, frame := lookupBinding(env, s.Name)
-		if p := profileOf(ctx); p != nil {
-			p.commands.bind(s, frame, scheme, bodyFrame(ctx))
-		}
 		if status == schemePending {
 			// Its declaration has no type yet. No enum value or import of
 			// that name is what evaluation would read.
@@ -1896,6 +1897,9 @@ func (s *Symbol) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.Ty
 			if err != nil {
 				return nil, err
 			}
+		}
+		if profile != nil {
+			profile.commands.bind(s, frame, scheme, bodyFrame(ctx))
 		}
 		return t, nil
 	})
@@ -3496,6 +3500,7 @@ func (o *ObjectSelection) inferFieldType(ctx context.Context, field *FieldSelect
 			Loc:      field.Loc,
 		}
 		fieldEnv := rec
+		var extension *typeExtension
 		if t, ok := rec.(*Type); ok {
 			// As for `x.name`: see Select.
 			member, err := conditionalMember(t, field.Name)
@@ -3503,6 +3508,7 @@ func (o *ObjectSelection) inferFieldType(ctx context.Context, field *FieldSelect
 				return nil, fieldInferError(err, field)
 			}
 			if member != nil {
+				extension = member.ext
 				rec, fieldEnv = member.receiver, member.scope(field.Name)
 			}
 		}
@@ -3530,6 +3536,16 @@ func (o *ObjectSelection) inferFieldType(ctx context.Context, field *FieldSelect
 		field.receiverType, _ = rec.(*Type)
 		field.keepCallable = symbol.keepCallable
 		field.callSite = symbol.callSite
+		if p := profileOf(ctx); p != nil {
+			// Preserve the resolved read; it isn't in the syntax tree.
+			setIn(&p.commands.reads, field, symbol)
+			if extension != nil {
+				// member.scope is temporary; the method belongs to the extension.
+				b := p.commands.bindings[symbol]
+				b.slot.frame = extension.frame
+				setIn(&p.commands.bindings, symbol, b)
+			}
+		}
 	}
 
 	// Symbol.Infer and FunCall.Infer already account for the invocation

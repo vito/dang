@@ -577,7 +577,9 @@ func routeDirect(ctx context.Context, env hm.Env, key *Type, t hm.Type, node Nod
 	var errs []error
 	noteRowEmit(ctx, node, t)
 	el := emitElem{key: key, typ: t, node: node, env: env}
-	profileOf(ctx).route(node, el, routeEmit(emitScopeFrom(ctx), el, emitReporter(ctx, &errs)))
+	p := profileOf(ctx)
+	p.resetRoute(node)
+	p.route(node, el, routeEmit(emitScopeFrom(ctx), el, emitReporter(ctx, &errs)))
 	if len(errs) > 0 {
 		return errs[0]
 	}

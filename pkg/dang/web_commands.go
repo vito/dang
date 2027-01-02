@@ -21,6 +21,7 @@ type viewFacts struct {
 	imports      []*dangModule
 	routes       map[Node]commandRoute
 	bindings     map[*Symbol]viewBinding
+	reads        map[*FieldSelection]*Symbol
 	initializers map[effTarget]*FieldDecl
 }
 
@@ -43,7 +44,17 @@ type viewBinding struct {
 }
 
 func (v *viewFacts) bind(s *Symbol, frame TypeScope, scheme *hm.Scheme, fr *effFrame) {
-	b := viewBinding{slot: effTarget{declarationFrame(frame, s.Name), s.Name}, scheme: scheme}
+	// A sequential import copies the export. Resolve its initial value
+	// here; writes below still refer to this activation's private slot,
+	// not to the exporting module or the import's other bindings.
+	provider := declarationFrame(frame, s.Name)
+	if imp, ok := s.local.(*ImportDecl); ok {
+		binding, copied := imp.blockBindings[s.Name]
+		if copied && binding.slot == s.slot() && binding.enum == nil {
+			provider = providerFrame(frame, s.Name)
+		}
+	}
+	b := viewBinding{slot: effTarget{provider, s.Name}, scheme: scheme}
 	for ; fr != nil; fr = fr.parent {
 		if !fr.field && !fr.block {
 			b.owner = fr.eff
@@ -68,7 +79,7 @@ type viewCommands struct {
 	scalars       map[*Type]*NewConstructorDecl
 	scalarCalls   map[*hm.FunctionType]*NewConstructorDecl
 	written       map[effTarget]bool
-	locals        map[Node]bool
+	locals        map[localBinding]bool
 	live          map[Node]bool
 	queue         []viewBody
 	demand        map[*Effect]bool
@@ -112,6 +123,7 @@ func (p *appProfile) checkViewCommands(files []*FileBlock) error {
 		viewFacts: viewFacts{
 			routes:       map[Node]commandRoute{},
 			bindings:     map[*Symbol]viewBinding{},
+			reads:        map[*FieldSelection]*Symbol{},
 			initializers: map[effTarget]*FieldDecl{},
 		},
 		funcs:       map[*Effect]*FunctionBase{},
@@ -119,7 +131,7 @@ func (p *appProfile) checkViewCommands(files []*FileBlock) error {
 		scalars:     map[*Type]*NewConstructorDecl{},
 		scalarCalls: map[*hm.FunctionType]*NewConstructorDecl{},
 		written:     map[effTarget]bool{},
-		locals:      map[Node]bool{},
+		locals:      map[localBinding]bool{},
 		live:        map[Node]bool{},
 		demand:      map[*Effect]bool{},
 		waiting:     map[*Effect][]viewBody{},
@@ -127,6 +139,7 @@ func (p *appProfile) checkViewCommands(files []*FileBlock) error {
 	for _, m := range modules {
 		maps.Copy(v.routes, m.commands.routes)
 		maps.Copy(v.bindings, m.commands.bindings)
+		maps.Copy(v.reads, m.commands.reads)
 		maps.Copy(v.initializers, m.commands.initializers)
 	}
 	var roots []*ObjectDecl
@@ -156,17 +169,9 @@ func (p *appProfile) checkViewCommands(files []*FileBlock) error {
 					v.funcs[d.effects.latent] = &d.FunctionBase
 				}
 			case *Reassignment:
-				root := d.Target
-				for {
-					next, ok := pathParent(root)
-					if !ok {
-						break
-					}
-					root = next
-				}
-				if s, ok := pathLink(root).(*Symbol); ok {
+				if s, ok := pathRoot(d.Target).(*Symbol); ok {
 					if s.local != nil {
-						v.locals[s.local] = true
+						v.locals[s.localBinding] = true
 					} else {
 						v.written[v.bindings[s].slot] = true
 					}
@@ -251,11 +256,13 @@ func (v *viewCommands) visit(n Node, path string) bool {
 		case emitInBlock:
 			// Dot application doesn't incur the block's row at its caller.
 			// In particular an enclosing handler need not survive storage.
-			v.unsure(n, path, "no verified handler for Cmd leaving this block")
+			v.unsure(r.at, path, "no verified handler for Cmd leaving this block")
+		case emitInvalid:
+			v.unsure(n, path, "unresolved Cmd route")
 		}
 	}
 	switch x := n.(type) {
-	case *FunDecl, *BlockArg, *NewConstructorDecl, *InterfaceDecl:
+	case *FunDecl, *BlockArg, *NewConstructorDecl, *InterfaceDecl, *FragmentDecl:
 		return false
 	case *ObjectDecl:
 		// Nested declarations run their statics now, not field defaults.
@@ -300,9 +307,31 @@ func (v *viewCommands) visit(n Node, path string) bool {
 			v.unsure(x, path, "indexed function")
 		}
 	case *ObjectSelection:
-		v.unsure(x, path, "selection may invoke methods")
+		// Walk sees the spelling, not what runs. The expanded calls have
+		// already resolved arguments in each spread's declaration scope.
+		v.add(x.Receiver, path)
+		v.selection(x, x.Fields, path)
+		for _, fragment := range x.InlineFragments {
+			v.selection(x, fragment.Fields, path)
+		}
+		return false
 	}
 	return true
+}
+
+func (v *viewCommands) selection(x *ObjectSelection, fields []*FieldSelection, path string) {
+	for _, field := range fields {
+		if call := field.InferredCall; call != nil {
+			v.add(call, path)
+		} else if s := v.reads[field]; s != nil {
+			v.add(s, path)
+		} else {
+			v.unsure(x, path, "unresolved selection of "+field.Name)
+		}
+		if field.Selection != nil {
+			v.add(field.Selection, path)
+		}
+	}
 }
 
 func selectionNamespace(x *Select) *Type {
@@ -342,8 +371,11 @@ func (v *viewCommands) direct(e *Effect, slot effTarget, local Node) bool {
 			return fn != nil && &fn.FunctionBase == f
 		case *ObjectDecl:
 			return d == v.ctors[e]
+		case *ImportDecl:
+			// Compare the provider recorded at this use.
+		default:
+			return false
 		}
-		return false
 	}
 	name := f.declName
 	if d := v.ctors[e]; d != nil {
@@ -375,7 +407,7 @@ func (v *viewCommands) invoke(fun Node, ft *hm.FunctionType, call *FunCall, path
 	switch x := n.(type) {
 	case *Symbol:
 		b := v.bindings[x]
-		if v.locals[x.local] || v.written[b.slot] {
+		if v.locals[x.localBinding] || x.local == nil && v.written[b.slot] {
 			v.unsure(x, path, "reassigned function")
 			return
 		}
@@ -404,7 +436,7 @@ func (v *viewCommands) invoke(fun Node, ft *hm.FunctionType, call *FunCall, path
 		if e != nil && !v.direct(e, effTarget{frame, x.Field.Name}, nil) {
 			var method *FunDecl
 			if x.receiverType != nil {
-				method = x.receiverType.Origin().methods[x.Field.Name]
+				method = x.receiverType.Origin().memberSource(x.Field.Name).methods[x.Field.Name]
 			}
 			if method == nil || &method.FunctionBase != v.funcs[e] {
 				v.unsure(x, path, "stored function")
