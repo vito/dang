@@ -1,0 +1,17 @@
+type Query {
+  user(name: String!): User
+}
+
+type Mutation {
+  rename(to: String!): User
+  add(name: String!): User!
+  birthday(name: String!): Int
+  everyone(status: String!): [User!]
+}
+
+type User {
+  name: String!
+  age: Int
+  friend: User
+  boss: User!
+}

@@ -8,11 +8,10 @@ package dang
 // a field still to call: such a handle is lazy, and each read of it would
 // build a query on the mutation's chain and send the mutation again. So
 // holding one in any way, by binding it, passing it, returning it, storing
-// it or showing it, is a compile error at the end of the expression.
-// Nothing is inferred backwards: the expression alone decides. Where the
-// expression ends is decided by each node as it is inferred: a node reading
-// GraphQL ends it unless a selection or a call goes on from it (see
-// markSelectedThrough, markCalled), and is checked then (checkHeldMutation).
+// it or showing it, is a compile error at the end of the expression, on
+// every target (the web target's planner refuses it first, see
+// query_block.go). Nothing is inferred backwards: the expression alone
+// decides.
 //
 // A `!` that is selected from doesn't end it: `Mutation.f(x)!.id` asserts the
 // object in the request that selects its `id` (see GraphQLValue.assert). A `!`
@@ -85,10 +84,10 @@ func isHeldMutation(err error, _ SourceLocatable) bool {
 
 // checkHeldMutation refuses n, the end of a GraphQL expression whose type
 // is t, when the expression starts at an import's Mutation and n doesn't
-// end it in data. Where GraphQL describes queries and mutations (a query or
-// mutation block) the planner decides instead.
+// end it in data. Where GraphQL describes queries and mutations (the web
+// target, a query or mutation block) the planner decides instead.
 func checkHeldMutation(ctx context.Context, n Node, t hm.Type) error {
-	if inQueryBlock(ctx) || !startsAtMutation(n) {
+	if isWebTarget(ctx) || inQueryBlock(ctx) || !startsAtMutation(n) {
 		return nil
 	}
 	if o, ok := unwrapGrouped(n).(*ObjectSelection); ok {
@@ -109,15 +108,35 @@ func checkHeldMutation(ctx context.Context, n Node, t hm.Type) error {
 	hint := ""
 	if assertedHeld(ctx, n) {
 		// `Mutation.f(…)!` with nothing selected after it.
-		if what == "the result" {
-			what = "the result asserted with `!`"
-		} else {
-			what = "`" + what + "!`"
-		}
-		hint = "select its data after the `!`, `Mutation.f(...)!.{{ ... }}` or `Mutation.f(...)!.id`, which asserts the object in the same request"
+		what, hint = assertedSource(what), assertedHeldHint
 	}
 	return NewInferError(&heldMutationError{hint: hint, msg: fmt.Sprintf(
 		"%s is a %s reached through a mutation, which can't be held: each read of it would send the mutation again", what, t)}, n)
+}
+
+// assertedHeldHint is the hint of a mutation's object asserted with `!` and
+// held, in a script or on the web target: where its data is selected.
+const assertedHeldHint = "select its data after the `!`, `Mutation.f(...)!.{{ ... }}` or `Mutation.f(...)!.id`, which asserts the object in the same request"
+
+// assertedSource is what, the source of an expression, asserted with `!`.
+func assertedSource(what string) string {
+	if what == "the result" {
+		return "the result asserted with `!`"
+	}
+	return "`" + what + "!`"
+}
+
+// assertedHeldOnWeb refuses n, of type t, a mutation's object that a `!`
+// asserts and nothing is selected from, on the web target: as in a script, the
+// hint says to select after the `!`. Any other object held there the planner
+// refuses (see queryBuilder.heldObject).
+func assertedHeldOnWeb(ctx context.Context, n Node, t hm.Type) error {
+	if !assertedHeld(ctx, n) || !startsAtMutation(n) || isGraphQLData(t) || endsAtSchemaLeaf(n) || mutationEntry(n) != nil || fnTypeOf(t) != nil {
+		return nil
+	}
+	return NewInferError(&heldMutationError{msg: fmt.Sprintf(
+		"on the web target a GraphQL object can't be held, and %s is a %s reached through a mutation", assertedSource(shortSource(n, "the result")), t),
+		hint: assertedHeldHint}, n)
 }
 
 // isGraphQLData reports whether a value of type t, read from GraphQL, is

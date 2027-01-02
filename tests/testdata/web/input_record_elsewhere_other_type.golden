@@ -1,0 +1,9 @@
+Error: cannot use {name: String!}! as Test.UpdateUserInput!: its field "name" is String!, the input's String; a record is checked as the input only where it is written as one, so write it there, or with UpdateUserInput(...)
+  --> web/input_record_elsewhere_other_type.dang:7:45
+     |
+   5 | let r = {{name: "a"}}
+   6 | 
+   7 | pub m = Mutation.updateUser(id: "1", input: r).{{name}}
+                                                   ^
+   8 | 
+     |

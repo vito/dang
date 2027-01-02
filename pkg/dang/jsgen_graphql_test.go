@@ -114,7 +114,7 @@ console.log(JSON.stringify(out));
 func runGQLTestJS(t *testing.T, program, answers string, names ...string) string {
 	t.Helper()
 	dir := writeFiles(t, map[string]string{
-		"dang.toml":       "[imports.Test]\nschema = \"schema.graphqls\"\n",
+		"dang.toml":       "target = \"web\"\n\n[imports.Test]\nschema = \"schema.graphqls\"\n",
 		"schema.graphqls": gqlTestSchema,
 		"main.dang":       program,
 	})
@@ -161,10 +161,22 @@ func TestJSGraphQL(t *testing.T) {
 }
 
 // testdata/response_shape asserts what decoding makes of well and wrongly
-// shaped responses. The interpreter runs the same program, so a response is
-// accepted, or refused in the same words, by both.
+// shaped responses. The interpreter runs the same program, as the script it is
+// (TestResponseShape) and here for the web target, so a response is accepted,
+// or refused in the same words, by both.
 func TestJSResponseShape(t *testing.T) {
-	require.Equal(t, "every response decoded as its shape says\n", runJS(t, filepath.Join("testdata", "response_shape", "main.dang")))
+	dir := t.TempDir()
+	require.NoError(t, os.CopyFS(dir, os.DirFS(filepath.Join("testdata", "response_shape"))))
+	config, err := os.ReadFile(filepath.Join(dir, "dang.toml"))
+	require.NoError(t, err)
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "dang.toml"), append([]byte("target = \"web\"\n\n"), config...), 0o644))
+	path := filepath.Join(dir, "main.dang")
+
+	want := "every response decoded as its shape says\n"
+	var out bytes.Buffer
+	require.NoError(t, RunFile(ioctx.StdoutToContext(context.Background(), &out), path, false))
+	require.Equal(t, want, out.String())
+	require.Equal(t, want, runJS(t, path))
 }
 
 // runJS compiles the program at path to JS and runs it, returning what it
@@ -189,7 +201,7 @@ func runJS(t *testing.T, path string) string {
 // another module's import. One of a schema that differs isn't.
 func TestJSSchemaIdentity(t *testing.T) {
 	files := map[string]string{
-		"dang.toml":           "[imports.Test]\nschema = \"schema.graphqls\"\n\n[imports.Lib]\npath = \"lib\"\n",
+		"dang.toml":           "target = \"web\"\n\n[imports.Test]\nschema = \"schema.graphqls\"\n\n[imports.Lib]\npath = \"lib\"\n",
 		"schema.graphqls":     "type Query {\n  color: Color!\n}\n\nenum Color {\n  RED\n  BLUE\n}\n",
 		"lib/dang.toml":       "[imports.Test]\nschema = \"schema.graphqls\"\n",
 		"lib/schema.graphqls": "type Query {\n  color: Color!\n}\n\nenum Color {\n  RED\n  BLUE\n}\n",
@@ -275,7 +287,7 @@ pub hits(response: String!): [String!]! {
 // importing only the schema.
 func TestJSGraphQLImportsPerFile(t *testing.T) {
 	dir := writeFiles(t, map[string]string{
-		"dang.toml":          "[imports.Test]\nschema = \"schema.graphqls\"\n\n[imports.Native]\npath = \"native\"\n",
+		"dang.toml":          "target = \"web\"\n\n[imports.Test]\nschema = \"schema.graphqls\"\n\n[imports.Native]\npath = \"native\"\n",
 		"schema.graphqls":    gqlTestSchema,
 		"native/native.dang": "pub Status: String! = \"native\"\n",
 		"a.dang":             "import Test\n\npub state: String! = toString(Status.DOWN)\n",
@@ -294,22 +306,38 @@ func TestJSGraphQLImportsPerFile(t *testing.T) {
 	require.Equal(t, "DOWN native", strings.TrimSpace(string(out)))
 }
 
-// GraphQL runs only in query blocks under JS.
+// Nothing compiled to JS runs GraphQL: outside a query block too, a GraphQL
+// expression is the query it describes (see implicit_query.go), so code
+// computing with it as a script would doesn't check, and never reaches the
+// backend's own refusal.
 func TestJSGraphQLOutsideQueryBlock(t *testing.T) {
-	for name, src := range map[string]string{
-		"a root leaf":       "pub n: Int! {\n  big\n}\n",
-		"a selection":       "pub n: Int! {\n  users.{{name}}.length\n}\n",
-		"a root selection":  "pub n: Int! {\n  Test.{{ big }}.big\n}\n",
-		"a qualified field": "pub n: Int! {\n  Test.big\n}\n",
+	for name, tc := range map[string]struct{ src, want string }{
+		"a root leaf":       {"pub n: Int! {\n  big\n}\n", "GraphQL.Query[Int!]!"},
+		"a selection":       {"pub n: Int! {\n  users.{{name}}.length\n}\n", `field "length" not found in GraphQL.Query[[{name: String!}!]!]`},
+		"a root selection":  {"pub n: Int! {\n  Test.{{ big }}.big\n}\n", `field "big" not found in GraphQL.Query[{big: Int!}!]`},
+		"a qualified field": {"pub n: Int! {\n  Test.big\n}\n", "GraphQL.Query[Int!]!"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			dir := writeFiles(t, map[string]string{
-				"dang.toml":       "[imports.Test]\nschema = \"schema.graphqls\"\n",
+				"dang.toml":       "target = \"web\"\n\n[imports.Test]\nschema = \"schema.graphqls\"\n",
 				"schema.graphqls": gqlTestSchema,
-				"main.dang":       "import Test\n\n" + src,
+				"main.dang":       "import Test\n\n" + tc.src,
 			})
 			_, err := CompileJS(context.Background(), filepath.Join(dir, "main.dang"), JSOptions{})
-			require.ErrorContains(t, err, errGraphQLNotCompiled.Error())
+			require.ErrorContains(t, err, tc.want)
+			require.ErrorContains(t, err, "on the web target this is a query, not its data")
+			require.NotContains(t, err.Error(), errGraphQLNotCompiled.Error())
 		})
 	}
+
+	// The same expressions as the queries they are.
+	program := "import Test\n\npub hugeDoc: String! { big.document }\npub huge(response: String!): Int! { Test.big.decode(response) }\n\n" +
+		"pub peopleDoc: String! { users.{{name}}.document }\npub people(response: String!): [String!]! {\n  users.{{name}}.decode(response).map { u => u.name }\n}\n"
+	answers := `{
+  "query Query { f0: big }": "{\"data\": {\"f0\": 7}}",
+  "query Query { f0: users { name } }": "{\"data\": {\"f0\": [{\"name\": \"ann\"}]}}"
+}`
+	got := runGQLTestJS(t, program, answers, "huge", "people")
+	require.Contains(t, got, `"huge":7`)
+	require.Contains(t, got, `"people":["ann"]`)
 }

@@ -1,0 +1,7 @@
+import Test
+import Web
+
+let server = serverName
+
+# Held first, and defaulted where it is read, in a file with Web.
+let shown = server ?? "none"

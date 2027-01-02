@@ -373,10 +373,10 @@ func (v *visitor) requestLocked(ctx context.Context, mod *dang.Module, id int) (
 	return s.Val, isQuery, nil
 }
 
-// wirePerform is what the client sends for a query command (Web's fetch):
-// its id. The request is sent from here, where the runtime is, with the
-// app's imports' credentials: the runtime says what it is (app.request), not
-// the client.
+// wirePerform is what the client sends for a query command (Web's fetch)
+// or a mutation command (Web's send): its id. The request is sent from
+// here, where the runtime is, with the app's imports' credentials: the
+// runtime says what it is (app.request), not the client.
 type wirePerform struct {
 	ID int `json:"id"`
 }
@@ -412,9 +412,9 @@ var errPerformed = errors.New("its request was sent already, and is not sent aga
 //
 // A command's request is sent once, whatever is asked again (a page posts an
 // id again when its connection was cut before the reply, and one restored from
-// the browser's cache performs the commands it came with again): the first perform of an id marks
-// it (v.performs) before it lets go of the visitor to send, and any other
-// waits for that one. Once the answer is dispatched, the runtime no longer
+// the browser's cache performs the commands it came with again): the first
+// perform of an id marks it (v.performs) before it lets go of the visitor to
+// send, and any other waits for that one. Once the answer is dispatched, the runtime no longer
 // holds the command, and says so. Where the answer couldn't be dispatched
 // (the message it makes raised, say), the runtime still holds it, and so does
 // v.performs: asking again is an error, not a second request.
@@ -464,9 +464,9 @@ func (v *visitor) perform(ctx context.Context, mod *dang.Module, clients map[str
 	return p.err
 }
 
-// sendQuery sends a query command's request (a Query's request, see Web's
-// fetch), with the client of the import it names, in one request,
-// returning the response.
+// sendQuery sends a query or mutation command's request (a Query's or a
+// Mutation's request, see Web's fetch and send), with the client of the
+// import it names, in one request, returning the response.
 func sendQuery(ctx context.Context, clients map[string]graphql.Client, request string) string {
 	var req struct {
 		graphqlRequest
@@ -580,8 +580,8 @@ func (v *visitor) evalLocked(ctx context.Context, mod *dang.Module, c call) (dan
 }
 
 // eval evaluates src in session. The host sends the app's GraphQL (see
-// perform), so its code may not: what checkSends finds is refused as the app
-// loads, and this holds for anything it can't see.
+// perform), so its code may not: that is refused as the app loads, and this
+// holds for anything the checks there can't see.
 func eval(ctx context.Context, session *dang.Session, src string) (dang.Value, error) {
 	ctx = dang.ContextRefusingGraphQL(ctx, errSendsGraphQL)
 	snippet, err := session.Check(ctx, "", src)

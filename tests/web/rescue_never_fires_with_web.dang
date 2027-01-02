@@ -1,0 +1,22 @@
+import Test
+import Web
+
+type Loaded { name: String! }
+type Failed { reason: String! }
+union Msg = Loaded | Failed
+
+# The warning says how a file with Web handles the failure, as the second does.
+load: String! emits Cmd[Msg!]! {
+  emit fetch(serverName rescue {
+    e: Error! => raise e
+  }).map { n => Loaded(n) }
+  emit fetch(serverName).map { n => Loaded(n) }.rescuing { e => Failed(e.message) }
+  "loading"
+}
+
+change: String! emits Cmd[Msg!]! {
+  emit send(Mutation.removeUser(name: "a") rescue {
+    e: Error! => raise e
+  }).map { ok => Loaded("a") }
+  "changing"
+}

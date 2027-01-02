@@ -1,0 +1,113 @@
+7 inference errors:
+
+Error 1:
+Error: GraphQL.run is unavailable on the web target: it sends a query from where the program runs and waits for the response, and here a host sends the queries. Emit it with Web's fetch (a mutation with Web's send) and compute with the data in .map: `emit fetch(q).map { data => ... }`
+  --> web/advice_with_web/main.dang:9:3
+     |
+   7 | # advised to hand them on instead.
+   8 | ran: [String!]! {
+   9 |   GraphQL.run(GraphQL.query { users.{{name}} }).map { u => u.name }
+         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  10 | }
+  11 | 
+     |
+
+
+Error 2:
+Error: GraphQL.send is unavailable on the web target: it sends a mutation from where the program runs and waits for the response, and here a host sends the mutations. Emit it with Web's send and compute with the data in .map: `emit send(m).map { data => ... }`
+  --> web/advice_with_web/main.dang:13:3
+     |
+  11 | 
+  12 | sent: String! {
+  13 |   GraphQL.send(GraphQL.mutation { Mutation.addUser(name: "x").{{name}} }).name
+         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  14 | }
+  15 | 
+     |
+
+
+Error 3:
+Error: field "map" not found in GraphQL.Query[[{name: String!}!]!]
+  --> web/advice_with_web/main.dang:17:3
+     |
+  15 | 
+  16 | names: [String!]! {
+  17 |   users.{{name}}.map { u => u.name }
+         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  18 | }
+  19 | 
+     |
+     = hint: on the web target this is a query, not its data: nothing is sent until a host fetches it, e.g. `emit fetch(...).map { data => ... }`
+     = docs: https://danglang.org/web-apps#graphql-on-the-web-target
+
+
+Error 4:
+Error: field "name" not found in GraphQL.Mutation[{name: String!}!]
+  --> web/advice_with_web/main.dang:21:3
+     |
+  19 | 
+  20 | added: String! {
+  21 |   Mutation.addUser(name: "x").{{name}}.name
+         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  22 | }
+  23 | 
+     |
+     = hint: on the web target this is a mutation, not its data: nothing is sent until a host performs it, once, e.g. `emit send(...).map { data => ... }`
+     = docs: https://danglang.org/web-apps#web-mutations
+
+
+Error 5:
+2 inference errors:
+
+Error 1:
+Error: this query is never fetched: its value is dropped here; on the web target a query only describes a read: fetch it, `emit fetch(...).map { data => ... }`
+  --> web/advice_with_web/main.dang:25:9
+     |
+  23 | 
+  24 | update(msg: String!): String! {
+  25 |   users.{{name}}
+               ^^^^^^^^
+  26 |   Mutation.addUser(name: msg).{{name}}
+  27 |   msg
+     |
+
+
+Error 2:
+Error: this mutation is never sent: its value is dropped here; on the web target a mutation only describes a change: send it, `emit send(...).map { data => ... }`
+  --> web/advice_with_web/main.dang:26:31
+     |
+  24 | update(msg: String!): String! {
+  25 |   users.{{name}}
+  26 |   Mutation.addUser(name: msg).{{name}}
+                                     ^^^^^^^^
+  27 |   msg
+  28 | }
+     |
+
+
+Error 6:
+Error: field "length" not found in GraphQL.Query[[{name: String!}!]!]
+  --> web/advice_with_web/queries.dang:5:3
+     |
+   3 | # Without Web, a query is handed on, for the host to send.
+   4 | count: Int! {
+   5 |   users.{{name}}.length
+         ^^^^^^^^^^^^^^^^^^^^^
+   6 | }
+   7 | 
+     |
+     = hint: on the web target this is a query, not its data: nothing is sent until a host fetches it, so return the query or pass it on, and compute with its data where it is fetched (a web app imports Web and emits `fetch(...)`)
+     = docs: https://danglang.org/web-apps#graphql-on-the-web-target
+
+
+Error 7:
+Error: GraphQL.run is unavailable on the web target: it sends a query from where the program runs and waits for the response, and here a host sends the queries. Return the query, or pass it on, for the host to send (a web app imports Web and emits `fetch(...)`)
+  --> web/advice_with_web/queries.dang:9:3
+     |
+   7 | 
+   8 | counted: Int! {
+   9 |   GraphQL.run(GraphQL.query { users.{{name}} }).length
+         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  10 | }
+  11 | 
+     |

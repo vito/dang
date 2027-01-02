@@ -1,0 +1,9 @@
+Error: on the web target a GraphQL object can't be held: select its fields, user.{{ ... }}
+  --> web/refused_handle_in_selection.dang:4:16
+     |
+   2 | 
+   3 | # A GraphQL object in a selection, unselected.
+   4 | let q = Test.{{one: user(name: "x")}}
+                      ^^^^^^^^^^^^^^^^^^^^
+   5 | 
+     |

@@ -1,0 +1,7 @@
+import Test
+
+# Indexed.
+update(msg: String!): String! {
+  let first = users.{{name}}[0]
+  msg
+}

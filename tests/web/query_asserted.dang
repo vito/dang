@@ -1,0 +1,4 @@
+import Test
+
+# A `!` on a query's data, which isn't there to assert.
+pub named = user(name: "x").{{name}}!

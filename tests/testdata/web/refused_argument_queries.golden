@@ -1,0 +1,9 @@
+Error: an argument is evaluated where the query is made, so it can't query GraphQL itself: fetch what it needs first, and chain the query on it (see Cmd.andThen)
+  --> web/refused_argument_queries.dang:4:20
+     |
+   2 | 
+   3 | # A query's argument that queries.
+   4 | let q = user(name: serverName).{{name}}
+                          ^^^^^^^^^^
+   5 | 
+     |

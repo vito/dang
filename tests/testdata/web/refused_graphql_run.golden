@@ -1,0 +1,10 @@
+Error: GraphQL.run is unavailable on the web target: it sends a query from where the program runs and waits for the response, and here a host sends the queries. Return the query, or pass it on, for the host to send (a web app imports Web and emits `fetch(...)`)
+  --> web/refused_graphql_run.dang:6:3
+     |
+   4 | # true of it there, none hinting it is a query used as data. GraphQL.run.
+   5 | names: [String!]! {
+   6 |   GraphQL.run(GraphQL.query { users.{{name}} }).map { u => u.name }
+         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   7 | }
+   8 | 
+     |

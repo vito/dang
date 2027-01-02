@@ -14,6 +14,10 @@ import (
 // scope matching a bare identifier. pos is 1-based, with Column counting
 // bytes. Classifying the cursor needs tree-sitter, so where it's missing (see
 // dang.CompletionContextAt) there are never any completions.
+//
+// ctx holds the target the source is checked for (dang.ContextWithTarget
+// with the Analysis's Target): on the web target a receiver that is a
+// GraphQL expression completes as the query it is, not as its data.
 func Complete(ctx context.Context, scope dang.TypeScope, text string, pos Pos) dang.CompletionResult {
 	cc, replaceFrom := dang.CompletionContextAt(text, pos.Line-1, pos.Column-1)
 	if cc == nil || scope == nil {

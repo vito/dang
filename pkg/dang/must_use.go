@@ -3,13 +3,13 @@ package dang
 // Must-use values. A GraphQL.Query, a GraphQL.Mutation and Web's Cmd only
 // describe what something else does: a query is fetched, a mutation sent, a
 // command emitted. Written where its value goes nowhere, one does nothing,
-// and says nothing about it, so that is an error:
+// and says nothing about it, so that is an error, on every target:
 //
 //	Mutation.deleteUser(id: id)              a statement
 //	if (c) { Mutation.deleteUser(id: id) }   the tail of a branch that is one
-//	ids.each { id => fetch(...) }            a block whose result each drops
+//	ids.each { id => send(...) }             a block whose result each drops
 //	let m = Mutation.deleteUser(id: id)      a local nothing reads
-//	fetch(q).map { r => Loaded(r) }          a command not emitted
+//	send(m).map { ok => Gone(id) }           a command not emitted
 //
 // A value goes nowhere when it is a statement: a form of a block other than
 // its last, or a module's top-level statement, except an interactive
@@ -276,7 +276,7 @@ func droppedValue(ctx context.Context, n Node, t hm.Type) error {
 		return nil
 	}
 	by, _ := droppedBy(ctx, n)
-	return reportDropped(ctx, by, droppedError(fmt.Errorf("%s: its value is dropped here%s; %s", neverUsed(kind), droppedWhy(by), useIt(kind)), n))
+	return reportDropped(ctx, by, droppedError(fmt.Errorf("%s: its value is dropped here%s; %s", neverUsed(kind), droppedWhy(by), useIt(ctx, kind, n)), n))
 }
 
 // droppedError is err on n, which says what to do itself: a value dropped
@@ -418,7 +418,7 @@ func unusedLocals(ctx context.Context, forms []Node, types []hm.Type, reads *loc
 		if read {
 			continue
 		}
-		err := droppedError(fmt.Errorf("%s: nothing reads `%s`%s; %s", neverUsed(kind), name, droppedWhy(unless), useIt(kind)), decl)
+		err := droppedError(fmt.Errorf("%s: nothing reads `%s`%s; %s", neverUsed(kind), name, droppedWhy(unless), useIt(ctx, kind, decl)), decl)
 		if err := reportDropped(ctx, unless, err); err != nil {
 			errs = append(errs, err)
 		}
@@ -574,13 +574,33 @@ func neverUsed(kind string) string {
 	return "this query or mutation is never run or sent"
 }
 
-// useIt says what to do with a value of kind: perform it.
-func useIt(kind string) string {
+// useIt says what to do with a value of kind, dropped at n: perform it. On
+// the web target, what performs it depends on where n is (see webAdvice).
+func useIt(ctx context.Context, kind string, n SourceLocatable) string {
 	switch kind {
 	case "command":
 		return "a command does nothing until it is emitted: `emit` it"
 	case "effect":
 		return "it only describes what to do: match which it is with `case`, and `emit` the command, or fetch or send the request"
+	}
+	if isWebTarget(ctx) {
+		describes, web, perform := "it only describes a request", "match which it is with `case`, and `emit fetch(...)` the query, or `emit send(...)` the mutation", "perform"
+		switch kind {
+		case "query":
+			describes, web, perform = "a query only describes a read", "fetch it, `emit fetch(...).map { data => ... }`", "fetch"
+		case "mutation":
+			describes, web, perform = "a mutation only describes a change", "send it, `emit send(...).map { data => ... }`", "send"
+		}
+		switch a := adviceFor(ctx, n); {
+		case a.config != "":
+			return a.asScript(describes)
+		case a.web:
+			return "on the web target " + describes + ": " + web
+		default:
+			return "on the web target " + describes + ": return it, or pass it on, for the host to " + perform + webAside(perform)
+		}
+	}
+	switch kind {
 	case "query":
 		return "a query block only describes a read: run it, `GraphQL.run(...)`"
 	case "mutation":

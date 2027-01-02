@@ -1,0 +1,8 @@
+target = "web"
+
+[imports.Test]
+schema = "../schema.graphqls"
+
+# A library written as a script is: it reads GraphQL where it is called.
+[imports.Users]
+path = "./users"

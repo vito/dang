@@ -1,0 +1,149 @@
+10 inference errors:
+
+Error 1:
+Error: block argument body has type GraphQL.Query[Boolean!]! but expected type Boolean!
+  --> web/query_as_data_in_assert.dang:8:8
+     |
+   6 | let check = &assert
+   7 | 
+   8 | assert { isAdmin }
+              ^^^^^^^^^^^
+   9 | assert { Test.isAdmin }
+  10 | assert { admin }
+     |
+     = hint: on the web target this is a query, not its data: nothing is sent until a host fetches it, so return the query or pass it on, and compute with its data where it is fetched (a web app imports Web and emits `fetch(...)`)
+     = docs: https://danglang.org/web-apps#graphql-on-the-web-target
+
+
+Error 2:
+Error: block argument body has type GraphQL.Query[Boolean!]! but expected type Boolean!
+  --> web/query_as_data_in_assert.dang:9:8
+     |
+   7 | 
+   8 | assert { isAdmin }
+   9 | assert { Test.isAdmin }
+              ^^^^^^^^^^^^^^^^
+  10 | assert { admin }
+  11 | assert { isAdmin == true }
+     |
+     = hint: on the web target this is a query, not its data: nothing is sent until a host fetches it, so return the query or pass it on, and compute with its data where it is fetched (a web app imports Web and emits `fetch(...)`)
+     = docs: https://danglang.org/web-apps#graphql-on-the-web-target
+
+
+Error 3:
+Error: block argument body has type GraphQL.Query[Boolean!]! but expected type Boolean!
+  --> web/query_as_data_in_assert.dang:10:8
+     |
+   8 | assert { isAdmin }
+   9 | assert { Test.isAdmin }
+  10 | assert { admin }
+              ^^^^^^^^^
+  11 | assert { isAdmin == true }
+  12 | check { isAdmin }
+     |
+     = hint: on the web target this is a query, not its data: nothing is sent until a host fetches it, so return the query or pass it on, and compute with its data where it is fetched (a web app imports Web and emits `fetch(...)`)
+     = docs: https://danglang.org/web-apps#graphql-on-the-web-target
+
+
+Error 4:
+Error: cannot compare GraphQL.Query[Boolean!]! with Boolean!: they are unrelated types
+  --> web/query_as_data_in_assert.dang:11:10
+     |
+   9 | assert { Test.isAdmin }
+  10 | assert { admin }
+  11 | assert { isAdmin == true }
+                ^^^^^^^^^^^^^^^
+  12 | check { isAdmin }
+  13 | check { admin }
+     |
+     = hint: on the web target this is a query, not its data: nothing is sent until a host fetches it, so return the query or pass it on, and compute with its data where it is fetched (a web app imports Web and emits `fetch(...)`)
+     = docs: https://danglang.org/web-apps#graphql-on-the-web-target
+
+
+Error 5:
+Error: block argument body has type GraphQL.Query[Boolean!]! but expected type Boolean!
+  --> web/query_as_data_in_assert.dang:12:7
+     |
+  10 | assert { admin }
+  11 | assert { isAdmin == true }
+  12 | check { isAdmin }
+             ^^^^^^^^^^^
+  13 | check { admin }
+  14 | assert {
+     |
+     = hint: on the web target this is a query, not its data: nothing is sent until a host fetches it, so return the query or pass it on, and compute with its data where it is fetched (a web app imports Web and emits `fetch(...)`)
+     = docs: https://danglang.org/web-apps#graphql-on-the-web-target
+
+
+Error 6:
+Error: block argument body has type GraphQL.Query[Boolean!]! but expected type Boolean!
+  --> web/query_as_data_in_assert.dang:13:7
+     |
+  11 | assert { isAdmin == true }
+  12 | check { isAdmin }
+  13 | check { admin }
+             ^^^^^^^^^
+  14 | assert {
+  15 |   if (admin.api == "Test") { continue isAdmin }
+     |
+     = hint: on the web target this is a query, not its data: nothing is sent until a host fetches it, so return the query or pass it on, and compute with its data where it is fetched (a web app imports Web and emits `fetch(...)`)
+     = docs: https://danglang.org/web-apps#graphql-on-the-web-target
+
+
+Error 7:
+Error: continue type mismatch: expected Boolean!, inferred GraphQL.Query[Boolean!]!
+  --> web/query_as_data_in_assert.dang:15:39
+     |
+  13 | check { admin }
+  14 | assert {
+  15 |   if (admin.api == "Test") { continue isAdmin }
+                                             ^^^^^^^
+  16 |   true
+  17 | }
+     |
+     = hint: on the web target this is a query, not its data: nothing is sent until a host fetches it, so return the query or pass it on, and compute with its data where it is fetched (a web app imports Web and emits `fetch(...)`)
+     = docs: https://danglang.org/web-apps#graphql-on-the-web-target
+
+
+Error 8:
+Error: continue type mismatch: expected Boolean!, inferred GraphQL.Query[Boolean!]!
+  --> web/query_as_data_in_assert.dang:19:39
+     |
+  17 | }
+  18 | assert {
+  19 |   if (admin.api == "Test") { continue admin }
+                                             ^^^^^
+  20 |   true
+  21 | }
+     |
+     = hint: on the web target this is a query, not its data: nothing is sent until a host fetches it, so return the query or pass it on, and compute with its data where it is fetched (a web app imports Web and emits `fetch(...)`)
+     = docs: https://danglang.org/web-apps#graphql-on-the-web-target
+
+
+Error 9:
+Error: block argument body has type [GraphQL.Query[Boolean!]!]! but expected type Boolean!
+  --> web/query_as_data_in_assert.dang:22:8
+     |
+  20 |   true
+  21 | }
+  22 | assert { [isAdmin] }
+              ^^^^^^^^^^^^^
+  23 | assert { [admin] }
+  24 | 
+     |
+     = hint: on the web target this is a query, not its data: nothing is sent until a host fetches it, so return the query or pass it on, and compute with its data where it is fetched (a web app imports Web and emits `fetch(...)`)
+     = docs: https://danglang.org/web-apps#graphql-on-the-web-target
+
+
+Error 10:
+Error: block argument body has type [GraphQL.Query[Boolean!]!]! but expected type Boolean!
+  --> web/query_as_data_in_assert.dang:23:8
+     |
+  21 | }
+  22 | assert { [isAdmin] }
+  23 | assert { [admin] }
+              ^^^^^^^^^^^
+  24 | 
+     |
+     = hint: on the web target this is a query, not its data: nothing is sent until a host fetches it, so return the query or pass it on, and compute with its data where it is fetched (a web app imports Web and emits `fetch(...)`)
+     = docs: https://danglang.org/web-apps#graphql-on-the-web-target

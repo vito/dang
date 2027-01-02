@@ -50,8 +50,9 @@ const step = () => {
         timers.push({ id: cmd.id, ms: args.ms });
         break;
       case "graphql.query":
+      case "graphql.mutation":
         queue.push(async (r) => {
-          // Posted to the host's proxy, as the client posts it.
+          // Posted to the host's proxy, as the client posts it, once.
           const res = await fetch(script.graphql + "/graphql/" + encodeURIComponent(args.api), {
             method: "POST",
             headers: { "Content-Type": "application/json" },

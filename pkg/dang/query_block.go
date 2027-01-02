@@ -8,6 +8,9 @@ package dang
 // the document, written when the block is checked, the variables' values,
 // and a decoder of the response. Nothing in such a block runs a query.
 //
+// On the web target a GraphQL expression is a query block with no block
+// written, read by the same planner (see implicit_query.go).
+//
 // A mutation block is the same for a mutation: a block whose value is
 // declared a GraphQL.Mutation, its body selected from the import's Mutation
 // (`Mutation.addUser(name: n).{{id}}`, `Test.Mutation.{{ ... }}`, or a
@@ -67,6 +70,9 @@ type queryPlan struct {
 	shape    *queryShape
 	// data is the data the body describes: the block is a Query of it.
 	data hm.Type
+	// advice, for an implicit block, is what its refusals as data advise
+	// where it is (see webAdvice).
+	advice webAdvice
 }
 
 type queryVar struct {
@@ -98,6 +104,10 @@ type queryShape struct {
 	keys  []string
 	chain []*introspection.Field
 	sel   *ObjectSelection
+	// asserted is how many of the chain's fields, from the first, a `!` in an
+	// implicit mutation says aren't null: up to the last one it is written
+	// on, as what is reached through a null is null.
+	asserted int
 
 	// shapeRecord
 	names []string
@@ -124,20 +134,30 @@ type queryStep struct {
 	path, nonNull string
 }
 
+// typeRef is the GraphQL type decoding holds the i'th field of a root shape's
+// chain to: the schema's, non-null where the shape asserts it.
+func (s *queryShape) typeRef(i int) *introspection.TypeRef {
+	ref := s.chain[i].TypeRef
+	if i < s.asserted && ref.Kind != introspection.TypeKindNonNull {
+		return &introspection.TypeRef{Kind: introspection.TypeKindNonNull, OfType: ref}
+	}
+	return ref
+}
+
 // steps are a root shape's queryStep for each field of its chain before the
 // last. Decoding goes down the chain, each step an object: where a field
 // answers null, the data is null if its type allows it, as the shape's type
 // does then, and raises if not, as anything else there does.
 func (s *queryShape) steps() []queryStep {
 	steps := make([]queryStep, len(s.chain)-1)
-	for i, f := range s.chain[:len(s.chain)-1] {
+	for i := range steps {
 		names := make([]string, i+1)
 		for j, g := range s.chain[:i+1] {
 			names[j] = g.Name
 		}
 		steps[i].path = strings.Join(names, ".")
-		if f.TypeRef.Kind == introspection.TypeKindNonNull {
-			steps[i].nonNull = gqlTypeString(f.TypeRef)
+		if ref := s.typeRef(i); ref.Kind == introspection.TypeKindNonNull {
+			steps[i].nonNull = gqlTypeString(ref)
 		}
 	}
 	return steps
@@ -147,7 +167,7 @@ func (s *queryShape) steps() []queryStep {
 // response to: its last field's. The fields before it are single objects, as
 // a chain doesn't go through a list (see Select.infer).
 func (s *queryShape) ref() *introspection.TypeRef {
-	return s.chain[len(s.chain)-1].TypeRef
+	return s.typeRef(len(s.chain) - 1)
 }
 
 // queryError is a check error in a query block's body.
@@ -158,6 +178,13 @@ func queryError(n SourceLocatable, format string, args ...any) error {
 type queryBuilder struct {
 	plan *queryPlan
 	env  hm.Env
+	// implicit is set for an implicit query block: a GraphQL expression
+	// on the web target (see implicit_query.go). What is refused is the
+	// same, said of the expression rather than of a block.
+	implicit bool
+	// web is set for a block checked for the web target, where a host
+	// performs it: its refusals name Web's commands.
+	web bool
 	// inputs are the import's input object types by name (see inputObject).
 	inputs map[string]*introspection.Type
 	// provisional says the block is inferred only for its type, where its
@@ -169,7 +196,20 @@ type queryBuilder struct {
 // buildQueryPlan checks a query block's body, inferred already, and builds
 // its plan; mutation says the block is a mutation block.
 func buildQueryPlan(ctx context.Context, env hm.Env, body Node, mutation bool) (*queryPlan, error) {
-	return (&queryBuilder{plan: &queryPlan{mutation: mutation}, env: env, provisional: inferringProvisionally(ctx)}).build(body)
+	return newQueryBuilder(ctx, env, mutation).build(body)
+}
+
+// buildImplicitQueryPlan is buildQueryPlan for an implicit query block,
+// whose body is the GraphQL expression n: a mutation block's, when the
+// expression starts at an import's Mutation.
+func buildImplicitQueryPlan(ctx context.Context, env hm.Env, n Node) (*queryPlan, error) {
+	b := newQueryBuilder(ctx, env, startsAtMutation(n))
+	b.implicit = true
+	return b.build(n)
+}
+
+func newQueryBuilder(ctx context.Context, env hm.Env, mutation bool) *queryBuilder {
+	return &queryBuilder{plan: &queryPlan{mutation: mutation}, env: env, web: isWebTarget(ctx), provisional: inferringProvisionally(ctx)}
 }
 
 // startsAtMutation reports whether n, a GraphQL expression, starts at an
@@ -247,12 +287,18 @@ func (b *queryBuilder) rootType(schema *introspection.Schema) string {
 // heldObject is the error of a GraphQL object that is the query's value, or
 // one of its fields': what names it, and the field to select from.
 func (b *queryBuilder) heldObject(n SourceLocatable, name, field string) error {
+	if b.implicit {
+		return queryError(n, "on the web target a GraphQL object can't be held: select its fields, %s.{{ ... }}", field)
+	}
 	return queryError(n, "%s is a GraphQL object, not data: select its fields, %s.{{ ... }}", name, field)
 }
 
 // notFromRoot is the error of GraphQL selected from a value at n, described
 // by what, rather than from a root field of an import.
 func (b *queryBuilder) notFromRoot(n SourceLocatable, what string) error {
+	if b.implicit {
+		return queryError(n, "on the web target a GraphQL object can't be held, and %s holds one: a query starts at a root field of a GraphQL import and selects its data in the same expression", what)
+	}
 	if b.plan.mutation {
 		return queryError(n, "%s is not a field of a GraphQL import's Mutation: a mutation block selects from the import's Mutation", what)
 	}
@@ -262,17 +308,26 @@ func (b *queryBuilder) notFromRoot(n SourceLocatable, what string) error {
 // mutationInQuery is the error of a mutation in a query block: a mutation
 // block describes it.
 func (b *queryBuilder) mutationInQuery(n SourceLocatable) error {
+	if b.web {
+		return queryError(n, "a query block only queries: a mutation is described in a mutation block (GraphQL.mutation { ... }, or Web's mutate { ... }), which is sent once")
+	}
 	return queryError(n, "a query block only queries: a mutation is described in a mutation block (GraphQL.mutation { ... }), which is sent once")
 }
 
 // queryInMutation is the error of a query's root field, name, in a
 // mutation block: a query block describes it.
 func (b *queryBuilder) queryInMutation(n SourceLocatable, name string) error {
+	if b.web {
+		return queryError(n, "a mutation block only mutates: %s is a query's root field, not a field of the import's Mutation, and is described in a query block (GraphQL.query { ... }, or Web's query { ... })", name)
+	}
 	return queryError(n, "a mutation block only mutates: %s is a query's root field, not a field of the import's Mutation, and is described in a query block (GraphQL.query { ... })", name)
 }
 
 // expectedTypeID is the error of an ID that Dang reads as an object.
 func (b *queryBuilder) expectedTypeID(n SourceLocatable, name string) error {
+	if b.implicit {
+		return queryError(n, "%s is an ID that Dang reads as an object (@expectedType): on the web target a %s could only select it as data, which isn't supported yet", name, b.what())
+	}
 	return queryError(n, "%s is an ID that Dang reads as an object (@expectedType): a %s selects it as data only, which isn't supported yet", name, b.block())
 }
 
@@ -289,6 +344,12 @@ func (b *queryBuilder) build(body Node) (*queryPlan, error) {
 	}
 	for _, v := range b.plan.vars {
 		if ref := graphQLRefIn(v.node); ref != nil && !b.provisional {
+			if b.web {
+				if b.plan.mutation {
+					return nil, queryError(ref, "an argument is evaluated where the mutation is made, so it can't read GraphQL itself: fetch what it needs first, and chain the mutation on it (see Cmd.andThen)")
+				}
+				return nil, queryError(ref, "an argument is evaluated where the query is made, so it can't query GraphQL itself: fetch what it needs first, and chain the query on it (see Cmd.andThen)")
+			}
 			if b.plan.mutation {
 				return nil, queryError(ref, "an argument is evaluated where the mutation is made, so it can't read GraphQL itself: fetch what it needs in a query of its own first, and pass the data")
 			}
@@ -300,6 +361,15 @@ func (b *queryBuilder) build(body Node) (*queryPlan, error) {
 	kind, name := b.plan.operation()
 	b.plan.document = queryDocument(kind, name, b.plan.fields, b.plan.vars)
 	return b.plan, nil
+}
+
+// assert asserts the plan's data (see assertImplicitQuery).
+func (p *queryPlan) assert() {
+	if p.shape.kind == shapeRoot {
+		p.shape.asserted = len(p.shape.chain)
+	}
+	p.shape.typ = hm.NonNull(p.shape.typ)
+	p.data = p.shape.typ
 }
 
 // typ is the type of the block's value: a Query of its data, or a Mutation.
@@ -477,6 +547,8 @@ type chainStep struct {
 	node Node
 	name string
 	args Record
+	// asserted says a `!` is written on it (see queryShape.asserted).
+	asserted bool
 }
 
 // chainOf splits n, a chain from an import's root field, into its steps,
@@ -487,6 +559,8 @@ func (b *queryBuilder) chainOf(n Node) (*Type, []chainStep, error) {
 	var steps []chainStep
 	top := n
 	cur := n
+	// asserted says a `!` is written on the step cur is.
+	asserted := false
 	for {
 		var args Record
 		node := cur
@@ -507,7 +581,7 @@ func (b *queryBuilder) chainOf(n Node) (*Type, []chainStep, error) {
 		}
 		switch x := cur.(type) {
 		case *Symbol:
-			steps = append([]chainStep{{node, x.Name, args}}, steps...)
+			steps = append([]chainStep{{node, x.Name, args, asserted}}, steps...)
 			// What the name is bound to decides, not what it is or its
 			// type: a parameter named like a root field holds an object
 			// of its own.
@@ -523,7 +597,8 @@ func (b *queryBuilder) chainOf(n Node) (*Type, []chainStep, error) {
 			}
 			return q, steps, nil
 		case *Select:
-			steps = append([]chainStep{{node, x.Field.Name, args}}, steps...)
+			steps = append([]chainStep{{node, x.Field.Name, args, asserted}}, steps...)
+			asserted = false
 			if q := importQueryRoot(x.Receiver.GetInferredType()); q != nil {
 				if b.plan.mutation {
 					return nil, nil, b.queryInMutation(x, shortSource(x, x.Field.Name))
@@ -531,18 +606,37 @@ func (b *queryBuilder) chainOf(n Node) (*Type, []chainStep, error) {
 				return q, steps, nil
 			}
 			if gqlChainType(x.Receiver.GetInferredType()) == nil {
+				if b.implicit {
+					return nil, nil, b.notFromRoot(x, shortSource(x, "."+x.Field.Name))
+				}
 				return nil, nil, queryError(x, "a %s only describes what to %s, and .%s computes with the data (a %s): compute with it in .map", b.block(), b.verb(), x.Field.Name, FormatType(x.Receiver.GetInferredType()))
 			}
 			cur = unwrapGrouped(x.Receiver)
 		case *NonNullAssert:
+			if b.implicit && !b.plan.mutation {
+				return nil, nil, assertedInQuery(x)
+			}
+			if b.implicit && !x.Callee {
+				// `Mutation.f(x)!.id` on the web target: decoding
+				// asserts f.
+				asserted = true
+				cur = unwrapGrouped(x.Expr)
+				continue
+			}
 			// The data is decoded as the schema says; what reads it
 			// asserts it.
+			if b.web {
+				return nil, nil, queryError(x, "a %s describes a request, and a `!` in it asserts nothing: assert the data where it is read, in .map", b.block())
+			}
 			run := "run"
 			if b.plan.mutation {
 				run = "send"
 			}
 			return nil, nil, queryError(x, "a %s describes a request, and a `!` in it asserts nothing: assert the data where it is read, `GraphQL.%s(...).field!`", b.block(), run)
 		default:
+			if b.implicit {
+				return nil, nil, b.notFromRoot(cur, shortSource(cur, "this"))
+			}
 			if b.plan.mutation {
 				return nil, nil, queryError(cur, "a mutation block selects GraphQL from an import's Mutation")
 			}
@@ -617,6 +711,9 @@ func (b *queryBuilder) rootShape(n Node, chainNode Node, sel *ObjectSelection) (
 			return nil, err
 		}
 		s.chain = append(s.chain, f)
+		if step.asserted {
+			s.asserted = len(s.chain)
+		}
 		named := gqlNamed(f.TypeRef)
 		last := i == len(steps)-1
 		leaf := gqlIsLeaf(schema, named)
@@ -704,9 +801,20 @@ func (b *queryBuilder) checkArgument(f *introspection.Field, p introspection.Inp
 	if handle == "" || isEmptyLiteral(arg) {
 		return nil
 	}
+	what, instead := b.block(), "call "+f.Name+" outside the block"
+	if b.web {
+		// Nothing calls it there, nor holds a handle to call it with.
+		instead = "the web target can't call " + f.Name
+	}
+	if b.implicit {
+		what = b.what()
+	}
 	if len(path) > 1 {
-		return queryError(arg, "a %s's arguments must be data, and a %s.%s may hold a GraphQL handle (%s takes a %s.%s), whatever this one holds: call %s outside the block",
-			b.block(), b.plan.api, gqlNamed(p.TypeRef), strings.Join(path, "."), b.plan.api, handle, f.Name)
+		return queryError(arg, "a %s's arguments must be data, and a %s.%s may hold a GraphQL handle (%s takes a %s.%s), whatever this one holds: %s",
+			what, b.plan.api, gqlNamed(p.TypeRef), strings.Join(path, "."), b.plan.api, handle, instead)
+	}
+	if b.web {
+		return queryError(arg, "a %s's arguments must be data, and %s takes a GraphQL handle, a %s.%s: %s", what, p.Name, b.plan.api, handle, instead)
 	}
 	t := argumentType(arg)
 	if gqlChainType(t) == nil {
@@ -806,6 +914,9 @@ func (b *queryBuilder) selectionSet(w *strings.Builder, n SourceLocatable, schem
 	w.WriteString("__typename")
 	for _, frag := range frags {
 		if len(frag.Fields) == 0 {
+			if b.implicit {
+				return queryError(n, "... on %s selects no fields: on the web target a fragment selects data, as a GraphQL object can't be held", frag.TypeName.Name)
+			}
 			return queryError(n, "... on %s selects no fields: in a %s, a fragment selects data", frag.TypeName.Name, b.block())
 		}
 		name := frag.TypeName.Name
@@ -1168,7 +1279,7 @@ func (n *queryBlockNode) convertRoot(s *queryShape, raw any) (Value, error) {
 	}
 	p, ref := n.plan, s.ref()
 	if s.sel != nil {
-		return s.sel.convertResult(raw, ref, gqlNamed(ref), s.sel.GetInferredType(), p.schema, p.types, nil, s.path())
+		return s.sel.convertResult(raw, ref, gqlNamed(ref), s.typ, p.schema, p.types, nil, s.path())
 	}
 	return graphQLResultToValue(raw, ref, "", p.schema, p.types, nil, s.path())
 }

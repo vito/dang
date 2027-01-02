@@ -85,13 +85,14 @@ func isStdWebType(t *Type, name string) bool {
 	return o.Named == name && m != nil && m.dang != nil && m.dang.std && m.dang.dir == "std/web"
 }
 
-// GraphQLOperation is a query block or a mutation block of a program: a
+// GraphQLOperation is a query block or a mutation block of a program, or on the
+// web target a GraphQL expression, which is one (see implicit_query.go): a
 // GraphQL request it describes, for its host to send.
 type GraphQLOperation struct {
-	// Module is the native Dang module the block is written in, by the name
-	// it is first imported as, or "" for the program itself.
+	// Module is the native Dang module it is written in, by the name it is
+	// first imported as, or "" for the program itself.
 	Module string
-	// Import is the GraphQL import the block selects from, in that module.
+	// Import is the GraphQL import it selects from, in that module.
 	Import string
 	// Document is the request's document, which its arguments, variables,
 	// don't change.
@@ -99,15 +100,26 @@ type GraphQLOperation struct {
 	Mutation bool
 }
 
-// Operations are the query blocks and mutation blocks written in the program
-// and in the native modules it imports, directly or not, whether or not
-// anything calls them: a module's top-level code may, or a function a host's
-// event ends up in, which nothing here can rule out. A GraphQL import that no
-// block selects from is in none of them.
+// Operations are the queries and mutations described in the program and in the
+// native modules it imports, directly or not, in blocks or, on the web target,
+// as GraphQL expressions, whether or not anything calls them: a module's
+// top-level code may, or a function a host's event ends up in, which nothing
+// here can rule out. A GraphQL import that nothing selects from is in none of
+// them.
 func (m *CheckedModule) Operations() []GraphQLOperation {
 	var ops []GraphQLOperation
 	seen := map[GraphQLOperation]bool{}
 	visited := map[*dangModule]bool{}
+	add := func(module string, plan *queryPlan) {
+		if plan == nil {
+			return
+		}
+		op := plan.operationOf(module)
+		if !seen[op] {
+			seen[op] = true
+			ops = append(ops, op)
+		}
+	}
 	var visit func(module string, files []*FileBlock)
 	visit = func(module string, files []*FileBlock) {
 		for _, file := range files {
@@ -119,13 +131,9 @@ func (m *CheckedModule) Operations() []GraphQLOperation {
 						visit(n.Name.Name, n.dangMod.blocks)
 					}
 				case *BlockArg:
-					if n.query != nil {
-						op := n.query.operationOf(module)
-						if !seen[op] {
-							seen[op] = true
-							ops = append(ops, op)
-						}
-					}
+					add(module, n.query)
+				default:
+					add(module, implicitPlanOf(n))
 				}
 				return true
 			})
@@ -135,7 +143,7 @@ func (m *CheckedModule) Operations() []GraphQLOperation {
 	return ops
 }
 
-// operationOf is the operation p describes, in a block of module.
+// operationOf is the operation p describes, in module.
 func (p *queryPlan) operationOf(module string) GraphQLOperation {
 	return GraphQLOperation{Module: module, Import: p.api, Document: p.document, Mutation: p.mutation}
 }

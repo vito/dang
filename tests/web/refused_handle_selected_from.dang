@@ -1,0 +1,6 @@
+import Test
+
+# A query selecting from a GraphQL object a parameter holds.
+let name(u: User!): GraphQL.Query[String!]! {
+  u.name
+}

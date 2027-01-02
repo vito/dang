@@ -1,0 +1,7 @@
+import Users
+
+# A Dang module held as a value.
+update(msg: String!): [String!]! {
+  let u = Users
+  [u.shout(msg)]
+}

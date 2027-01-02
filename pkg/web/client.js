@@ -82,8 +82,8 @@
   // The commands the app emitted (Web's Cmd), [{id, module, name, args}],
   // performed once the view they came with is rendered. A command that
   // answers calls answer(id, result), result JSON text. A query (Web's
-  // fetch) is sent from where the runtime is: query(cmd) sends it. So would
-  // a mutation be, the same way.
+  // fetch) is sent from where the runtime is: query(cmd) sends it. So is a
+  // mutation (Web's send), the same way.
   //
   // Each command is performed once: a runtime hands over the commands of
   // its last step only (an event or an answer that changes nothing hands
@@ -136,6 +136,10 @@
         console.error("unknown command", cmd);
     }
   };
+
+  // What keys this page's posts, for the host to know one made again: a page
+  // opened again from the browser's cache is another, of the same visitor.
+  const page = Math.random().toString(36).slice(2);
 
   let send;
   if (window.Dang) {
@@ -190,11 +194,13 @@
     // sends it on with the import's credentials; the response answers it,
     // or, failing that, a GraphQL error saying why. A mutation's request
     // posts the same way, in one fetch that is never tried again: failing
-    // to hear back answers it with an error, though it may have run.
+    // to hear back answers it with an error, though it may have run. The
+    // browser may post it again by itself, where a connection it used before
+    // is cut: keyed by its command, it is still sent on once.
     const query = (cmd) => {
       const api = JSON.parse(cmd.args).api;
       const failed = (msg) => JSON.stringify({ data: null, errors: [{ message: "GraphQL request to " + api + " failed: " + msg }] });
-      fetch("/graphql/" + encodeURIComponent(api), {
+      fetch("/graphql/" + encodeURIComponent(api) + "?post=" + page + "." + cmd.id, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: cmd.args,
@@ -259,9 +265,6 @@
       }
       return null;
     };
-    // The keys of this page's posts: a page opened again from the browser's
-    // cache is another, of the same visitor.
-    const page = Math.random().toString(36).slice(2);
     let posts = 0;
     const pump = async () => {
       busy = true;

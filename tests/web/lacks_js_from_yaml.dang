@@ -1,0 +1,4 @@
+# fromYAML, YAML's decoding by another name.
+update(msg: String!): [String!]! {
+  fromYAML(msg) :: [String!]!
+}

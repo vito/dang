@@ -1,0 +1,11 @@
+Error: cannot use GraphQL.Mutation[String!]! as String!
+  --> web/mutation_asserted_as_data.dang:4:21
+     |
+   2 | 
+   3 | # Asserted, it is a mutation all the same, not its data.
+   4 | let name: String! = Mutation.rename(from: "a", to: "b")!.name!
+                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   5 | 
+     |
+     = hint: on the web target this is a mutation, not its data: nothing is sent until a host performs it, once, so return the mutation or pass it on, and use its data where it is sent (a web app imports Web and emits `send(...)`)
+     = docs: https://danglang.org/web-apps#web-mutations

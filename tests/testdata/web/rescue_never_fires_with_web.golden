@@ -1,0 +1,20 @@
+Warning: this rescue can never fire: on the web target this only describes a query — nothing is sent inside the rescue; it fails where a host fetches it, and its command's .rescuing handles that: `emit fetch(...).map { data => ... }.rescuing { err => ... }`
+  --> web/rescue_never_fires_with_web.dang:10:14
+     |
+   8 | # The warning says how a file with Web handles the failure, as the second does.
+   9 | load: String! emits Cmd[Msg!]! {
+  10 |   emit fetch(serverName rescue {
+                    ^^^^^^^^^^^^^^^^^^^
+  11 |     e: Error! => raise e
+  12 |   }).map { n => Loaded(n) }
+     |
+Warning: this rescue can never fire: on the web target this only describes a mutation — nothing is sent inside the rescue; it fails where a host performs it, and its command's .rescuing handles that: `emit send(...).map { data => ... }.rescuing { err => ... }`
+  --> web/rescue_never_fires_with_web.dang:18:13
+     |
+  16 | 
+  17 | change: String! emits Cmd[Msg!]! {
+  18 |   emit send(Mutation.removeUser(name: "a") rescue {
+                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  19 |     e: Error! => raise e
+  20 |   }).map { ok => Loaded("a") }
+     |

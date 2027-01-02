@@ -1,0 +1,41 @@
+import Test
+
+# What assert takes of a query or a mutation: a comparison, or the Boolean!
+# decoded from its answer. Neither sends anything, and one that is false raises
+# an AssertionError, which a rescue catches. A script asserts them alike (see
+# TestWebAssertInAScript).
+let admin = GraphQL.query { isAdmin }
+let gone = GraphQL.mutation { Mutation.removeUser(name: "ann") }
+let bobGone = GraphQL.mutation { Mutation.removeUser(name: "bob") }
+let check = &assert
+
+let yes = "{\"data\": {\"f0\": true}}"
+let no = "{\"data\": {\"f0\": false}}"
+
+let outcome(&f: Boolean!): String! {
+  { assert { f }; "passed" } rescue {
+    e: AssertionError! => "failed"
+  }
+}
+
+let outcomeOfCheck(&f: Boolean!): String! {
+  { check(message: "not so") { f }; "passed" } rescue {
+    e: AssertionError! => if (e.message.contains("not so")) { "failed" } else { e.message }
+  }
+}
+
+assert { admin == GraphQL.query { isAdmin } }
+assert { gone != bobGone }
+assert { admin.decode(yes) }
+assert { !gone.decode(no) }
+assert {
+  if (admin.decode(yes)) { continue gone.decode(yes) }
+  false
+}
+check { admin.decode(yes) }
+
+print(outcome { admin.decode(yes) })
+print(outcome { admin.decode(no) })
+print(outcome { gone == bobGone })
+print(outcomeOfCheck { gone.decode(yes) })
+print(outcomeOfCheck { gone.decode(no) })

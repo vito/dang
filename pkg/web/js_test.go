@@ -243,7 +243,7 @@ func (h *fakeHost) step(t testing.TB, res response) {
 			h.queue = append(h.queue, func() response { return h.answer(c.ID, string(b)) })
 		case "time.after":
 			h.timers = append(h.timers, fakeTimer{c.ID, args.MS})
-		case "graphql.query":
+		case "graphql.query", "graphql.mutation":
 			h.queue = append(h.queue, func() response { return h.perform(c.ID) })
 		case "dom.focus":
 		default:
@@ -277,10 +277,18 @@ type serverRun struct {
 }
 
 // requestCounter counts the GraphQL requests sent through the clients it
-// wraps, by import.
+// wraps, by import, and those of them that are mutations.
 type requestCounter struct {
-	mu sync.Mutex
-	n  map[string]int
+	mu        sync.Mutex
+	n         map[string]int
+	mutations []string
+}
+
+// sentMutations are the documents of the mutations sent, in order.
+func (c *requestCounter) sentMutations() []string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return slices.Clone(c.mutations)
 }
 
 func (c *requestCounter) total() int {
@@ -311,6 +319,9 @@ type countingClient struct {
 func (cc countingClient) MakeRequest(ctx context.Context, req *graphql.Request, resp *graphql.Response) error {
 	cc.c.mu.Lock()
 	cc.c.n[cc.api]++
+	if strings.HasPrefix(req.Query, "mutation") {
+		cc.c.mutations = append(cc.c.mutations, req.Query)
+	}
 	cc.c.mu.Unlock()
 	return cc.client.MakeRequest(ctx, req, resp)
 }

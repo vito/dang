@@ -24,7 +24,12 @@ import (
 //   - a still-lazy handle that leaves a rescue carries its failures past the
 //     handler to wherever it is eventually forced.
 //
-// Both are warnings, not errors, by design: the analysis is heuristic in
+// On the web target nothing is sent at all where the code runs: a GraphQL
+// expression describes a query (see implicit_query.go), which fails, if it
+// does, where a host sends it. Only its arguments run here, so a rescue of
+// one whose arguments can't fail can never fire either.
+//
+// All are warnings, not errors, by design: the analysis is heuristic in
 // the permissive direction (anything it cannot classify counts as
 // fallible), and inert-but-harmless code — `123 rescue 456` in a demo or
 // teaching snippet — should still run. It only speaks up when the operand
@@ -77,6 +82,13 @@ func checkRescueLaziness(ctx context.Context, env hm.Env, rescue *RescueExpr, op
 
 func deadRescueMessage(env hm.Env, operand Node) string {
 	msg := "this rescue can never fire: nothing inside it can fail"
+	var tails []Node
+	collectResultTails(operand, &tails)
+	for _, tail := range tails {
+		if plan := implicitPlanOf(uncoerced(tail)); plan != nil {
+			return "this rescue can never fire: " + plan.failsAtHost()
+		}
+	}
 	if field, mod := trailingChainField(env, operand); field != "" {
 		msg = fmt.Sprintf(
 			"this rescue can never fire: `%s` only builds a GraphQL query — no request is sent inside the rescue",
@@ -387,6 +399,9 @@ func moduleOf(t hm.Type) *Type {
 // the dead-rescue warning only fires on operands that flagrantly cannot fail
 // — literals, plain reads, and GraphQL chain-building.
 func rescueOperandCanFail(env hm.Env, node Node) bool {
+	if plan := implicitPlanOf(node); plan != nil {
+		return plan.canFail(env)
+	}
 	switch n := node.(type) {
 	case *Null, *Boolean, *Int, *Float, *String, *SelfKeyword:
 		return false

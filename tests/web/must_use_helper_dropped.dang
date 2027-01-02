@@ -1,0 +1,11 @@
+import Test
+
+let adding(name: String!): GraphQL.Mutation[{{name: String!}}!]! {
+  Mutation.addUser(name: name).{{name}}
+}
+
+# A helper's mutation, dropped where it is called.
+update(msg: String!): String! {
+  adding(msg)
+  msg
+}

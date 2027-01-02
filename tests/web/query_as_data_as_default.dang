@@ -1,0 +1,6 @@
+import Test
+
+# What is held is preferred to the data a query would bring.
+let cached(name: String): String! {
+  name ?? serverName
+}

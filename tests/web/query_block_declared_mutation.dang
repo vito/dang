@@ -1,0 +1,4 @@
+import Test
+
+# A query declared a Mutation.
+m: GraphQL.Mutation[String!]! = GraphQL.query { serverName }

@@ -1,0 +1,6 @@
+import Test
+
+# Defaulted, as if it were the data, which may be null.
+let named(name: String!): String! {
+  user(name: name).name ?? "nobody"
+}

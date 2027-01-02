@@ -1,0 +1,45 @@
+import Test
+
+# assert's block returns a Boolean!. A query or a mutation only describes a
+# request for one, so none is a test, however it gets there: written as a block
+# or held, under another name for assert, given early, or in a list. A script
+# refuses them too (see TestWebAssertInAScript).
+let admin = GraphQL.query { isAdmin }
+let gone = GraphQL.mutation { Mutation.removeUser(name: "ann") }
+let check = &assert
+
+assert { GraphQL.query { isAdmin } }
+assert { GraphQL.mutation { Mutation.removeUser(name: "ann") } }
+assert { admin }
+assert { gone }
+assert("message") { admin }
+
+assert {
+  let held = admin
+  held
+}
+assert { if (gone.api == "Test") { admin } else { GraphQL.query { isAdmin } } }
+
+check { GraphQL.query { isAdmin } }
+check { admin }
+check { gone }
+
+assert {
+  if (admin.api == "Test") { continue GraphQL.query { isAdmin } }
+  true
+}
+assert {
+  if (admin.api == "Test") { continue admin }
+  true
+}
+assert {
+  if (admin.api == "Test") { continue gone }
+  true
+}
+
+assert { [admin] }
+assert { [gone] }
+
+# So for any block whose value a function wants.
+print([1].filter { n => admin })
+print([2, 1].sortBy { n => admin })

@@ -154,24 +154,24 @@ func returnMismatchError(declared, inferred hm.Type, cause error) error {
 	var escape hm.EscapeError
 	var nullable *nullableRigidError
 	if errors.As(cause, &escape) || errors.As(cause, &nullable) {
-		return fmt.Errorf("return type mismatch: declared %s, inferred %s: %w", declared, inferred, cause)
+		return wanting(declared, fmt.Errorf("return type mismatch: declared %s, inferred %s: %w", declared, inferred, cause))
 	}
 	if err := unreadyMismatch("return type mismatch: declared %[2]s, inferred %[1]s", inferred, declared); err != nil {
 		return err
 	}
 	if declared.String() == inferred.String() {
 		// Types that print alike: the cause says how they differ.
-		return fmt.Errorf("return type mismatch: %w", cause)
+		return wanting(declared, fmt.Errorf("return type mismatch: %w", cause))
 	}
 	if h, w, same := sameOrigin(inferred, declared); same {
 		if reason := typeArgsMismatch(h, w); reason != "" {
-			return fmt.Errorf("return type mismatch: declared %s, inferred %s: %s", declared, inferred, reason)
+			return wanting(declared, fmt.Errorf("return type mismatch: declared %s, inferred %s: %s", declared, inferred, reason))
 		}
 	}
 	if reason := supertypeArgsMismatch(inferred, declared); reason != "" {
-		return fmt.Errorf("return type mismatch: declared %s, inferred %s: %s", declared, inferred, reason)
+		return wanting(declared, fmt.Errorf("return type mismatch: declared %s, inferred %s: %s", declared, inferred, reason))
 	}
-	return fmt.Errorf("return type mismatch: declared %s, inferred %s", declared, inferred)
+	return wanting(declared, fmt.Errorf("return type mismatch: declared %s, inferred %s", declared, inferred))
 }
 
 // rejectedLiteral returns err when it is a literal that checkLiterals rejected

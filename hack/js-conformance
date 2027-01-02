@@ -15,15 +15,20 @@
 # web-apps.md, "The JS backend's contract"): pass, raises and compile keep to
 # that; fail and outdiff are bugs. TestJSConformance (tests/js_test.go) fails
 # on them, on a test this file doesn't list, and on a line that no longer
-# holds. Needs dang, go (which runs the test GraphQL server) and node on PATH.
+# holds. Needs dang and node on PATH.
+#
+# JS is built for the web target, so both run a copy of tests/ that declares it:
+# a test whose GraphQL runs, as a script's does, is refused, and one that only
+# describes queries runs like any other. Nothing there sends a request.
 set -u
 
 one() {
   f=$1
+  path=$PWD/$f
   n=${f%.dang}
   out=${TMPDIR:-/tmp}/dang-js-conformance
   mkdir -p "$out"
-  if ! timeout 60 dang build --target js "$f" -o "$out/$n.js" > "$out/$n.cerr" 2>&1; then
+  if ! timeout 60 dang build --target js "$path" -o "$out/$n.js" > "$out/$n.cerr" 2>&1; then
     why=$(grep -m1 -E '^Error: ' "$out/$n.cerr" | sed 's/^Error: //')
     if [ -z "$why" ]; then
       why=$(grep -v '^\s*$' "$out/$n.cerr" | sed 1d | head -1 | sed -E 's/^ *//; s/^[^ ]+:[0-9]+:[0-9]+: //')
@@ -31,7 +36,7 @@ one() {
     echo "compile $f: $why"
     return
   fi
-  timeout 60 dang "$f" > "$out/$n.goout" 2> "$out/$n.goerr"
+  timeout 60 dang "$path" > "$out/$n.goout" 2> "$out/$n.goerr"
   goexit=$?
   if timeout 20 node "$out/$n.js" > "$out/$n.out" 2> "$out/$n.err"; then
     if [ $goexit -ne 0 ]; then
@@ -51,5 +56,12 @@ one() {
 export -f one
 
 cd "$(dirname "$0")/../tests"
-ls -d test_* | xargs -P "$(nproc)" -I{} bash -c 'one {}' | sort -k2 > js_conformance.txt
-cut -d' ' -f1 js_conformance.txt | sort | uniq -c
+tests=$PWD
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+web=$tmp/tests
+cp -R . "$web"
+{ echo 'target = "web"'; grep -v '^service = ' dang.toml; } > "$web/dang.toml"
+cd "$web"
+ls -d test_* | xargs -P "$(nproc)" -I{} bash -c 'one {}' | sort -k2 > "$tests/js_conformance.txt"
+cut -d' ' -f1 "$tests/js_conformance.txt" | sort | uniq -c

@@ -1,0 +1,4 @@
+import Test
+
+# A nested input's field.
+pub q = users(sort: {{field: "NAME", direction: 1}}).{{name}}

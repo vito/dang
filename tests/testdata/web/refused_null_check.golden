@@ -1,0 +1,9 @@
+Error: on the web target a GraphQL object can't be held: select its fields, user(name: "x").{{ ... }}
+  --> web/refused_null_check.dang:4:13
+     |
+   2 | 
+   3 | # A GraphQL object tested for null.
+   4 | let known = user(name: "x") != null
+                   ^^^^^^^^^^^^^^^
+   5 | 
+     |

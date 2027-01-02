@@ -10,9 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"regexp"
 	"strings"
-	"sync/atomic"
 	"testing"
 
 	"github.com/Khan/genqlient/graphql"
@@ -21,49 +19,24 @@ import (
 	"github.com/vito/dang/v2/pkg/ioctx"
 )
 
-// mutationSchema is queryTestSchema with a leaf root field and mutations.
-const mutationSchema = queryTestSchema + `
-extend type Query {
-  serverName: String!
-}
-
-type Mutation {
-  addUser(name: String!): User!
+// mutationSchema is webSchema with a mutation answering a leaf.
+const mutationSchema = webSchema + `
+extend type Mutation {
   removeUser(name: String!): Boolean!
   rename(from: String!, to: String!): User
 }
 `
 
-// mutationFiles are queryBlockFiles with mutationSchema.
-func mutationFiles(main string) map[string]string {
+// mutationFiles are queryBlockFiles with mutationSchema, for a module
+// declaring target (none if empty).
+func mutationFiles(target, main string) map[string]string {
 	files := queryBlockFiles(main)
+	if target != "" {
+		files = webFiles(main)
+	}
 	files["schema.graphqls"] = mutationSchema
 	return files
 }
-
-// usersServer serves Test for as long as the test runs: two users, however
-// they are asked for. It returns its endpoint and the count of the requests
-// it got.
-func usersServer(t *testing.T) (string, *atomic.Int64) {
-	t.Helper()
-	var requests atomic.Int64
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		requests.Add(1)
-		var req struct{ Query string }
-		_ = json.NewDecoder(r.Body).Decode(&req)
-		w.Header().Set("Content-Type", "application/json")
-		if strings.Contains(req.Query, "user(") {
-			_, _ = io.WriteString(w, `{"data": {"f0": {"name": "ann", "status": "UP"}}}`)
-			return
-		}
-		users := `[{"name": "ann"}, {"name": "bo"}]`
-		_, _ = io.WriteString(w, `{"data": {"users": `+users+`, "f0": `+users+`}}`)
-	}))
-	t.Cleanup(server.Close)
-	return server.URL, &requests
-}
-
-var ansiCodes = regexp.MustCompile("\x1b\\[[0-9;]*m")
 
 // runMain runs the script in dir with the interpreter, and returns what
 // it printed.
@@ -173,16 +146,86 @@ taken at f0: {"code":"TAKEN"}`
 
 	// A script: the interpreter builds them, and sends none.
 	endpoint, requests := usersServer(t)
-	files := mutationFiles(program + printsOf(exports))
+	files := mutationFiles("", program+printsOf(exports))
 	files["dang.toml"] += "endpoint = \"" + endpoint + "\"\n"
 	require.Equal(t, want, runMain(context.Background(), t, writeFiles(t, files)))
 	require.Zero(t, requests.Load(), "a mutation block sent a request")
 
 	// The JS backend: the same, each document one the host's proxy relays.
 	queries := &QueryManifest{}
-	got := nodeExports(t, writeFiles(t, mutationFiles(program)), JSOptions{Queries: queries}, exports...)
+	got := nodeExports(t, writeFiles(t, mutationFiles("web", program)), JSOptions{Queries: queries}, exports...)
 	require.True(t, queries.Allows("Test", "mutation Mutation($v0: String!) { f0: addUser(name: $v0) { name status } }"))
 	require.False(t, queries.Allows("Test", "mutation Mutation($v0: String!) { f0: addUser(name: $v0) { name } }"))
+	require.Equal(t, want, got)
+}
+
+// On the web target a GraphQL expression that starts at an import's
+// Mutation is a mutation block with no block written: the same Mutation as
+// the block of the same body, of the same type, in both backends, and
+// nothing is sent.
+func TestImplicitMutationBlock(t *testing.T) {
+	program := `import Test
+
+let who = "ann"
+
+fragment Named on User {{ name, status }}
+
+# A pair is one type: a GraphQL expression and the block of the same body.
+let pair[d](implicit: GraphQL.Mutation[d]!, explicit: GraphQL.Mutation[d]!, response: String!): String! {
+  let same = implicit.request == explicit.request and implicit.document == explicit.document
+  let decoded = toString(implicit.decode(response)) == toString(explicit.decode(response))
+  "${implicit.request}\n${toString(same)} ${toString(decoded)} ${toString(implicit.decode(response))}"
+}
+
+let held: GraphQL.Mutation[Named]! = Mutation.addUser(name: who).{{ ...Named }}
+
+pub selection: String! {
+  pair(held, GraphQL.mutation { Mutation.addUser(name: who).{{ ...Named }} }, "{\"data\": {\"f0\": {\"name\": \"ann\", \"status\": \"UP\"}}}")
+}
+
+pub leaf: String! {
+  let implicit: GraphQL.Mutation[Boolean!]! = Test.Mutation.removeUser(name: who)
+  pair(implicit, GraphQL.mutation { Test.Mutation.removeUser(name: who) }, "{\"data\": {\"f0\": true}}")
+}
+
+pub fields: String! {
+  pair(
+    Mutation.{{ renamed: rename(from: who, to: "bo").{{ name }}, removeUser(name: who) }},
+    GraphQL.mutation { Mutation.{{ renamed: rename(from: who, to: "bo").{{ name }}, removeUser(name: who) }} },
+    "{\"data\": {\"f0\": null, \"f1\": false}}",
+  )
+}
+
+# Where it is written: in a function, its arguments the mutation's variables.
+let adding(name: String!): GraphQL.Mutation[{{name: String!}}]! { Mutation.addUser(name: name).{{ name }} }
+
+pub called: String! { adding("cy").variables }
+
+# The expression ends at the selection: what follows is selected on its Mutation.
+pub member: String! { Mutation.addUser(name: "x").{{ name }}.document }
+`
+	want := `{"api":"Test","query":"mutation Mutation($v0: String!) { f0: addUser(name: $v0) { name status } }","variables":{"v0":"ann"},"operationName":"Mutation"}
+true true {{name: "ann", status: Status.UP}}
+{"api":"Test","query":"mutation Mutation($v0: String!) { f0: removeUser(name: $v0) }","variables":{"v0":"ann"},"operationName":"Mutation"}
+true true true
+{"api":"Test","query":"mutation Mutation($v0: String!, $v1: String!, $v2: String!) { f0: rename(from: $v0, to: $v1) { name } f1: removeUser(name: $v2) }","variables":{"v0":"ann","v1":"bo","v2":"ann"},"operationName":"Mutation"}
+true true {{renamed: null, removeUser: false}}
+{"v0":"cy"}
+mutation Mutation($v0: String!) { f0: addUser(name: $v0) { name } }`
+	exports := []string{"selection", "leaf", "fields", "called", "member"}
+
+	// The interpreter, on the web target: it builds the mutations, and
+	// sends none.
+	endpoint, requests := usersServer(t)
+	files := mutationFiles("web", program+printsOf(exports))
+	files["dang.toml"] += "endpoint = \"" + endpoint + "\"\n"
+	require.Equal(t, want, runMain(context.Background(), t, writeFiles(t, files)))
+	require.Zero(t, requests.Load(), "a GraphQL expression on the web target sent a request")
+
+	// The JS backend: the same mutations.
+	queries := &QueryManifest{}
+	got := nodeExports(t, writeFiles(t, mutationFiles("web", program)), JSOptions{Queries: queries}, exports...)
+	require.True(t, queries.Allows("Test", "mutation Mutation($v0: String!) { f0: removeUser(name: $v0) }"))
 	require.Equal(t, want, got)
 }
 
@@ -243,7 +286,7 @@ print(outcome)
 	require.Equal(t, 1, failing.requests)
 
 	// An import with a schema and no endpoint has nothing to send it with.
-	dir = writeFiles(t, mutationFiles("import Test\n\nprint(GraphQL.send(GraphQL.mutation { Mutation.removeUser(name: \"x\") }))\n"))
+	dir = writeFiles(t, mutationFiles("", "import Test\n\nprint(GraphQL.send(GraphQL.mutation { Mutation.removeUser(name: \"x\") }))\n"))
 	err = RunFile(context.Background(), filepath.Join(dir, "main.dang"), false)
 	require.ErrorContains(t, err, "the GraphQL import Test has no endpoint to send the mutation to")
 }
@@ -281,7 +324,7 @@ func TestRunAndSendTakeTheirOwn(t *testing.T) {
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
-			dir := writeFiles(t, mutationFiles("import Test\n\n"+tc.src+"\n"))
+			dir := writeFiles(t, mutationFiles("", "import Test\n\n"+tc.src+"\n"))
 			err := RunFile(context.Background(), filepath.Join(dir, "main.dang"), false)
 			require.ErrorContains(t, err, tc.want)
 		})
@@ -290,7 +333,8 @@ func TestRunAndSendTakeTheirOwn(t *testing.T) {
 
 // A mutation block holds a selection from the import's Mutation, and a
 // query block one from its root fields: each names the other where it
-// finds its fields.
+// finds its fields. (The same on the web target: tests/web,
+// mutation_block_*.dang and query_block_*.dang.)
 func TestMutationBlockRefused(t *testing.T) {
 	const queryInMutation = " is a query's root field, not a field of the import's Mutation, and is described in a query block (GraphQL.query { ... })"
 	const mutationInQuery = "a query block only queries: a mutation is described in a mutation block (GraphQL.mutation { ... }), which is sent once"
@@ -372,7 +416,7 @@ func TestMutationBlockRefused(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			src := "import Test\n\n" + tc.src + "\n"
-			dir := writeFiles(t, mutationFiles(src))
+			dir := writeFiles(t, mutationFiles("", src))
 			err := RunFile(context.Background(), filepath.Join(dir, "main.dang"), false)
 			require.ErrorContains(t, err, tc.want)
 		})
@@ -391,7 +435,7 @@ func TestScriptMutationsStillRun(t *testing.T) {
 		_, _ = io.WriteString(w, `{"data": {"addUser": {"name": "ann"}, "f0": {"name": "bo"}}}`)
 	}))
 	t.Cleanup(server.Close)
-	files := mutationFiles(`import Test
+	files := mutationFiles("", `import Test
 
 let described = GraphQL.mutation { Mutation.addUser(name: "bo").{{name}} }
 print(Mutation.addUser(name: "ann").{{name}}.name)
@@ -420,7 +464,7 @@ func TestMutationAssertedInChain(t *testing.T) {
 	t.Cleanup(server.Close)
 	run := func(main string) (string, error) {
 		requests = nil
-		files := mutationFiles("import Test\n\n" + main)
+		files := mutationFiles("", "import Test\n\n"+main)
 		files["dang.toml"] += "endpoint = \"" + server.URL + "\"\n"
 		dir := writeFiles(t, files)
 		var out bytes.Buffer

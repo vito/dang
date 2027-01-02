@@ -1,0 +1,4 @@
+import Test
+
+# A GraphQL object tested for null.
+let known = user(name: "x") != null

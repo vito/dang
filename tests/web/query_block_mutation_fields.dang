@@ -1,0 +1,4 @@
+import Test
+
+# The Mutation's fields in a query block.
+pub q = GraphQL.query { Test.Mutation.{{addUser(name: "x").{{name}}}} }

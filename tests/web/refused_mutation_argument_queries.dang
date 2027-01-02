@@ -1,0 +1,4 @@
+import Test
+
+# A mutation's argument that queries.
+let added = Mutation.addUser(name: serverName).{{name}}

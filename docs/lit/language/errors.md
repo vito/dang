@@ -517,7 +517,9 @@ These are warnings, not errors: the analysis is conservative, and it stays
 quiet whenever anything inside the operand could genuinely fail. The dead
 form also fires on trivially infallible operands — `42 rescue 0`, or a
 rescue around a plain variable read — where the rescue is simply dead
-code.
+code. On the web target it fires on any GraphQL expression whose arguments
+can't fail: the expression only describes a query, which a host sends (see
+[#graphql-on-the-web-target]).
 
 ## When to raise vs. return null
 

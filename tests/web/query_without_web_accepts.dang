@@ -1,0 +1,8 @@
+import Test
+
+# A library for web apps exports queries.
+pub names = users.{{name}}
+
+name(of: String!): GraphQL.Query[String]! {
+  user(name: of).name
+}

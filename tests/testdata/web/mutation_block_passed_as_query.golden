@@ -1,0 +1,9 @@
+Error: cannot use GraphQL.Mutation[Boolean!]! as GraphQL.Query[r]!: a mutation is not a query, which may be sent again (refetched, cached): a mutation is sent once, by GraphQL.send or a host
+  --> web/mutation_block_passed_as_query.dang:6:13
+     |
+   4 | let doc[r](q: GraphQL.Query[r]!): String! { q.document }
+   5 | 
+   6 | pub d = doc(GraphQL.mutation { Mutation.removeUser(name: "x") })
+                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   7 | 
+     |

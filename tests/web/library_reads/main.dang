@@ -1,0 +1,9 @@
+import Users
+
+# A library imported by a web-target module is checked for the web target,
+# used or not: a function of its own that reads GraphQL and computes with it
+# is an error in the library, which says why it is checked so. (A script
+# runs the same library: see TestLibraryInScripts.)
+loud(msg: String!): [String!]! {
+  [Users.shout(msg)]
+}

@@ -33,10 +33,11 @@ func CheckApp(dir string) func(*dang.CheckedModule) error {
 var errSendsGraphQL = errors.New("a web app doesn't send GraphQL itself: it describes a query in a query block, which its host sends (Web's query and fetch)")
 
 // checkSends checks that neither the app nor what it reaches of the modules it
-// imports sends GraphQL itself, as Test.users.{{name}} or GraphQL.run(q) does.
-// It would send it with the module's own client rather than the app's, and
-// keep the visitor waiting for the response. The JS backend refuses the same
-// code, so this is for the server.
+// imports sends GraphQL itself. It would send it with the module's own client
+// rather than the app's, and keep the visitor waiting for the response. On the
+// web target the checker refuses such code first (a GraphQL expression is a
+// query, and there is no GraphQL.run): this holds the server to refusing
+// whatever the JS backend would.
 func checkSends(m *dang.CheckedModule) error {
 	var sends []string
 	for _, loc := range m.GraphQLRuns() {

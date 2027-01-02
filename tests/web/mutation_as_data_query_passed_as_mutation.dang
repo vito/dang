@@ -1,0 +1,6 @@
+import Test
+
+# A query passed as a Mutation.
+let doc[r](m: GraphQL.Mutation[r]!): String! { m.document }
+
+pub d = doc(serverName)

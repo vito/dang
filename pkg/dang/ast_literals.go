@@ -659,6 +659,9 @@ func (t *Template) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.
 		if err := checkInterpolated(p.Expr, et); err != nil {
 			return nil, NewInferError(err, p.Expr)
 		}
+		if err := interpolatedQuery(ctx, p.Expr, et); err != nil {
+			return nil, err
+		}
 	}
 	tt := t.ConstantType()
 	t.SetInferredType(tt)
@@ -878,6 +881,9 @@ func (i *Int) GetSourceLocation() *SourceLocation { return i.Loc }
 func (i *Int) ConstantType() hm.Type { return hm.NonNullType{Type: IntType} }
 
 func (i *Int) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.Type, error) {
+	if err := webIntLiteral(ctx, i); err != nil {
+		return nil, err
+	}
 	t := i.ConstantType()
 	i.SetInferredType(t)
 	return t, nil

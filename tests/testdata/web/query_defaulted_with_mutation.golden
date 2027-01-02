@@ -1,0 +1,9 @@
+Error: cannot use GraphQL.Mutation[String!]! as GraphQL.Query[String!]!
+  --> web/query_defaulted_with_mutation.dang:4:14
+     |
+   2 | 
+   3 | # Two operations, neither used as its data: no hint that one is.
+   4 | let either = serverName ?? Mutation.addUser(name: "b").name
+                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   5 | 
+     |

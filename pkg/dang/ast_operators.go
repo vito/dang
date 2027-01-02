@@ -101,6 +101,18 @@ func (b *BinaryOperator) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher
 // infer infers the operator, where want is the type expected of it, if
 // any (see Addition.Infer).
 func (b *BinaryOperator) infer(ctx context.Context, env hm.Env, fresh hm.Fresher, want hm.Type) (hm.Type, error) {
+	var lt, rt hm.Type
+	t, err := b.inferOperands(ctx, env, fresh, want, &lt, &rt)
+	if err != nil && lt != nil && rt != nil {
+		// An operand that is a query, where its data was wanted.
+		err = queryAsData(ctx, rt, queryAsData(ctx, lt, err))
+	}
+	return t, err
+}
+
+// inferOperands infers the operator, leaving its operands' types in lt and
+// rt once both are inferred.
+func (b *BinaryOperator) inferOperands(ctx context.Context, env hm.Env, fresh hm.Fresher, want hm.Type, ltOut, rtOut *hm.Type) (hm.Type, error) {
 	return WithInferErrorHandling(b, func() (hm.Type, error) {
 		var lt, rt hm.Type
 		var err error
@@ -117,6 +129,12 @@ func (b *BinaryOperator) infer(ctx context.Context, env hm.Env, fresh hm.Fresher
 			}
 			rt, err = b.Right.Infer(ctx, env, fresh)
 			if err != nil {
+				return nil, err
+			}
+		}
+		*ltOut, *rtOut = lt, rt
+		if b.OpName == "inequality" {
+			if err := queryNullTest(ctx, b.Left, lt, b.Right, rt); err != nil {
 				return nil, err
 			}
 		}
@@ -1017,7 +1035,7 @@ func (d *Default) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.T
 		// Unify types with subtyping support for nullable/NonNull compatibility
 		subs, err := hm.Assignable(rt, lt)
 		if err != nil {
-			return nil, err
+			return nil, defaultedOperation(ctx, lt, rt, err)
 		}
 
 		// Return the right type (the fallback value type) with substitutions
@@ -1089,13 +1107,17 @@ func (e *Equality) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.
 		if err := checkDecodedComparison(e.Left, lt, e.Right, rt); err != nil {
 			return nil, err
 		}
+		if err := queryNullTest(ctx, e.Left, lt, e.Right, rt); err != nil {
+			return nil, err
+		}
 		noteCheck(ctx, e)
 		// `==` takes a nullable operand, so a refinement it reads needn't
 		// hold (see handleWatch).
 		forgetWatchedReads(ctx, e.Left, e.Right)
 		left, right, err := checkComparable(e.Left, e.Right, lt, rt)
 		if err != nil {
-			return nil, err
+			// A query on one side, where its data was wanted.
+			return nil, queryAsData(ctx, rt, queryAsData(ctx, lt, err))
 		}
 		e.Left, e.Right = left, right
 
@@ -1649,6 +1671,12 @@ func (n *NonNullAssert) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher)
 		}
 		if err != nil {
 			return nil, err
+		}
+		if plan := implicitPlanOf(unwrapGrouped(n.Expr)); plan != nil {
+			// On the web target the operand is a query of its data.
+			if t, err = assertImplicitQuery(n, plan); err != nil {
+				return nil, err
+			}
 		}
 
 		// Strip the outer nullability. If the type is already non-null the
