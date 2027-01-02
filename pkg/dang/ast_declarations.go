@@ -2291,6 +2291,11 @@ type ImportDecl struct {
 	// are stashed for GraphQL imports.
 	dangMod *dangModule
 
+	// Only sequential imports have a plan. The declaration ID is stable
+	// across inference passes; the installed names are not.
+	blockID       uint64
+	blockBindings map[string]blockImportBinding
+
 	// unbound is set when the native module failed its check: the public
 	// names it declares, which the import would have bound unqualified, for
 	// their uses to fail quietly (see inferImportsPhaseResilient).
@@ -2503,6 +2508,7 @@ func (i *ImportDecl) GetSourceLocation() *SourceLocation { return i.Loc }
 var _ hm.Inferer = &ImportDecl{}
 
 func (i *ImportDecl) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.Type, error) {
+	i.blockBindings = nil
 	return WithInferErrorHandling(i, func() (hm.Type, error) {
 		// Resolve i.inferred to the shared module for this import in ctx. The
 		// build-wide caches ensure every ImportDecl resolving to the same
@@ -2572,6 +2578,11 @@ func (i *ImportDecl) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (h
 
 		if typeScope, ok := env.(TypeScope); ok {
 			installImportedTypeScope(typeScope, i.Name.Name, i.inferred, locallyDeclared(ctx))
+			if blockImportDecl(typeScope) == i {
+				if err := i.planBlockImport(envFrame(env)); err != nil {
+					return nil, err
+				}
+			}
 		}
 
 		return NonNull(i.inferred), nil
@@ -2590,7 +2601,9 @@ func (i *ImportDecl) Eval(ctx context.Context, scope ValueScope) (Value, error) 
 		if err != nil {
 			return nil, err
 		}
-		installImportedValueScope(scope, i.Name.Name, importValueScope, locallyDeclared(ctx))
+		if err := i.installValues(scope, importValueScope, locallyDeclared(ctx)); err != nil {
+			return nil, err
+		}
 		return importValueScope, nil
 	}
 
@@ -2608,7 +2621,9 @@ func (i *ImportDecl) Eval(ctx context.Context, scope ValueScope) (Value, error) 
 	}
 	importValueScope := ValueScopeFromSchema(i.inferred, client, schema)
 
-	installImportedValueScope(scope, i.Name.Name, importValueScope, locallyDeclared(ctx))
+	if err := i.installValues(scope, importValueScope, locallyDeclared(ctx)); err != nil {
+		return nil, err
+	}
 
 	return importValueScope, nil
 }

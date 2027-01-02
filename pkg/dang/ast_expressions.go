@@ -1742,9 +1742,6 @@ type Symbol struct {
 	// enumValue is the enum this bare name is a value of, resolved from the
 	// type expected of it (see enum_context.go), or nil for a binding.
 	enumValue *Type
-	// importedEnum is the provider of a block import's unqualified enum
-	// binding. Unlike a contextual enum literal, the binding is mutable.
-	importedEnum *Type
 
 	// gqlEntry is set when the name is a way into a GraphQL import: one of
 	// its root fields, or its Mutation (see graphql_check.go).
@@ -1768,7 +1765,6 @@ func (s *Symbol) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.Ty
 	return WithInferErrorHandling(s, func() (hm.Type, error) {
 		s.implicit = nil
 		s.localBinding = localBinding{}
-		s.importedEnum = nil
 		if err := checkQueryRecordName(ctx, env, s.Name); err != nil {
 			return nil, err
 		}
@@ -1821,10 +1817,12 @@ func (s *Symbol) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.Ty
 				return nil, err
 			}
 			t, _ = scheme.Type()
-			if _, imported := s.local.(*ImportDecl); imported {
-				if origin, ok := frame.LocalValueOrigin(s.Name); ok && isImportedEnumValue(origin) {
-					s.importedEnum = expectedEnum(t)
+			if imp, ok := s.local.(*ImportDecl); ok && s.Name != imp.Name.Name {
+				binding, found := imp.blockBindings[s.Name]
+				if !found {
+					return nil, fmt.Errorf("cannot resolve unqualified binding %s from %s", s.Name, imp.Name.Name)
 				}
+				s.localSlot = binding.slot
 			}
 		} else {
 			t, err = readLater(ctx, env, s)

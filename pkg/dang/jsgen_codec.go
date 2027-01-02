@@ -597,41 +597,41 @@ func (g *jsGen) blockImport(fn *jsFn, sc *jsScope, n *ImportDecl) {
 	sub := g.importedModule(n)
 	fn.emit(g.loadCall(sub))
 	sc.vars[n.Name.Name] = &jsVar{ns: sub}
-	sc.imports = append(sc.imports, sub)
 
-	// Like installUnqualifiedImportValues, initialize each writable
-	// binding from the module once per activation. An enum value is a
-	// member of the provider inference found, not a module declaration.
-	copies := fn.mod.importCopies[n]
-	if len(copies) == 0 {
-		return
-	}
-	vars := map[string]*jsVar{}
-	for _, name := range slices.Sorted(maps.Keys(copies)) {
-		sym := copies[name]
+	// Use the same slots as evaluation. An unwritten export can refer
+	// directly to its declaration; a writable binding or a used enum
+	// member needs its own variable for this activation.
+	for _, name := range slices.Sorted(maps.Keys(n.blockBindings)) {
+		binding := n.blockBindings[name]
+		d := sub.decls[name]
+		if binding.enum == nil && d != nil && isPublicDecl(d) {
+			sc.vars[binding.slot] = &jsVar{decl: d}
+		}
+		sym := fn.mod.importCopies[binding.slot]
+		if sym == nil {
+			continue
+		}
 		var init string
-		if enum := sym.importedEnum; enum != nil {
+		if enum := binding.enum; enum != nil {
 			ref, ok := g.typeRef(enum)
 			if !ok {
 				g.failAt(sym, "enum %s not found", enum.Named)
 				continue
 			}
 			init = ref + jsMember(name)
-		} else if d := sub.decls[name]; d != nil && isPublicDecl(d) {
-			init = g.topRef(sc, sym, d, false, nil)
-			// Calls through this cell are indirect even before the write.
-			if sig := g.referenceSig(g.declReferent(d)); sig.typ != nil {
-				init = g.asValue(init, sig.typ, sig.nodes)
-			}
+		} else if sc.vars[binding.slot] != nil {
+			// Read the original declaration exactly as &name would,
+			// including its label and generic calling convention. Only
+			// subsequent references resolve to the writable cell.
+			init = g.reference(fn, sc, sym, g.topRef(sc, sym, d, false, nil))
 		} else {
 			g.failAt(sym, "unresolved import %s.%s", n.Name.Name, name)
 			continue
 		}
 		js := fn.local(name)
 		fn.emit("let " + js + " = " + init + ";")
-		vars[name] = &jsVar{js: js}
+		sc.bind(binding.slot, js)
 	}
-	setIn(&sc.importVars, n, vars)
 }
 
 // builtinNamespace returns the builtin import (JSON, Random, UUID, ...) or

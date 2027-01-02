@@ -166,12 +166,8 @@ type jsScope struct {
 	// ctors are the factories of the local types declared here, which
 	// decoding into them uses, whatever names shadow theirs.
 	ctors []jsLocalCtor
-	// imports are the native modules imports in the scope's block bring
-	// in, whose members are visible unqualified in it.
+	// Type-body imports. Sequential imports bind checked slots in vars.
 	imports []*jsModule
-	// importVars holds the block-local copies, keyed by the import that
-	// actually introduced the name, not the last module loaded.
-	importVars map[*ImportDecl]map[string]*jsVar
 }
 
 type jsLocalCtor struct {

@@ -201,16 +201,7 @@ type jsModule struct {
 	// Block imports normally read the module's declaration directly.
 	// Enum values have no such declaration, and writes must only change
 	// the copy made for this execution of the block (see blockImport).
-	importCopies map[*ImportDecl]map[string]*Symbol
-}
-
-func (m *jsModule) copyImport(s *Symbol) {
-	if imp, ok := s.local.(*ImportDecl); ok && imp.Name.Name != s.Name {
-		if m.importCopies[imp] == nil {
-			setIn(&m.importCopies, imp, map[string]*Symbol{})
-		}
-		m.importCopies[imp][s.Name] = s
-	}
+	importCopies map[string]*Symbol // by checked slot
 }
 
 // jsFile is one file of a module, with its imports: as in the interpreter,
@@ -517,13 +508,15 @@ func (g *jsGen) addModule(name string, files []*FileBlock) *jsModule {
 			}
 			switch n := n.(type) {
 			case *Symbol:
-				if n.importedEnum != nil {
-					m.copyImport(n)
+				if imp, ok := n.local.(*ImportDecl); ok && imp.blockBindings[n.Name].enum != nil {
+					setIn(&m.importCopies, n.localSlot, n)
 				}
 			case *Reassignment:
 				if p, err := getPath(n.Target); err == nil {
-					if root, ok := p.root.(*Symbol); ok {
-						m.copyImport(root)
+					if root, ok := p.root.(*Symbol); ok && root.localSlot != "" {
+						if _, imported := root.local.(*ImportDecl); imported {
+							setIn(&m.importCopies, root.localSlot, root)
+						}
 					}
 				}
 			case *HandleExpr:

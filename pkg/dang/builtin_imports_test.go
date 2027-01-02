@@ -166,6 +166,34 @@ interface Greeter {
 	require.Equal(t, "HIGH", level.(EnumValue).Val)
 }
 
+func TestBlockImportRechecked(t *testing.T) {
+	// Reuse a parsed import with its module already loaded, as in the
+	// editor. Only the enclosing value scope changes between checks.
+	lib := NewType("Lib", ObjectKind)
+	lib.Add("JSON", hm.NewScheme(nil, NonNull(IntType)))
+	lib.SetVisibility("JSON", PublicVisibility)
+	imp := &ImportDecl{Name: &Symbol{Name: "Lib"}, inferred: lib}
+	block := &Block{Forms: []Node{imp}}
+	check := func(shadow bool) error {
+		outer := NewPreludeTypeScope("")
+		if shadow {
+			outer.Add("JSON", hm.NewScheme(nil, NonNull(StringType)))
+		}
+		_, err := block.Infer(context.Background(), outer, hm.NewSimpleFresher())
+		return err
+	}
+	require.NoError(t, check(true))
+	slot := imp.blockBindings["JSON"].slot
+	require.NotEmpty(t, slot)
+	require.NoError(t, check(false))
+	require.NotContains(t, imp.blockBindings, "JSON")
+	require.NoError(t, check(true))
+	require.Equal(t, slot, imp.blockBindings["JSON"].slot)
+	imp.inferred = nil
+	require.ErrorContains(t, check(true), "no import config")
+	require.Nil(t, imp.blockBindings)
+}
+
 func TestUnqualifiedImportKeepsBuiltinImport(t *testing.T) {
 	lib := NewType("Lib", ObjectKind)
 	libJSON := NewType("JSON", ScalarKind)

@@ -804,15 +804,13 @@ func (b *Block) Eval(ctx context.Context, scope ValueScope) (Value, error) {
 
 	// Blocks evaluate forms in textual order
 	var result Value = NullValue{}
-	for i, form := range forms {
-		// An import can introduce many ordinary names. Publish them in a
-		// child scope so earlier closures don't acquire them.
-		formCtx := ctx
+	for _, form := range forms {
+		// Keep the qualified namespace out of earlier closures. The
+		// unqualified bindings have their own slots from inference.
 		if _, imported := form.(*ImportDecl); imported {
 			newScope = newScope.Derive(false)
-			formCtx = withBlockImport(ctx, forms, i)
 		}
-		val, err := EvalNode(formCtx, newScope, form)
+		val, err := EvalNode(ctx, newScope, form)
 		if err != nil {
 			return nil, err
 		}
