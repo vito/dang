@@ -484,12 +484,32 @@ the view, not if it just holds one. The result must be a non-null HTML
 `View` or `Element`. The compiler **rejects** a mark it can't check. Start
 with a fixed module function or a method on a concrete type. Pass all its
 data explicitly: strings, numbers, booleans, lists or simple objects with
-stored data fields. The first checker understands literals, parameter and
-field reads, HTML tags with children and message values, list `map` with an
-inline block, and direct helpers it can check the same way. It doesn't
-accept generic builders, parameter defaults, mutable bindings, custom views,
-indirect calls, arbitrary callbacks or reads from JavaScript. Leave the call
-unmarked when it needs more than that.
+stored data fields. The checker understands literals, parameter and field
+reads, HTML tags with children and message values, list `map` with an inline
+block, and direct helpers it can check the same way.
+
+The data and helpers can be recursive. For example, a paragraph in `history`
+can hold parts that are themselves made of parts:
+
+```dang
+type Part { kind: String!; value: String!; kids: [Part!]! }
+
+partView(part: Part!): View[String!]! {
+  case (part.kind) {
+    "strong" => strong { part.kids.map { child => partView(child) } }
+    "em" => em { part.kids.map { child => partView(child) } }
+    else => text(part.value)
+  }
+}
+```
+
+Keep the mark on the call that builds the saved section, not on each part.
+The compiler checks every stored field and every helper, even when two
+helpers call each other. It checks both sides of an `if`, and every test
+and arm of a `case`, even ones the current data won't reach. It doesn't
+prove termination or accept generic builders, parameter defaults, mutable
+bindings, custom views, indirect calls, arbitrary callbacks or reads from
+JavaScript. Leave the call unmarked when it needs more than that.
 
 The receiver and arguments still run every time. While building a new view,
 the compiled page can reuse a successful call from the last render at the

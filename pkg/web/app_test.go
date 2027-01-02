@@ -101,7 +101,64 @@ type Counter implements Component[Up!] {
 // Both hosts must reject an unproved mark, even when the server would
 // evaluate the view eagerly or the JS bundle wouldn't need the declaration.
 func TestCheckMemo(t *testing.T) {
+	// Enter each cycle from both sides, in separate programs: an earlier
+	// rejection mustn't mask a missed edge from the other starting point.
+	const cycle = `left(s: String!): View[String!]! {
+  if (s == "loop") { right(s) } else { print(s); p(s) }
+}
+right(s: String!): View[String!]! { left(s) }
+`
+	const records = `type Left { children: [Right!]!; extras: [Extra!]! }
+type Right { children: [Left!]! }
+`
+	const callback = records + `type Extra { &read(): String! }
+`
 	for name, tc := range map[string]struct{ src, want string }{
+		"cycle left":  {cycle + `let probe = left("x") @memoize`, "left: cannot prove call to print"},
+		"cycle right": {cycle + `let probe = right("x") @memoize`, "right: left: cannot prove call to print"},
+		"data left": {callback + `panel(x: Left!): View[String!]! { p("x") }
+probe(x: Left!): View[String!]! { panel(x) @memoize }`, "immutable data"},
+		"data right": {callback + `panel(x: Right!): View[String!]! { p("x") }
+probe(x: Right!): View[String!]! { panel(x) @memoize }`, "immutable data"},
+		"opaque": {records + `type Extra { value: Decoded! }
+panel(x: Right!): View[String!]! { p("x") }
+probe(x: Right!): View[String!]! { panel(x) @memoize }`, "immutable data"},
+		"recursive argument": {`let outside = "ambient"
+panel(s: String!): View[String!]! { if (false) { panel(outside) } else { p(s) } }
+let probe = panel("x") @memoize`, "read of outside"},
+		"predicate": {`test(s: String!): Boolean! { print(s); true }
+panel(s: String!): View[String!]! { if (false and test(s)) { p(s) } else { p("x") } }
+let probe = panel("x") @memoize`, "test: cannot prove call to print"},
+		"subject": {`let outside = "ambient"
+panel(s: String!): View[String!]! { case (outside) { else => p(s) } }
+let probe = panel("x") @memoize`, "read of outside"},
+		"pattern": {`test(s: String!): String! { print(s); s }
+panel(s: String!): View[String!]! { case (s) {
+  "x" => p(s)
+  test(s) => p(s)
+  else => p(s)
+} }
+let probe = panel("x") @memoize`, "test: cannot prove call to print"},
+		"guard": {`let outside = true
+panel(s: String!): View[String!]! { case {
+  outside => p(s)
+  else => p(s)
+} }
+let probe = panel("x") @memoize`, "read of outside"},
+		"arm scope": {`let outside = "ambient"
+panel(s: String): View[String!]! { case (s) {
+  outside: String! => p(outside)
+  else => p(outside)
+} }
+let probe = panel("x") @memoize`, "read of outside"},
+		"case scalar": {`scalar Pick { new(s: String!) { print(s); UUID.v4 } }
+panel(s: String!): View[String!]! { case (s) {
+  "x" => p(s)
+  else => { [[s]] :: [[Pick!]!]!; p(s) }
+} }
+let probe = panel("x") @memoize`, "conversion to Pick"},
+		"emit": {`panel(s: String!): View[String!]! emits String! { if (false) { emit s }; p(s) }
+probe(s: String!): View[String!]! emits String! { panel(s) @memoize }`, "cannot reuse an emit"},
 		"declaration": {`@memoize panel(s: String!): View[String!]! { p(s) }`, "not the declaration"},
 		"lookalike": {`directive @memoize on CALL
 panel(s: String!): View[String!]! { p(s) }
@@ -211,7 +268,19 @@ leaf = &text
 let a = panel("a") @memoize
 let b = Lib.panel("b") @memoize
 `))
+	// Despite its name, the qualified call isn't a back edge to the
+	// local function. Follow it into Lib, even in the untaken arm.
+	shadow := writeApp(t, with(files,
+		"lib/main.dang", `import HTML
+panel(s: String!): View[String!]! { print(s); p(s) }
+`,
+		"app/main.dang", counterApp+`import Lib
+panel(s: String!): View[String!]! { if (true) { p(s) } else { Lib.panel(s) } }
+let probe = panel("x") @memoize
+let app = start(Counter)
+`))
 	for name, run := range commands {
+		refuses(t, run(t, shadow), "@memoize", "panel: panel: cannot prove call to print")
 		refuses(t, run(t, dir), "@memoize", "display")
 		if err := run(t, copyDir); err != nil {
 			t.Errorf("%s rejected writes to copies: %v", name, err)
