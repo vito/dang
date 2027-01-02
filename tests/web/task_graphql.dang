@@ -36,15 +36,20 @@ let first = app.dispatch(Load)
 assert { first.pending.length == 1 and first.sent.length == 1 }
 assert { first.request(1)!.contains("serverName") }
 let second = first.answer(1, '{"data":{"f0":"Ada"}}')
-assert { second.version == first.version and second.html == first.html }
-assert { second.pending.length == 1 and second.sent.length == 1 }
+assert { second.completion == "" and second.version == first.version and second.html == first.html }
+assert { second.pending.map { p => p.id } == [2] and second.sent.map { s => s.id } == [2] }
 assert { second.request(1) == null and second.request(2)!.contains('"v0":"Ada"') }
-assert { second.answer(1, "bad").sent.isEmpty }
+let stale = second.answer(1, "bad")
+assert { stale.completion == "" and stale.sent.isEmpty and stale.pending.map { p => p.id } == [2] }
+
+# A continuation retires only its own id, not another request in flight.
+let overlapping = first.dispatch(Load).answer(1, '{"data":{"f0":"Ada"}}')
+assert { overlapping.pending.map { p => p.id } == [2, 3] and overlapping.sent.map { s => s.id } == [3] }
 
 let failed = '{"data":null,"errors":[{"message":"down"}]}'
 
 let done(r: Runtime[Msg!]!, line: String!, requests: Int!): Boolean! {
-  assert { r.version == first.version + 1 and r.html.contains(">${line}</p>") }
+  assert { r.completion == null and r.version == first.version + 1 and r.html.contains(">${line}</p>") }
   assert { r.pending.isEmpty and r.sent.isEmpty and r.nextId == requests + 1 }
   let duplicate = r.answer(requests, failed)
   duplicate.version == r.version and duplicate.sent.isEmpty

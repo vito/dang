@@ -272,6 +272,9 @@ type Runtime[m] {
   }
 
   let follow(following: Cmd[m]!): Runtime[m]! {
+    # No message: reapplying tree here would undo browser edits before
+    # the next command can see them.
+    outcome = ""
     let s = Sent(nextId, hosted(following))
     outgoing = [s]
     if (s.cmd.answers) { awaiting += [s] }
