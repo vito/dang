@@ -56,6 +56,8 @@ type Leaf { render: String! { write }; map[b](&f(msg: Int!): b): View[b]! { div 
 		{"nullable field", `type Config { &title: String! = null }`, `text(Config { wrap }.title ?? "ok")`, unknown},
 		{"nullable local", "", `let f = if (true) { &wrap } else { null }; text(f ?? "ok")`, unknown},
 		{"nullable index", "", `let fs = [&wrap, null]; text(fs[0] ?? "ok")`, unknown},
+		{"generic lookalike", strings.Replace(pane, `type Leaf {`, `type Leaf[a] { value: a;`, 1), `text("ok")`, ""},
+		{"generic declared", strings.Replace(pane, `type Leaf {`, `type Leaf[a] implements Pane { value: a;`, 1), `let x: Pane! = Leaf(1); x`, "Leaf.render → write"},
 		{"structural view", pane, `let x: Pane! = Leaf; x`, "Leaf.render → write"},
 		{"structural slot", strings.Replace(pane, `render: String! { write }`, `&render: String! = { wrap }`, 1), `let x: Pane! = Leaf; x`, unknown},
 		{"structural render", pane, `let x: Pane! = Leaf; let y: View[Int!]! = x; text(y.render)`, "Leaf.render → write"},
@@ -185,25 +187,89 @@ let write: String! emits Cmd[Int!]! { emit saveItem("k", "v").discard; "lost" }
 				"app/dang.toml":   "[imports.Lib]\npath = \"../lib\"\n[imports.Outer]\npath = \"../outer\"\n",
 				"app/main.dang":   tc.imports + strings.Replace(profileApp, `text("ok")`, tc.view, 1),
 			})
-			dir := filepath.Join(root, "app")
-			check := func(err error) {
-				t.Helper()
-				if tc.loss {
-					require.ErrorContains(t, err, "→ import ")
-					require.ErrorContains(t, err, "write: Web commands")
-				} else {
-					require.NoError(t, err)
-				}
+			var want string
+			if tc.loss {
+				want = "→ import "
 			}
-			m, err := LoadDir(ctx, dir, LoadOptions{Checked: (*CheckedModule).CheckWebApp})
-			if m != nil {
-				defer m.Close()
-			}
-			check(err)
-			_, err = CompileJS(ctx, dir, JSOptions{Checked: (*CheckedModule).CheckWebApp})
-			check(err)
+			checkViewCommandLoad(t, ctx, root, want)
 		})
 	}
+}
+
+// A native import can enter a view before it returns to its importer.
+// Earlier variables and earlier imports have run, not later ones.
+func TestAppViewCommandDuringLoad(t *testing.T) {
+	ctx := WithStdModuleCache(ContextWithTarget(context.Background(), TargetWeb), &sync.Map{})
+	const writer = `import Web
+let write: String! emits Cmd[Int!]! { emit saveItem("k", "v").discard; "lost" }
+let wrap: String! { write }
+`
+	const component = `import HTML
+type App implements Component[Int!] {
+  update(msg: Int!): App! { self }
+  view: View[Int!]! { VIEW }
+}
+`
+	const (
+		running = "pub running = start(App)\n"
+		initial = "let initial = wrap\n"
+		outer   = "import Outer\n"
+		lib     = "import Lib\n"
+		app     = "let app = Outer.running"
+		local   = `import Lib; text(Lib.initial)`
+	)
+	mainView := func(view string) string {
+		return strings.Replace(strings.ReplaceAll(profileApp, "App", "Main"), `text("ok")`, view, 1)
+	}
+	for _, tc := range []struct{ name, main, setup, view, want string }{
+		{"late", outer + app, running + initial, `text(initial)`, "App.view → initial"},
+		{"early", outer + app, initial + running, `text(initial)`, ""},
+		{"helper", outer + app, "let run: Runtime[Int!]! { start(App) }\npub running = run\npub initial = wrap\nlet get: String! { initial }", `text(get)`, "App.view → get → initial"},
+		{"forward read", outer + app, "pub first = running\n" + initial + running, `text(initial)`, "App.view → initial"},
+		{"block", "let app = { import Outer; Outer.running }", running + initial, `text(initial)`, "App.view → initial"},
+		{"block dependency", "let app = { import Outer; Outer.running }", lib + running, local, ""},
+		{"later import", outer + lib + app, running, local, "App.view → import Lib"},
+		{"earlier import", lib + outer + app, running, local, ""},
+		{"dependency", outer + lib + app, lib + running, local, ""},
+		{"after imports", outer + lib + "import Web\nlet app = start(Outer.App)", "", local, ""},
+		{"other runtime", outer + lib + mainView(local), running, `text("ok")`, ""},
+		{"completed export", outer + mainView(`text(initial)`), running + "pub initial = wrap", `text("ok")`, ""},
+		{"dependency component", "import Boot\n" + lib + "let app = Boot.running", "", local, "App.view → import Lib"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root := writeFiles(t, map[string]string{
+				"lib/main.dang":   writer + "pub initial = wrap\n",
+				"outer/main.dang": writer + strings.Replace(component, "VIEW", tc.view, 1) + tc.setup,
+				"outer/dang.toml": "[imports.Lib]\npath = \"../lib\"\n",
+				"boot/main.dang":  outer + "import Web\n" + running,
+				"boot/dang.toml":  "[imports.Outer]\npath = \"../outer\"\n",
+				"app/dang.toml":   "[imports.Lib]\npath = \"../lib\"\n[imports.Outer]\npath = \"../outer\"\n[imports.Boot]\npath = \"../boot\"\n",
+				"app/main.dang":   tc.main,
+			})
+			checkViewCommandLoad(t, ctx, root, tc.want)
+		})
+	}
+}
+
+func checkViewCommandLoad(t *testing.T, ctx context.Context, root, want string) {
+	t.Helper()
+	dir := filepath.Join(root, "app")
+	check := func(err error) {
+		t.Helper()
+		if want == "" {
+			require.NoError(t, err)
+		} else {
+			require.ErrorContains(t, err, want)
+			require.ErrorContains(t, err, "write: Web commands")
+		}
+	}
+	m, err := LoadDir(ctx, dir, LoadOptions{Checked: (*CheckedModule).CheckWebApp})
+	if m != nil {
+		defer m.Close()
+	}
+	check(err)
+	_, err = CompileJS(ctx, dir, JSOptions{Checked: (*CheckedModule).CheckWebApp})
+	check(err)
 }
 
 func TestAppViewCommandBindings(t *testing.T) {

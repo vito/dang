@@ -19,7 +19,7 @@ type commandRoute struct {
 }
 
 type viewFacts struct {
-	imports      []*dangModule
+	imports      []*ImportDecl
 	routes       map[Node]commandRoute
 	auto         map[Node]*hm.FunctionType
 	bindings     map[*Symbol]viewBinding
@@ -76,14 +76,21 @@ func (v *viewFacts) initializer(d *FieldDecl, frame TypeScope) {
 // to calls using them, and still bounds the work for recursive groups.
 // For each formal, join its actuals with its invocations in either order:
 // a reference may itself be another formal or have defaults of its own.
-type viewCommands struct {
+type viewIndex struct {
 	viewFacts
-	funcs         map[*Effect]*FunctionBase
-	ctors         map[*Effect]*ObjectDecl
-	scalars       map[*Type]*NewConstructorDecl
-	scalarCalls   map[*hm.FunctionType]*NewConstructorDecl
-	written       map[effTarget]bool
-	locals        map[localBinding]bool
+	funcs       map[*Effect]*FunctionBase
+	ctors       map[*Effect]*ObjectDecl
+	scalars     map[*Type]*NewConstructorDecl
+	scalarCalls map[*hm.FunctionType]*NewConstructorDecl
+	written     map[effTarget]bool
+	locals      map[localBinding]bool
+	entries     map[*FunctionBase]bool
+	reimports   map[*ImportDecl]bool
+}
+
+type viewCommands struct {
+	viewIndex
+	entered       bool
 	loaded        map[*dangModule]bool
 	live          map[viewSite]bool
 	queue         []viewBody
@@ -120,8 +127,8 @@ func (p *appProfile) checkViewCommands(files []*FileBlock) error {
 	modules := []*appProfile{p, preludeProfile}
 	seen := map[*dangModule]bool{}
 	for i := 0; i < len(modules); i++ {
-		for _, m := range modules[i].commands.imports {
-			if !seen[m] {
+		for _, imp := range modules[i].commands.imports {
+			if m := imp.dangMod; !seen[m] {
 				seen[m] = true
 				all = append(all, m.blocks...)
 				modules = append(modules, m.profile)
@@ -139,34 +146,32 @@ func (p *appProfile) checkViewCommands(files []*FileBlock) error {
 	if !possible {
 		return nil
 	}
-	v := &viewCommands{
+	v := viewIndex{
 		viewFacts: viewFacts{
 			routes:   map[Node]commandRoute{},
 			bindings: map[*Symbol]viewBinding{},
 			reads:    map[*FieldSelection]*Symbol{},
 			auto:     map[Node]*hm.FunctionType{},
-			// Only the app directory has lazy top-level bindings. Imported
-			// modules run to completion at the import, not at an export read.
-			initializers: p.commands.initializers,
+			// LoadDir leaves app variables lazy. Add imported variables
+			// below only if a view can run before they are forced.
+			initializers: map[effTarget]*FieldDecl{},
 		},
-		loaded:      map[*dangModule]bool{},
+		entries:     map[*FunctionBase]bool{},
+		reimports:   map[*ImportDecl]bool{},
 		funcs:       map[*Effect]*FunctionBase{},
 		ctors:       map[*Effect]*ObjectDecl{},
 		scalars:     map[*Type]*NewConstructorDecl{},
 		scalarCalls: map[*hm.FunctionType]*NewConstructorDecl{},
 		written:     map[effTarget]bool{},
 		locals:      map[localBinding]bool{},
-		live:        map[viewSite]bool{},
-		demand:      map[viewParam][]*FunCall{},
-		waiting:     map[viewParam][]viewBody{},
 	}
+	maps.Copy(v.initializers, p.commands.initializers)
 	for _, m := range modules {
 		maps.Copy(v.routes, m.commands.routes)
 		maps.Copy(v.bindings, m.commands.bindings)
 		maps.Copy(v.reads, m.commands.reads)
 		maps.Copy(v.auto, m.commands.auto)
 	}
-	v.eagerImports(files)
 	var roots []*ObjectDecl
 	var structural []*Type
 	for _, file := range all {
@@ -210,33 +215,148 @@ func (p *appProfile) checkViewCommands(files []*FileBlock) error {
 			return true
 		})
 	}
-	w := viewWalk{viewCommands: v}
-	for _, d := range roots {
-		w.roots(d, structural)
+	w := v.walk()
+	byModule := map[*appProfile][]viewRoot{}
+	for _, owner := range modules {
+		byModule[owner] = nil // even a module with no roots can start a dependency's component
 	}
-	for i := 0; i < len(v.queue) && v.loss == nil; i++ {
-		body := v.queue[i]
+	for _, d := range roots {
+		owner := p
+		if home := d.Inferred.homeModule; home != nil && home.dang != nil {
+			owner = home.dang.profile
+		}
+		byModule[owner] = append(byModule[owner], w.roots(d, structural)...)
+	}
+	early := map[*dangModule]bool{}
+	for m := range seen {
+		if !m.std {
+			early[m] = v.setupEntersView(m)
+		}
+	}
+
+	// Check each entry at the earliest point its module can participate.
+	// A runtime started by an import can use its dependencies' components,
+	// but not those of an unrelated later sibling or the importing app.
+	var enter func(*appProfile)
+	enter = func(owner *appProfile) {
+		entries, ok := byModule[owner]
+		if !ok {
+			return
+		}
+		delete(byModule, owner)
+		for _, root := range entries {
+			w.function(root.fn, nil, root.path)
+		}
+		for _, dep := range owner.commands.imports {
+			enter(dep.dangMod.profile)
+		}
+	}
+	w.eagerImports(files, func(m *dangModule) {
+		if early[m] {
+			enter(m.profile)
+			w.drain()
+			// Returning from the import guarantees all its variables
+			// are forced, including for later unqualified reads.
+			for slot := range m.profile.commands.initializers {
+				delete(w.initializers, slot)
+			}
+		}
+	})
+	enter(p)
+	w.drain()
+	if w.loss != nil {
+		return w.loss
+	}
+	return w.unknown
+}
+
+func (v viewIndex) walk() viewWalk {
+	return viewWalk{viewCommands: &viewCommands{
+		viewIndex: v,
+		loaded:    map[*dangModule]bool{},
+		live:      map[viewSite]bool{},
+		demand:    map[viewParam][]*FunCall{},
+		waiting:   map[viewParam][]viewBody{},
+	}}
+}
+
+func (w viewWalk) drain() {
+	for i := 0; i < len(w.queue) && w.loss == nil; i++ {
+		body := w.queue[i]
 		w.site = body.site
 		body.node.Walk(func(n Node) bool { return w.visit(n, body.path) })
 	}
-	if v.loss != nil {
-		return v.loss
-	}
-	return v.unknown
+	w.queue = w.queue[:0]
 }
 
-// evaluateDirectory loads each file's imports (and their imports) before
-// any app initializer can start a view. An import in a block, on the other
-// hand, may be the first use of its module, even if it reads no exports.
-func (v *viewCommands) eagerImports(files []*FileBlock) {
+// Probe setup with the same call graph, but without charging commands: a
+// stop in setup itself isn't a stop in a view. As in evaluateDirectory,
+// statics run first, then statements and variable forces in source order.
+// Even an earlier statement can force a later initializer that starts a view.
+func (v viewIndex) setupEntersView(m *dangModule) bool {
+	w := v.walk()
+	w.routes = nil
+	w.initializers = m.profile.commands.initializers
+	// Even a module first loaded in a block has finished its own file
+	// imports before any code inside it runs. This guarantee is local:
+	// the same import in a sibling module might still be the first.
+	w.eagerImports(m.blocks, nil)
+	for _, imp := range m.profile.commands.imports {
+		if imp.blockBindings != nil && w.loaded[imp.dangMod] {
+			v.reimports[imp] = true
+		}
+	}
+	forced := map[Node]bool{}
+	for _, file := range m.blocks {
+		for _, form := range file.Forms {
+			if classifyForm(form) == phaseType {
+				w.add(form, "setup")
+			}
+		}
+	}
+	w.drain()
+	// An unresolved invocation isn't proof that setup finishes first.
+setup:
+	for _, file := range m.blocks {
+		for _, form := range file.Forms {
+			switch classifyForm(form) {
+			case phaseVariable, phaseNonDeclaration:
+				w.add(form, "setup")
+				w.drain()
+				if w.entered || w.unknown != nil {
+					break setup
+				}
+				forced[form] = true
+			}
+		}
+	}
+	if !w.entered && w.unknown == nil {
+		return false
+	}
+	for slot, field := range w.initializers {
+		if !forced[field] && classifyForm(field) == phaseVariable {
+			v.initializers[slot] = field
+		}
+	}
+	return true
+}
+
+// Like evaluateDirectory and emitLoad, finish each import (including its
+// setup) before starting the next one. Only completed imports are exempt
+// when a block in a view imports a module again.
+func (v *viewCommands) eagerImports(files []*FileBlock, setup func(*dangModule)) {
 	for _, file := range files {
 		for _, form := range file.Forms {
-			if imp, ok := form.(*ImportDecl); ok {
-				if m := imp.dangMod; m != nil && !v.loaded[m] {
-					v.loaded[m] = true
-					v.eagerImports(m.blocks)
-				}
+			imp, ok := form.(*ImportDecl)
+			if !ok || imp.dangMod == nil || v.loaded[imp.dangMod] {
+				continue
 			}
+			m := imp.dangMod
+			v.eagerImports(m.blocks, setup)
+			if setup != nil {
+				setup(m)
+			}
+			v.loaded[m] = true
 		}
 	}
 }
@@ -247,15 +367,22 @@ func isStdHTMLView(t *Type) bool {
 	return o.Named == "View" && m != nil && m.dang != nil && m.dang.std && m.dang.dir == "std/html"
 }
 
+type viewRoot struct {
+	fn   *FunctionBase
+	path string
+}
+
 // The host enters these through the corresponding std interfaces. A
 // component may be a child or a later state, not just start's argument.
-func (v viewWalk) roots(d *ObjectDecl, structural []*Type) {
+func (v viewWalk) roots(d *ObjectDecl, structural []*Type) (roots []viewRoot) {
 	t := d.Inferred.Origin()
 	q := t.interfaceSupers()
 	// Component and View are nominal, but a non-generic specialization
 	// of either accepts a value by shape without an implements clause.
 	for _, iface := range structural {
-		if satisfies(t, iface) {
+		// A generic origin isn't itself a value. Its instances can
+		// conform only through declared supertypes.
+		if satisfies(t.selfInstance(), iface) {
 			q = append(q, iface)
 		}
 	}
@@ -285,8 +412,10 @@ func (v viewWalk) roots(d *ObjectDecl, structural []*Type) {
 			v.unsure(d, path, "open method")
 			continue
 		}
-		v.function(&f.FunctionBase, nil, path)
+		v.entries[&f.FunctionBase] = true
+		roots = append(roots, viewRoot{&f.FunctionBase, path})
 	}
+	return roots
 }
 
 func (v viewWalk) unsure(n Node, path, why string) {
@@ -322,7 +451,7 @@ func (v viewWalk) visit(n Node, path string) bool {
 	case *FunDecl, *BlockArg, *NewConstructorDecl, *InterfaceDecl, *FragmentDecl, *ExtendDecl:
 		return false
 	case *ImportDecl:
-		if m := x.dangMod; m != nil && !v.loaded[m] {
+		if m := x.dangMod; m != nil && !v.loaded[m] && !v.reimports[x] {
 			v.loaded[m] = true
 			for _, file := range m.blocks {
 				for _, form := range file.Forms {
@@ -490,6 +619,7 @@ func (v viewWalk) invoke(fun Node, ft *hm.FunctionType, call *FunCall, path stri
 	case *Select:
 		if t := x.receiverType; t != nil && t.Kind == InterfaceKind {
 			if isStdWebType(t, "Component") && x.Field.Name == "view" || isStdHTMLView(t) && x.Field.Name == "render" {
+				v.entered = true
 				return
 			}
 			v.unsure(n, path, "interface dispatch")
@@ -545,6 +675,9 @@ func (v viewWalk) invoke(fun Node, ft *hm.FunctionType, call *FunCall, path stri
 		return
 	}
 	if f := v.funcs[e]; f != nil {
+		if v.entries[f] {
+			v.entered = true
+		}
 		v.function(f, call, path)
 		return
 	}

@@ -68,7 +68,7 @@ func (p *appProfile) imported(i *ImportDecl) {
 	if p.fault != nil || i.dangMod == nil {
 		return
 	}
-	p.commands.imports = append(p.commands.imports, i.dangMod)
+	p.commands.imports = append(p.commands.imports, i)
 	child := i.dangMod.profile
 	if child == nil {
 		p.refuse(i, "cannot verify import %s", i.Name.Name)
