@@ -91,6 +91,7 @@ type viewIndex struct {
 type viewCommands struct {
 	viewIndex
 	entered       bool
+	patternOnly   map[*Type][]*ObjectDecl
 	loaded        map[*dangModule]bool
 	live          map[viewSite]bool
 	queue         []viewBody
@@ -374,18 +375,30 @@ type viewRoot struct {
 
 // The host enters these through the corresponding std interfaces. A
 // component may be a child or a later state, not just start's argument.
-func (v viewWalk) roots(d *ObjectDecl, structural []*Type) (roots []viewRoot) {
+func (v viewWalk) roots(d *ObjectDecl, structural []*Type) []viewRoot {
 	t := d.Inferred.Origin()
 	q := t.interfaceSupers()
 	// Component and View are nominal, but a non-generic specialization
 	// of either accepts a value by shape without an implements clause.
 	for _, iface := range structural {
-		// A generic origin isn't itself a value. Its instances can
-		// conform only through declared supertypes.
 		if satisfies(t.selfInstance(), iface) {
 			q = append(q, iface)
+		} else if t.IsGeneric() && satisfies(t, iface) {
+			// Assignment checks the instance. A type pattern tests the
+			// origin (matchesType and ifaceClasses). Defer these possible
+			// implementations until the view reaches such a pattern.
+			setIn(&v.patternOnly, iface, append(v.patternOnly[iface], d))
 		}
 	}
+	roots := v.interfaceRoots(d, q)
+	for _, root := range roots {
+		v.entries[root.fn] = true
+	}
+	return roots
+}
+
+func (v viewWalk) interfaceRoots(d *ObjectDecl, q []*Type) (roots []viewRoot) {
+	t := d.Inferred.Origin()
 	seen := map[*Type]bool{}
 	for len(q) > 0 {
 		x := q[0].Origin()
@@ -412,10 +425,28 @@ func (v viewWalk) roots(d *ObjectDecl, structural []*Type) (roots []viewRoot) {
 			v.unsure(d, path, "open method")
 			continue
 		}
-		v.entries[&f.FunctionBase] = true
 		roots = append(roots, viewRoot{&f.FunctionBase, path})
 	}
 	return roots
+}
+
+func (v viewWalk) patternRoots(pattern hm.Type) {
+	if len(v.patternOnly) == 0 {
+		return
+	}
+	for _, leaf := range patternOperandLeaves(pattern) {
+		t := commandElement(leaf)
+		if t == nil {
+			continue
+		}
+		iface := canonicalModule(t).Origin()
+		for _, d := range v.patternOnly[iface] {
+			for _, root := range v.interfaceRoots(d, []*Type{iface}) {
+				v.function(root.fn, nil, root.path)
+			}
+		}
+		delete(v.patternOnly, iface)
+	}
 }
 
 func (v viewWalk) unsure(n Node, path, why string) {
@@ -477,6 +508,8 @@ func (v viewWalk) visit(n Node, path string) bool {
 		for _, clause := range x.Clauses {
 			if t := clause.decodedPatternType; t != nil {
 				v.inbound(x, t, path)
+			} else if clause.matchType != nil {
+				v.patternRoots(clause.matchType)
 			}
 		}
 	case *Coerce:

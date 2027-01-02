@@ -47,6 +47,9 @@ type Leaf { render: String! { write }; map[b](&f(msg: Int!): b): View[b]! { div 
 		unknown = "cannot verify"
 		loss    = "→ write: Web commands"
 	)
+	genericPane := "interface Renderable { render: String! }\n" + strings.Replace(pane, `type Leaf {`, `type Leaf[a] implements Renderable { value: a;`, 1)
+	const choose = `let r: Renderable! = Leaf(1); case (r) { p: Pane! => p
+else => text("safe") }`
 	ctx := WithStdModuleCache(ContextWithTarget(context.Background(), TargetWeb), &sync.Map{})
 	for _, tc := range []struct{ name, decl, view, want string }{
 		{"optional", opt, `text(opt { write })`, loss},
@@ -58,6 +61,11 @@ type Leaf { render: String! { write }; map[b](&f(msg: Int!): b): View[b]! { div 
 		{"nullable index", "", `let fs = [&wrap, null]; text(fs[0] ?? "ok")`, unknown},
 		{"generic lookalike", strings.Replace(pane, `type Leaf {`, `type Leaf[a] { value: a;`, 1), `text("ok")`, ""},
 		{"generic declared", strings.Replace(pane, `type Leaf {`, `type Leaf[a] implements Pane { value: a;`, 1), `let x: Pane! = Leaf(1); x`, "Leaf.render → write"},
+		{"generic pattern", genericPane, choose, "Leaf.render → write"},
+		{"generic pattern render", genericPane, strings.Replace(choose, `=> p`, `=> { let v: View[Int!]! = p; text(v.render) }`, 1), "Leaf.render → write"},
+		{"generic pattern slot", strings.Replace(genericPane, `render: String! { write }`, `&render: String! = { wrap }`, 1), choose, unknown},
+		{"generic pattern safe", strings.Replace(genericPane, `{ write }`, `{ "ok" }`, 1), choose, ""},
+		{"generic pattern unused", genericPane + "\nlet unused: View[Int!]! { " + choose + " }", `text("ok")`, ""},
 		{"structural view", pane, `let x: Pane! = Leaf; x`, "Leaf.render → write"},
 		{"structural slot", strings.Replace(pane, `render: String! { write }`, `&render: String! = { wrap }`, 1), `let x: Pane! = Leaf; x`, unknown},
 		{"structural render", pane, `let x: Pane! = Leaf; let y: View[Int!]! = x; text(y.render)`, "Leaf.render → write"},
