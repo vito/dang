@@ -248,8 +248,12 @@ func (d *Select) noteGraphQLMember(ctx context.Context, scheme *hm.Scheme) {
 		if entry.mutation || inQueryBlock(ctx) {
 			d.gqlEntry = entry
 		} else if d.gqlEntry == nil {
-			// A native member, not a selection on the import itself:
-			// this read won't be turned into an implicit query.
+			// A fragment declaration checks calls on a stand-in for
+			// Query. Only the schema's own receiver describes a field;
+			// a native type importing the same scheme reads it directly.
+			if recv, ok := d.Receiver.(*typedNode); ok && unwrapNonNull(recv.Type) == entry.query {
+				return
+			}
 			refuseAppMemberRead(ctx, d, d.Field.Name)
 		}
 	}

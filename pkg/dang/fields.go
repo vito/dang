@@ -1559,7 +1559,7 @@ func (c *ObjectDecl) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (h
 	if len(c.Implements) > 0 {
 		objectMod := c.Inferred
 		for _, ifaceSym := range c.Implements {
-			if err := c.validateInterfaceImplementations(objectMod, mod, ifaceSym); err != nil {
+			if err := c.validateInterfaceImplementations(ctx, objectMod, mod, ifaceSym); err != nil {
 				return nil, err
 			}
 		}
@@ -1611,7 +1611,7 @@ func fieldSignature(field string, scheme *hm.Scheme) string {
 }
 
 // validateInterfaceImplementations checks that this type correctly implements all declared interfaces
-func (c *ObjectDecl) validateInterfaceImplementations(objectMod *Type, env TypeScope, ifaceSym *Symbol) error {
+func (c *ObjectDecl) validateInterfaceImplementations(ctx context.Context, objectMod *Type, env TypeScope, ifaceSym *Symbol) error {
 	ifaceType, err := lookupTypeRef(env, ifaceSym)
 	if err != nil || ifaceType == nil {
 		// no error; this is raised in Hoist instead
@@ -1646,6 +1646,11 @@ func (c *ObjectDecl) validateInterfaceImplementations(objectMod *Type, env TypeS
 			}
 			missingFields = append(missingFields, field)
 			continue
+		}
+		// Dispatch through the interface sees only its signature, not
+		// the implementation's entry into a schema. It can't plan a query.
+		if p := profileOf(ctx); p != nil && gqlEntryOf(objectFieldScheme) != nil {
+			p.refuse(ifaceSym, "%s.%s reads GraphQL directly; implement %s with a native field", objectMod, field, ifaceMod)
 		}
 		if ifaceMod.Visibility(field) == PublicVisibility && objectMod.Visibility(field) == PrivateVisibility {
 			// Anyone holding the interface may read the field.

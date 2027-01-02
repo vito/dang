@@ -74,7 +74,7 @@ let result = label { s => "safe" }`,
 // A member of a native type can be a GraphQL root, even though neither
 // the receiver nor the result has a GraphQL type. It isn't a query plan.
 func TestAppUnplannedRead(t *testing.T) {
-	schema, err := SchemaFromSDL(`type Query { hello: String! }`, "api.graphqls")
+	schema, err := SchemaFromSDL(`type Query { hello: String!, echo(name: String!): String! }`, "api.graphqls")
 	require.NoError(t, err)
 	client := &scriptClient{handle: func(context.Context, string) (any, error) {
 		return map[string]any{"hello": "unexpected"}, nil
@@ -84,6 +84,16 @@ func TestAppUnplannedRead(t *testing.T) {
 		"type T { import Api }\nlet direct = T.hello",
 		"type T { self { import Api } }\nlet direct = T.hello",
 		"type T { import Api }\nlet projection = T.{{hello}}",
+		`type T { import Api }
+let projection = T.{{echo(name: "ok")}}`,
+		`interface I { let hello: String! }
+type T implements I { import Api }
+let t: I! = T
+let indirect = t.hello`,
+		`interface I { let echo(name: String!): String! }
+type T implements I { import Api }
+let t: I! = T
+let indirect = t.echo(name: "ok")`,
 	} {
 		src := body + "\n" + profileApp
 		dir := writeFiles(t, map[string]string{"main.dang": src})
@@ -94,6 +104,37 @@ func TestAppUnplannedRead(t *testing.T) {
 		require.ErrorContains(t, err, "reads GraphQL directly")
 		require.Empty(t, client.sent())
 	}
+}
+
+func TestAppRootFragments(t *testing.T) {
+	endpoint, requests := usersServer(t)
+	const src = `import Test
+interface I { let serverName: String! }
+type T implements I { let serverName: String! { "ok" } }
+let t: I! = T
+let who = t.serverName
+fragment F on Query {{serverName, user(name: who).{{name}}}}
+fragment G on Query {{...F}}
+let inline = Test.{{serverName, user(name: who).{{name}}}}
+let named = Test.{{...F}}
+let nested = GraphQL.query { Test.{{...G}} }
+let same = inline.request == named.request and named.request == nested.request
+`
+	dir := filepath.Join(writeFiles(t, targetFiles("web", src+profileApp, "", endpoint)), "app")
+	ctx := context.Background()
+	require.NoError(t, CheckDir(ctx, dir))
+	m, err := LoadDir(ctx, dir, LoadOptions{Eager: true, Checked: (*CheckedModule).CheckWebApp})
+	require.NoError(t, err)
+	defer m.Close()
+	v, _, err := m.Eval(ctx, "", "same")
+	require.NoError(t, err)
+	require.Equal(t, "true", Display(v))
+	v, _, err = m.Eval(ctx, "", "named.document")
+	require.NoError(t, err)
+	require.Contains(t, Display(v), "user(name:")
+	_, err = CompileJS(ctx, dir, JSOptions{Checked: (*CheckedModule).CheckWebApp})
+	require.NoError(t, err)
+	require.Zero(t, requests.Load())
 }
 
 // Exercise the interpreter backstop independently of the static check:
