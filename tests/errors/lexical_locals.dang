@@ -85,3 +85,24 @@ firstRequired: Int! {
   let x: Int!
   x
 }
+
+# An outer InputType must not hide either provider in the inner block.
+objectFirst: String! {
+  import HTML
+  let read: String! {
+    import Clash
+    import Enums
+    toString(DATETIME_LOCAL)
+  }
+  read
+}
+
+enumFirst: String! {
+  import HTML
+  let read: String! {
+    import Enums
+    import Clash
+    toString(DATETIME_LOCAL)
+  }
+  read
+}

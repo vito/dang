@@ -1,4 +1,4 @@
-10 inference errors:
+12 inference errors:
 
 Error 1:
 [1m[31mError:[0m "missing" not found
@@ -127,5 +127,31 @@ Error 10:
 [2m         [31m^^^^^^^^^^^[0m
  [2m 86 |   x[0m
  [2m 87 | }[0m
+ [2m    |[0m
+
+
+Error 11:
+[1m[31mError:[0m ambiguous reference to "DATETIME_LOCAL": provided by imports [Clash Enums.InputType]
+  [2m[34m--> errors/lexical_locals.dang:95:14[0m
+ [2m    |[0m
+ [2m 93 |     import Clash[0m
+ [2m 94 |     import Enums[0m
+ [2m[34m[1m 95 | [0m    toString(DATETIME_LOCAL)
+[2m                    [31m^^^^^^^^^^^^^^[0m
+ [2m 96 |   }[0m
+ [2m 97 |   read[0m
+ [2m    |[0m
+
+
+Error 12:
+[1m[31mError:[0m ambiguous reference to "DATETIME_LOCAL": provided by imports [Clash Enums.InputType]
+  [2m[34m--> errors/lexical_locals.dang:105:14[0m
+ [2m    |[0m
+ [2m103 |     import Enums[0m
+ [2m104 |     import Clash[0m
+ [2m[34m[1m105 | [0m    toString(DATETIME_LOCAL)
+[2m                    [31m^^^^^^^^^^^^^^[0m
+ [2m106 |   }[0m
+ [2m107 |   read[0m
  [2m    |[0m
 
