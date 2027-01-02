@@ -128,6 +128,38 @@ func TestWeb(t *testing.T) {
 	}
 }
 
+// TestWebDemos runs web_demos/*, modules testing the libraries and apps of
+// demos, which they import from where they are: by the interpreter, and compiled
+// to JS.
+func TestWebDemos(t *testing.T) {
+	dirs, err := filepath.Glob(filepath.Join("web_demos", "*"))
+	if err != nil || len(dirs) == 0 {
+		t.Fatalf("no web_demos: %v", err)
+	}
+	for _, dir := range dirs {
+		t.Run(filepath.Base(dir), func(t *testing.T) {
+			if _, err := dang.RunDir(context.Background(), dir, false); err != nil {
+				t.Error(err)
+			}
+			node, err := exec.LookPath("node")
+			if err != nil {
+				t.Skip("node is not installed")
+			}
+			js, err := dang.CompileJS(context.Background(), dir, dang.JSOptions{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			bundle := filepath.Join(t.TempDir(), "main.js")
+			if err := os.WriteFile(bundle, []byte(js), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			if out, err := exec.Command(node, bundle).CombinedOutput(); err != nil {
+				t.Errorf("node: %v\n%s", err, out)
+			}
+		})
+	}
+}
+
 // The input objects of web/input_objects.dang are the same in a script,
 // which declares no target.
 func TestWebInputObjectsInAScript(t *testing.T) {

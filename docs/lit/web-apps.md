@@ -53,8 +53,9 @@ nest at most 100 deep, where `dang serve --server` allows 10,000: recursion
 past that fails with an error, and the app runs on.
 
 More complete apps live in the repository: a todo list, counters, a clock, a
-search over GraphQL, a box measured with a library's JavaScript
-([`demos/web`][web-demos]), and a GitHub dashboard ([`demos/ghdash`][ghdash]).
+search over GraphQL, a box measured with a library's JavaScript, a list read and
+added to over HTTP ([`demos/web`][web-demos]), and a GitHub dashboard
+([`demos/ghdash`][ghdash]).
 [#write-a-web-app] builds one step by step.
 
 [web-demos]: https://github.com/vito/dang/tree/main/demos/web
@@ -288,6 +289,192 @@ which starts over. With `--server`, the browser may show the page as it first
 got it, of the same visitor: its commands are performed again, and the answers to
 those answered before are ignored. So don't write from `init`, or have the write
 be one that can be repeated.
+
+## Requests of the page's origin {#web-http}
+
+An app reads and writes JSON over HTTP with a library of that kind. The
+repository has one, [`demos/http`][http], and an app using it,
+[`demos/web/sightings`][sightings], with a service to try it with. Like what it
+is built on, it is experimental. Copy its two files, `http.dang` and `http.mjs`,
+beside your app, and import them:
+
+[http]: https://github.com/vito/dang/tree/main/demos/http
+[sightings]: https://github.com/vito/dang/tree/main/demos/web/sightings
+
+```toml
+[imports.Http]
+path = "../http"
+```
+
+```dang
+type Listing { sightings: [Sighting!]!; warnings: [String!]! }
+
+# The path is fixed here, and what is typed only fills in the query.
+let fetching(places: [String!]!): Cmd[Response!]! {
+  Http.get("/api/sightings", query: ["place": places])
+}
+
+let read(attempt: Int!, res: Response!): Msg! {
+  if (res.status == 200) {
+    let listing: Listing! = JSON.decode(res.body)
+    Listed(attempt, listing)
+  } else {
+    NotListed(attempt, "the service answered ${res.status}")
+  }
+}
+
+# In update, with attempt one more than the last:
+emit fetching(places).map { res => read(attempt, res) }.rescuing { e => NotListed(attempt, why(e)) }
+```
+
+- `Http.get(path, query:, timeoutMs:)` sends each value of `query`, encoded, a
+  name's several in order. `Http.post(path, bodyJSON:, timeoutMs:)` sends
+  `bodyJSON`, JSON text, as it is written (see below).
+- **The page sends it, to its own origin,** with its cookies, also with
+  `--server`: the server asks for nothing itself, and can add no credentials.
+  `path` starts with `/`, wherever the app is, and has to be written as it is
+  sent. Another host, a query, `..` or an encoded slash in it is an error. Fix it
+  in a function, as above. For a value in the path, see below.
+- **At most four requests are on their way at once, three of them reads** (see
+  [#web-http-limit]). One more is refused, not kept for later.
+- **The browser's cache neither answers it nor keeps it,** and no redirect is
+  followed.
+
+Where the path has a value in it, such as an id, have `appendPath` encode it, and
+refuse the empty one yourself:
+
+```dang
+let item(id: String!): Cmd[Response!] {
+  if (id == "") {
+    null
+  } else {
+    Http.get(URL("/api/items").appendPath([id]).escapedPath)
+  }
+}
+```
+
+An `id` with a slash or a backslash, or that is `..`, is a `RequestError`, and goes
+nowhere else. But an empty one makes `/api/items/`, which many services take for
+the whole list: here `item` is null for it, and `update` has to say what then.
+
+**Have the service send large ids as strings,** and declare them `String!`.
+Compiled to JS, decoding a number past 2^53 as an `Int!` fails with an error that
+nothing rescues (see [#js-contract]): the message is dropped, `rescuing` hears
+nothing of it, and the component goes on waiting. With `--server` the same number
+is decoded, so trying it there doesn't show it.
+
+`post` takes text, and refuses an object when the app is checked, so that what is
+sent is written where it is sent. Give the app a function that takes what the
+service needs, and encodes a record of it:
+
+```dang
+let posting(key: String!, species: String!, place: String!): Cmd[Response!]! {
+  Http.post("/api/sightings", bodyJSON: JSON.encode({{key, species, place}}))
+}
+```
+
+What `JSON.encode` is given is still the app's to mind. Of an object it writes
+every field, the private `let` ones too, and leaves out any function without a
+word, at any depth: so name each field, of what is nested in it as well. The
+library sees only the text, and can't tell what is missing from it.
+
+What comes of a request is one of three things, which `why` can tell apart:
+
+| | In | Is |
+|---|---|---|
+| The service answered, whatever its status | `map` | a `Response`: `status`, `statusText` (empty over HTTP/2) and `body`, its text, `""` if it had none |
+| No whole response came | `rescuing` | a `HostError`, whose `name` is `NetworkError` (none, or it was cut off), `TimeoutError` (not all of it within `timeoutMs`, 30 seconds unless given) or `RedirectError`. `RequestError` is a path or a timeout it doesn't take, a `bodyJSON` that isn't JSON, or a page that is busy: nothing was sent, nor will be |
+| The body isn't what it should be | `rescuing`, if `map` decodes it | an error of `JSON.decode`'s, no `HostError` (but see above for large numbers) |
+
+So look at the status before decoding: a proxy's 502 is seldom JSON.
+
+With `--server`, the page posts what came of it on to the server, up to the 40 MiB
+of any answer (see [#web-order]). A larger response is lost there, and the app
+hears nothing of it: ask for less at a time.
+
+### How many at once {#web-http-limit}
+
+A browser opens six connections to a server over HTTP/1.1, and keeps any request
+past them waiting. Six slow reads would hold up a save, and with `--server` all
+that the visitor does. So a page has at most four of this library's requests on
+their way, and three of those at most are reads, which leaves one for a write when
+reads hang.
+
+**One more is refused at once,** with a `RequestError` that says the page is busy.
+The library doesn't queue it, to go out after the visitor has given up on it, and
+never tries it again. Show it as you do any failed request, with a way to
+try again: `demos/web/sightings` does.
+
+A request counts until its whole response is here, or it fails, or its time is up.
+One the app no longer wants counts too, since it can't be cancelled: a visitor who
+looks four times while the service hangs is told that the page is busy, until an
+earlier read is done. Give reads a shorter `timeoutMs` if 30 seconds of that is too
+long.
+
+The limit is of this library in this page. It doesn't count:
+
+- **GraphQL**, which with `--server` has its own limit of four, and lets later ones
+  wait (see [#web-order]). An app that sends both can fill all six connections.
+- **Other tabs**, which share the browser's six, and other JavaScript of the page.
+  A request may still wait in the browser for a connection then, on its way as far
+  as the app can tell. It is sent when it gets one, though the visitor has stopped
+  waiting, but not once its `timeoutMs` is up, which counts from the start.
+
+### Reads and writes that hold up {#web-http-app}
+
+The library sends a request, and says what came back. The rest is the app's, and
+`demos/web/sightings` is one way to do it, in plain fields:
+
+- **Number the reads, and take only the last one's answer,** failed or not.
+  Matching what was asked for isn't enough: look at A, then B, then A, and two
+  answers are A's. Nor can a component that is taken away and put back start
+  over at 1, unless its parent numbers it too.
+- **Keep the last list there was, and say what it is of,** through a read on its
+  way or failed, apart from what is typed and not asked for yet.
+- **Guard a write in `update`.** A second click can come from the view before
+  the button was disabled.
+- **Keep a write and the read after it apart,** in two commands. In one chain,
+  one `rescuing` answers for both, and a list that doesn't load says that what
+  was saved isn't.
+- **Only the service's own word is a refusal,** or a `RequestError`, when nothing
+  was sent. After a timeout, a lost response, a 500 or a body that can't be read,
+  it may have saved it or not, or be about to. Say so, and read again. A read that
+  doesn't show it proves nothing yet.
+- **Start no write from `init`,** which runs again on Back.
+
+**A timeout closes the request, and undoes nothing.** A command can't be cancelled
+otherwise: a component that is gone, or stops waiting, only ignores the answer. A
+page that is left closes its requests.
+
+**A browser may send a POST twice by itself.** The library makes one request for
+each command, and never another. But where a browser reuses a connection, and it
+is cut before a response, it may send the request again without a word, as
+Chromium does, and a page can't tell it not to. If saving twice matters, the
+service has to notice: send a key made for each submission, as the app does
+(`UUID.v4`), and have the service keep what comes with one key once. A visitor
+who saves again, not knowing, has another key, and may save twice.
+
+### Serving the app and its service {#web-http-serving}
+
+The app and its service share an origin, so one server answers for both. Build
+the site, and serve it from any path of it (see [#web-host-modules] for a page of
+your own, which loads `commands.js` too):
+
+```sh
+$ dang build --target web demos/web/sightings -o site
+$ node demos/web/sightings/service.mjs site
+```
+
+`dang serve` serves only the app. To use it while you work, in either mode, put
+your server in front, passing on what isn't the service's, with the `Host` it
+expects: `node demos/web/sightings/service.mjs http://localhost:8080` does. Such a
+server must choose where a request goes by its own settings, never by the request:
+`service.mjs` passes on a path and query as they are, to that host alone, and
+answers a request for anything else, a whole URL or `//host/…`, with a 400.
+
+With `--server`, a page left while a request is on its way may come back, on Back,
+to an app that still waits for it, since nothing told its runtime otherwise. Give
+the visitor a way on: another read, or to stop waiting for a write.
 
 ## The web target {#web-target}
 
