@@ -2,6 +2,7 @@ package dang
 
 import (
 	"fmt"
+	"maps"
 	"reflect"
 	"slices"
 	"strings"
@@ -596,7 +597,41 @@ func (g *jsGen) blockImport(fn *jsFn, sc *jsScope, n *ImportDecl) {
 	sub := g.importedModule(n)
 	fn.emit(g.loadCall(sub))
 	sc.vars[n.Name.Name] = &jsVar{ns: sub}
-	sc.imports = append(sc.imports, sub)
+
+	// Use the same slots as evaluation. An unwritten export can refer
+	// directly to its declaration; a writable binding or a used enum
+	// member needs its own variable for this activation.
+	for _, name := range slices.Sorted(maps.Keys(n.blockBindings)) {
+		binding := n.blockBindings[name]
+		d := sub.decls[name]
+		if binding.enum == nil && d != nil && isPublicDecl(d) {
+			sc.vars[binding.slot] = &jsVar{decl: d}
+		}
+		sym := fn.mod.importCopies[binding.slot]
+		if sym == nil {
+			continue
+		}
+		var init string
+		if enum := binding.enum; enum != nil {
+			ref, ok := g.typeRef(enum)
+			if !ok {
+				g.failAt(sym, "enum %s not found", enum.Named)
+				continue
+			}
+			init = ref + jsMember(name)
+		} else if sc.vars[binding.slot] != nil {
+			// Read the original declaration exactly as &name would,
+			// including its label and generic calling convention. Only
+			// subsequent references resolve to the writable cell.
+			init = g.reference(fn, sc, sym, g.topRef(sc, sym, d, false, nil))
+		} else {
+			g.failAt(sym, "unresolved import %s.%s", n.Name.Name, name)
+			continue
+		}
+		js := fn.local(name)
+		fn.emit("let " + js + " = " + init + ";")
+		sc.bind(binding.slot, js)
+	}
 }
 
 // builtinNamespace returns the builtin import (JSON, Random, UUID, ...) or
@@ -607,7 +642,7 @@ func (g *jsGen) builtinNamespace(fn *jsFn, sc *jsScope, n Node) (*Type, bool) {
 	if !ok || sym.enumValue != nil {
 		return nil, false
 	}
-	if g.resolve(fn, sc, sym.Name).kind != refNone {
+	if g.resolveSymbol(fn, sc, sym).kind != refNone {
 		return nil, false
 	}
 	if mod, ok := builtinImport(sym.Name); ok {

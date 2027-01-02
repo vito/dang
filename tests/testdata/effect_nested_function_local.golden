@@ -1,4 +1,4 @@
-2 inference errors:
+4 inference errors:
 
 Error 1:
 [1m[31mError:[0m {{ }} fields run concurrently; `bump` writes `n`
@@ -23,5 +23,31 @@ Error 2:
 [2m                                 [31m^^^^[0m
  [2m  9 |     r.a + r.b[0m
  [2m 10 |   }[0m
+ [2m    |[0m
+
+
+Error 3:
+[1m[31mError:[0m {{ }} fields run concurrently; `bump` writes `x`
+  [2m[34m--> errors/effect_nested_function_local.dang:21:19[0m
+ [2m    |[0m
+ [2m 19 |   }[0m
+ [2m 20 |   let x = 7[0m
+ [2m[34m[1m 21 | [0m  let pair = {{a: bump, b: bump}}
+[2m                         [31m^^^^[0m
+ [2m 22 |   pair.a + pair.b[0m
+ [2m 23 | }[0m
+ [2m    |[0m
+
+
+Error 4:
+[1m[31mError:[0m {{ }} fields run concurrently; `bump` writes `x`
+  [2m[34m--> errors/effect_nested_function_local.dang:21:28[0m
+ [2m    |[0m
+ [2m 19 |   }[0m
+ [2m 20 |   let x = 7[0m
+ [2m[34m[1m 21 | [0m  let pair = {{a: bump, b: bump}}
+[2m                                  [31m^^^^[0m
+ [2m 22 |   pair.a + pair.b[0m
+ [2m 23 | }[0m
  [2m    |[0m
 

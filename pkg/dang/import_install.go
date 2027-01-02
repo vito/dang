@@ -11,6 +11,102 @@ import (
 
 const importedBindingVisibility = PrivateVisibility
 
+// A blockImportBinding is one unqualified binding installed by a
+// sequential import. Its source is the import's export of that name or
+// a member of enum. Its destination is fresh on each block activation.
+type blockImportBinding struct {
+	slot string
+	enum *Type
+}
+
+// planBlockImport records only the names actually bound in this frame.
+// Origins alone include earlier providers, and ambiguous names have no
+// usable binding (a contextual enum literal doesn't read a binding).
+func (i *ImportDecl) planBlockImport(frame TypeScope) error {
+	if i.blockID == 0 {
+		i.blockID = nextLocal.Add(1)
+	}
+	bindings := map[string]blockImportBinding{}
+	for name, scheme := range frame.Bindings(PrivateVisibility) {
+		origin, _ := frame.LocalValueOrigin(name)
+		if !origin.IsUnqualifiedImport() || len(origin.ImportNames) != 1 {
+			continue
+		}
+		b := blockImportBinding{slot: fmt.Sprintf("$local.%d.%s", i.blockID, name)}
+		if isImportedEnumValue(origin) {
+			t, _ := scheme.Type()
+			b.enum = expectedEnum(t)
+			if b.enum == nil || !enumHasValue(b.enum, name) {
+				return fmt.Errorf("cannot resolve enum value %s.%s", origin.ImportNames[0], name)
+			}
+		}
+		bindings[name] = b
+	}
+	// A fragment is installed as a type, not a value scheme. Its
+	// arguments still need the exporting module's declaration scope.
+	// The hidden export is already keyed by declaration identity; keep
+	// that key so spreadOrigin.scope finds the original fragmentValue.
+	for name, typ := range frame.NamedTypes() {
+		alias, ok := typ.(*Type)
+		if !ok || alias.fragment == nil {
+			continue
+		}
+		origin, _ := frame.LocalTypeOrigin(name)
+		if origin.IsUnqualifiedImport() && len(origin.ImportNames) == 1 {
+			key := fragmentValueName(alias.fragment)
+			bindings[key] = blockImportBinding{slot: key}
+		}
+	}
+	i.blockBindings = bindings
+	return nil
+}
+
+// Operations and qualified spreads need the namespace of a particular
+// declaration, even where an unrelated value hides its spelling.
+func registerNamespaceSlot(scope TypeScope, name, slot string) string {
+	frame, ok := envFrame(scope).(*Type)
+	if !ok {
+		return ""
+	}
+	if prior := frame.namespaceSlots[name]; prior != "" && blockImportDecl(frame) != nil {
+		slot = prior
+	} else if slot == "" {
+		slot = fmt.Sprintf("$import.%d", nextLocal.Add(1))
+	}
+	setIn(&frame.namespaceSlots, name, slot)
+	// In a type body the private namespace, like its visible name, is
+	// scope only, not a stored field to encode (see isScopeName).
+	frame.SetValueOrigin(slot, ImportedBindingOrigin(name, true))
+	return slot
+}
+
+// installValues replays the checked plan without consulting outer names.
+// File and type-body imports still use their phased installation rules.
+func (i *ImportDecl) installValues(scope, exports ValueScope, shadowed func(string) bool) error {
+	if i.namespaceSlot != "" {
+		scope.Bind(i.namespaceSlot, exports, importedBindingVisibility)
+	}
+	if i.blockBindings == nil {
+		installImportedValueScope(scope, i.Name.Name, exports, shadowed)
+		return nil
+	}
+	installQualifiedImportValueScope(scope, i.Name.Name, exports)
+	for name, b := range i.blockBindings {
+		var value Value
+		if b.enum != nil {
+			value = EnumValue{Val: name, EnumType: b.enum}
+		} else {
+			var ok bool
+			value, ok = exports.LookupLocal(name)
+			if !ok {
+				return fmt.Errorf("missing export %s.%s", i.Name.Name, name)
+			}
+		}
+		scope.Bind(b.slot, value, importedBindingVisibility)
+	}
+	return nil
+}
+
 // installImportedTypeScope installs import importName into parentTypeScope.
 // Its unqualified names skip those shadowed reports as locally declared
 // (nil: none; see import_shadowing.go).
@@ -116,35 +212,46 @@ func installUnqualifiedImportTypesFromModule(parentTypeScope TypeScope, mod *Typ
 
 		// An unqualified import never shadows a declaration beside it nor
 		// a builtin type; it is still reachable qualified.
-		if _, builtin := PreludeType(name); builtin || isShadowed(shadowed, name) {
+		_, builtinNamespace := builtinImport(name)
+		if _, builtin := PreludeType(name); builtin || builtinNamespace || isShadowed(shadowed, name) {
 			if isEnum {
 				unbound = append(unbound, name)
 			}
 			continue
 		}
 
-		if existing, exists := parentTypeScope.NamedType(name); exists {
-			existingEnum, ok := existing.(*Type)
-			existingIsEnum := ok && existingEnum.Kind == EnumKind
-			if typeOrigin, found := parentTypeScope.LocalTypeOrigin(name); found && typeOrigin.IsUnqualifiedImport() {
-				addTypeImportProvider(parentTypeScope, name, importName)
-				switch {
-				case isEnum && existingIsEnum:
-					// Another import's same-named enum: its values still
-					// count, so a value both provide is ambiguous, and one
-					// only this import's has is bound (as at eval, where
-					// the existing binding must be an enum's too, see
-					// installUnqualifiedImportValues).
-					installUnqualifiedImportEnumValuesForInference(parentTypeScope, enumMod, importName, name, shadowed, true)
-				case isEnum:
-					// An enum named like another import's other type: its
-					// name is ambiguous, and so are its values, whichever
-					// import comes first (see the case below).
-					installUnqualifiedImportEnumValuesForInference(parentTypeScope, enumMod, importName, name, shadowed, true, typeOrigin.ImportNames...)
-				case existingIsEnum:
-					// Another import's enum, now ambiguous by name: so are
-					// the values it bound.
-					conflictEnumValues(parentTypeScope, existingEnum, typeOrigin, name, importName)
+		// A block import that bound the namespace or constructor also
+		// binds its type (and any enum values), even over an outer type.
+		// Only providers beside it compete (prepareLocal carries their
+		// origins forward across sequential frames).
+		typeOrigin, found := parentTypeScope.LocalTypeOrigin(name)
+		lookup := parentTypeScope
+		if !found && blockImportDecl(parentTypeScope) != nil && providedBy(parentTypeScope, name, importName) {
+			// Keep builtin types such as Map and List. Unlike Decoded
+			// (PreludeType above), they're modules in the prelude.
+			lookup = preludeChain
+		}
+		if existing, exists := lookup.NamedType(name); exists {
+			if found && typeOrigin.IsUnqualifiedImport() {
+				// Sequential imports extend the scope. Record the ambiguity
+				// where type lookup stops, without changing earlier uses.
+				if _, local := parentTypeScope.LocalNamedType(name); !local {
+					parentTypeScope.AddObject(name, existing)
+				}
+				parentTypeScope.SetTypeOrigin(name, typeOrigin.AddImportProvider(importName))
+				// The first type alone can't tell us which values all
+				// providers contribute. Enums compete on shared members;
+				// a non-enum competes with every member of every enum.
+				var others []string
+				for _, provider := range typeOrigin.ImportNames {
+					if prior := importedEnum(parentTypeScope, provider, name); prior == nil {
+						others = append(others, provider)
+					} else if !isEnum {
+						conflictEnumValues(parentTypeScope, prior, provider, name, importName)
+					}
+				}
+				if isEnum {
+					installUnqualifiedImportEnumValuesForInference(parentTypeScope, enumMod, importName, name, shadowed, true, others...)
 				}
 				continue
 			}
@@ -166,19 +273,24 @@ func installUnqualifiedImportTypesFromModule(parentTypeScope TypeScope, mod *Typ
 	}
 }
 
-// conflictEnumValues makes the values enum enumName bound unqualified, for
-// the imports in typeOrigin, ambiguous with import importName, whose own type
-// of that name makes the enum's name ambiguous.
-func conflictEnumValues(env TypeScope, enum *Type, typeOrigin BindingOrigin, enumName, importName string) {
+// importedEnum looks up the provider's own type, not the first type
+// installed unqualified under name.
+func importedEnum(env TypeScope, provider, name string) *Type {
+	mod, ok := env.NamedType(provider)
+	if !ok {
+		return nil
+	}
+	t, _ := mod.LocalNamedType(name)
+	if enum, ok := t.(*Type); ok && enum.Kind == EnumKind {
+		return enum
+	}
+	return nil
+}
+
+func conflictEnumValues(env TypeScope, enum *Type, provider, enumName, importName string) {
 	for name := range enum.Bindings(PublicVisibility) {
-		if !isUnqualifiedEnumValue(name) {
-			continue
-		}
-		for _, imp := range typeOrigin.ImportNames {
-			if providedBy(env, name, enumValueProvider(imp, enumName)) {
-				addValueImportProvider(env, name, importName)
-				break
-			}
+		if isUnqualifiedEnumValue(name) && providedBy(env, name, enumValueProvider(provider, enumName)) {
+			addValueImportProvider(env, name, importName)
 		}
 	}
 }
@@ -244,7 +356,9 @@ func installUnqualifiedImportEnumValuesForInference(parentTypeScope TypeScope, e
 			// The import's own value of that name wins over its enum's
 			// (as at eval, which binds values before enum values).
 			if localValueBindingIsUnqualifiedImport(parentTypeScope, enumValName) && !providedBy(parentTypeScope, enumValName, importName) {
-				addValueImportProvider(parentTypeScope, enumValName, provider)
+				for _, source := range origin.ImportNames {
+					addValueImportProvider(parentTypeScope, enumValName, source)
+				}
 			}
 			continue
 		}
@@ -483,12 +597,6 @@ func providedBy(env TypeScope, name, provider string) bool {
 func localDirectiveBindingIsUnqualifiedImport(env TypeScope, name string) bool {
 	origin, found := env.LocalDirectiveOrigin(name)
 	return found && origin.IsUnqualifiedImport()
-}
-
-func addTypeImportProvider(env TypeScope, name, importName string) {
-	if origin, found := env.LocalTypeOrigin(name); found {
-		env.SetTypeOrigin(name, origin.AddImportProvider(importName))
-	}
 }
 
 func addValueImportProvider(env TypeScope, name, importName string) {

@@ -7,6 +7,34 @@ import Web
 
 type Pick { n: Int! }
 
+# A delayed plan uses the imported namespace, grouped or not, and the
+# original list of children even when a later list is written to.
+type Widgets {
+  div(s: String!): View[Int!]! { text("wrong") }
+}
+
+lexicalPlan: String! {
+  let kids = [span("kid")]
+  let grouped: View[Int!]! { (HTML).div("grouped") }
+  let direct: View[Int!]! { HTML.div { kids } }
+  let HTML = Widgets
+  let kids = [span("later")]
+  kids += [span("more")]
+  grouped.render + direct.render + HTML.div("local").render
+}
+
+assert { lexicalPlan == "<div>grouped</div><div><span>kid</span></div>wrong" }
+
+# A block import is in scope from the import to the shadowing declaration.
+blockImport: String! {
+  import HTML
+  let read: String! { div("early").render }
+  let div(s: String!): String! { s }
+  read + div("late")
+}
+
+assert { blockImport == "<div>early</div>late" }
+
 # Says what is evaluated, for the order: the interpreter and the compiled JS print
 # the same.
 let say(what: String!): String! {

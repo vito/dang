@@ -804,7 +804,7 @@ func (s *FieldDecl) EvalValue(ctx context.Context, scope ValueScope) (Value, err
 // Publish binds the field's computed value into scope, making it visible to
 // sibling declarations and the resulting object.
 func (s *FieldDecl) Publish(scope ValueScope, val Value) {
-	scope.Bind(s.Name.Name, val, s.Visibility)
+	scope.Bind(s.Name.slot(), val, s.Visibility)
 }
 
 func (s *FieldDecl) Eval(ctx context.Context, scope ValueScope) (Value, error) {
@@ -812,7 +812,7 @@ func (s *FieldDecl) Eval(ctx context.Context, scope ValueScope) (Value, error) {
 		scope = bodyScopeIn(scope, s.home)
 	}
 	return WithEvalErrorHandling(ctx, s, func() (Value, error) {
-		if val, defined := scope.LookupLocal(s.Name.Name); defined && !s.rebind {
+		if val, defined := scope.LookupLocal(s.Name.slot()); defined && !s.rebind {
 			// Already defined (e.g. through constructor). The value reached us
 			// through a Coerce-wrapped argument so it is already materialized;
 			// don't re-evaluate or re-bind it.
@@ -1982,7 +1982,7 @@ func (c *ObjectDecl) Eval(ctx context.Context, scope ValueScope) (Value, error) 
 		}
 
 		// Add the constructor to the evaluation environment
-		scope.Bind(c.Name.Name, constructor, c.Visibility)
+		scope.Bind(c.Name.slot(), constructor, c.Visibility)
 		scope.BindConstructor(c.Inferred, constructor)
 
 		// Evaluate static members (self { } blocks) into the type's statics
@@ -2131,7 +2131,7 @@ func (e *EnumDecl) Eval(ctx context.Context, scope ValueScope) (Value, error) {
 	enumModule.Visibilities["values"] = PublicVisibility
 
 	// Register the enum module in the environment
-	scope.Bind(e.Name.Name, enumModule, e.Visibility)
+	scope.Bind(e.Name.slot(), enumModule, e.Visibility)
 
 	return enumModule, nil
 }
@@ -2544,7 +2544,7 @@ func (s *ScalarDecl) Eval(ctx context.Context, scope ValueScope) (Value, error) 
 				FnType:     s.ConstructorFnType,
 				ArgName:    argName,
 			}
-			scope.Bind(s.Name.Name, ctor, s.Visibility)
+			scope.Bind(s.Name.slot(), ctor, s.Visibility)
 			if err := evalScalarStatics(); err != nil {
 				return nil, err
 			}
@@ -2553,7 +2553,7 @@ func (s *ScalarDecl) Eval(ctx context.Context, scope ValueScope) (Value, error) 
 
 		// No constructor: the scalar's name binds its namespace object.
 		scalarModule := NewObject(s.Inferred)
-		scope.Bind(s.Name.Name, scalarModule, s.Visibility)
+		scope.Bind(s.Name.slot(), scalarModule, s.Visibility)
 		if err := evalScalarStatics(); err != nil {
 			return nil, err
 		}
@@ -2561,7 +2561,7 @@ func (s *ScalarDecl) Eval(ctx context.Context, scope ValueScope) (Value, error) 
 		// statics (see Hoist), so as a value it is the statics namespace:
 		// `let ns = Tag; ns.sep` reads it.
 		if statics := s.Inferred.Statics(); statics != nil {
-			scope.Bind(s.Name.Name, statics, s.Visibility)
+			scope.Bind(s.Name.slot(), statics, s.Visibility)
 			return statics, nil
 		}
 		return scalarModule, nil

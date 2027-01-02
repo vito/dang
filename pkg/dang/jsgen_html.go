@@ -274,7 +274,7 @@ func (g *jsGen) planBareCall(fn *jsFn, sc *jsScope, name Node, site callSite, lo
 func (g *jsGen) calledDecl(fn *jsFn, sc *jsScope, c *FunCall) *jsDecl {
 	switch f := unwrapGrouped(c.Fun).(type) {
 	case *Symbol:
-		if ref := g.resolve(fn, sc, f.Name); f.enumValue == nil && ref.kind == refTop {
+		if ref := g.resolveSymbol(fn, sc, f); f.enumValue == nil && ref.kind == refTop {
 			return ref.decl
 		}
 	case *Select:
@@ -620,17 +620,17 @@ func (g *jsGen) planned(p *htmlPlan, v *htmlView, at []string) (made, key string
 // other.
 func (g *jsGen) viewsLocal(fn *jsFn, sc *jsScope, f *FieldDecl) bool {
 	name := f.Name.Name
-	if f.Value == nil || f.funDecl() != nil || !g.plansHTML(fn.mod) || g.writesIn(fn.mod)[name] || !g.writesTag(fn, sc, f.Value) {
+	if f.Value == nil || f.funDecl() != nil || !g.plansHTML(fn.mod) || g.writesIn(fn.mod)[f.Name.slot()] || !g.writesTag(fn, sc, f.Value) {
 		return false
 	}
 	views := g.listViews(fn, sc, f.Value)
 	if countViews(views) > maxHTMLViews {
 		js := fn.local(name)
 		fn.emit("let " + js + " = " + g.listJS(views) + ";")
-		sc.bind(name, js)
+		sc.bind(f.Name.slot(), js)
 		return true
 	}
-	v := sc.bind(name, "")
+	v := sc.bind(f.Name.slot(), "")
 	v.views, v.viewsIn = views, fn
 	return true
 }
@@ -654,7 +654,7 @@ func countViews(views []*htmlView) int {
 // viewsOf is the viewsLocal that s names, or nil.
 func (g *jsGen) viewsOf(fn *jsFn, sc *jsScope, s *Symbol) *jsVar {
 	if s.enumValue == nil {
-		if ref := g.resolve(fn, sc, s.Name); ref.kind == refLocal && ref.v.views != nil {
+		if ref := g.resolveSymbol(fn, sc, s); ref.kind == refLocal && ref.v.views != nil {
 			return ref.v
 		}
 	}
@@ -688,7 +688,7 @@ func (g *jsGen) writesIn(m *jsModule) map[string]bool {
 				if r, ok := n.(*Reassignment); ok {
 					if p, err := getPath(r.Target); err == nil {
 						if s, ok := p.root.(*Symbol); ok {
-							names[s.Name] = true
+							names[s.slot()] = true
 						}
 					}
 				}

@@ -2,3 +2,18 @@
 # test_import_per_file.
 
 greet: String! { "one" }
+
+enum Format {
+  JSON
+  YAML
+  XML
+}
+
+# A constructor and an interchangeable factory for test_lexical_locals.
+type Box[a: Numeric] {
+  x: a!
+
+  half: a! { x / 2 }
+}
+
+doubled[a: Numeric](x: a!): Box[a]! { Box(x + x) }

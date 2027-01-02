@@ -11,9 +11,9 @@ import "context"
 // whichever came first used to win, differently in the checker and at
 // runtime. Phased inference and evaluation instead tell the import which
 // names the forms beside it declare, and it leaves them alone: the local
-// declaration always wins, in both. (A declaration after an import in a plain
-// block, inferred and evaluated in source order, replaces it; see
-// FieldDecl.rebind.)
+// declaration always wins, in both. Sequential blocks give each import
+// just the declarations up to that point: a later declaration shadows
+// the import from there on, not before.
 
 type localDeclsKey struct{}
 
@@ -39,12 +39,36 @@ func withLocalDecls(ctx context.Context, forms []Node) context.Context {
 			names[name] = true
 		}
 	}
-	return context.WithValue(ctx, localDeclsKey{}, names)
+	return context.WithValue(ctx, localDeclsKey{}, func(name string) bool { return names[name] })
 }
 
-// locallyDeclared returns a predicate for the names the forms beside an
-// import declare (none outside phased inference/evaluation).
+// blockImportDecl identifies a sequential import's own frame, not a
+// module or type body into which imports were installed.
+func blockImportDecl(scope TypeScope) *ImportDecl {
+	if frame, ok := envFrame(scope).(*Type); ok {
+		imp, _ := frame.local.(*ImportDecl)
+		return imp
+	}
+	return nil
+}
+
+// A repeated import in one block already introduced its unqualified
+// bindings. Don't replace their cells (which may have been written) with
+// another copy of the module's exports. A nested block starts afresh.
+func withBlockImport(ctx context.Context, forms []Node, i int) context.Context {
+	name := forms[i].(*ImportDecl).Name.Name
+	for _, form := range forms[:i] {
+		if prev, ok := form.(*ImportDecl); ok && prev.Name.Name == name {
+			return context.WithValue(ctx, localDeclsKey{}, func(string) bool { return true })
+		}
+	}
+	return withLocalDecls(ctx, forms[:i+1])
+}
+
+// locallyDeclared reports which unqualified names the import must skip.
 func locallyDeclared(ctx context.Context) func(string) bool {
-	names, _ := ctx.Value(localDeclsKey{}).(map[string]bool)
-	return func(name string) bool { return names[name] }
+	if skip, ok := ctx.Value(localDeclsKey{}).(func(string) bool); ok {
+		return skip
+	}
+	return func(string) bool { return false }
 }

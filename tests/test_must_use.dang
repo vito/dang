@@ -8,6 +8,16 @@ let docOf[r](m: GraphQL.Mutation[r]!): String! { m.document }
 
 let deletes = "mutation Mutation($v0: ID!) { f0: deleteUser(id: $v0) }"
 
+# A second declaration of the same name doesn't replace the first cell.
+successive: String! {
+  let m = GraphQL.mutation { Mutation.deleteUser(id: "User:1") }
+  let first: String! { m.document }
+  let m = GraphQL.mutation { Mutation.deleteUser(id: "User:2") }
+  first + m.document
+}
+
+assert { successive == deletes + deletes }
+
 # In a nested block
 nestedBlock: String! {
   let m = GraphQL.mutation { Mutation.deleteUser(id: "User:1") }

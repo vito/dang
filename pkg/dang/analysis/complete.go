@@ -53,11 +53,11 @@ func Complete(ctx context.Context, scope dang.TypeScope, text string, pos Pos) d
 	}
 }
 
-// lexicalMembers lists the public bindings of scope that make sense as an
-// expression: not type definitions (scalars, enums, ...), nor ID scalars.
+// lexicalMembers lists the bindings visible here, including private locals.
+// A receiver's members, unlike lexical names, still have to be public.
 func lexicalMembers(scope dang.TypeScope) []Member {
 	var members []Member
-	for _, m := range scopeMembers(scope, dang.PublicVisibility, false) {
+	for _, m := range scopeMembers(scope, dang.PrivateVisibility, false) {
 		if m.TypeOnly || dang.IsIDTypeName(m.Name) {
 			continue
 		}

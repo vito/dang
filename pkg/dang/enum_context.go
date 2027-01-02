@@ -147,42 +147,12 @@ func isPreludeScope(scope TypeScope) bool {
 // innermostBinding finds the scope whose own binding of name a lookup in
 // env resolves to, and that binding's origin.
 func innermostBinding(env hm.Env, name string) (TypeScope, BindingOrigin, bool) {
-	for depth := 0; env != nil && depth < 1024; depth++ {
-		switch e := env.(type) {
-		case *OverlayTypeScope:
-			if _, found := e.primary.SchemeOf(name); found {
-				env = e.primary
-			} else {
-				env = e.lexical
-			}
-		case *Type:
-			if _, found := e.LocalSchemeOf(name); found {
-				origin, _ := e.LocalValueOrigin(name)
-				return e, origin, true
-			}
-			if e.extends != nil {
-				if frame := e.extends.declaring(name); frame != nil {
-					origin, _ := frame.LocalValueOrigin(name)
-					return frame, origin, true
-				}
-			}
-			if e.Parent == nil {
-				return nil, BindingOrigin{}, false
-			}
-			env = e.Parent
-		case TypeScope:
-			if _, found := e.LocalSchemeOf(name); found {
-				origin, _ := e.LocalValueOrigin(name)
-				return e, origin, true
-			}
-			_, found := e.SchemeOf(name)
-			return e, BindingOrigin{}, found
-		default:
-			_, found := env.SchemeOf(name)
-			return nil, BindingOrigin{}, found
-		}
+	_, status, frame := lookupBinding(env, name)
+	if frame != nil {
+		origin, _ := frame.LocalValueOrigin(name)
+		return frame, origin, true
 	}
-	return nil, BindingOrigin{}, false
+	return nil, BindingOrigin{}, status == schemeFound
 }
 
 // inferComparisonOperands infers a comparison's operands, each with the

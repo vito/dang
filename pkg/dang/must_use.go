@@ -291,89 +291,31 @@ func droppedError(err error, n Node) error {
 // are inferred: a read is of the binding its name resolves to, so one of an
 // inner binding of the same name isn't recorded here.
 type localReads struct {
-	// frame is where the block declares its locals, and outer the reads of
-	// the block around it.
-	frame TypeScope
 	outer *localReads
-	// form is the index of the form being inferred, first that of the first
-	// form declaring each name, and last that of the last form reading it.
-	form        int
-	first, last map[string]int
+	form  int
+	last  map[*FieldDecl]int
 }
 
 type localReadsKey struct{}
 
-// withLocalReads records the reads of the locals declared in env, a block's
-// scope, by what is inferred with the context returned.
-func withLocalReads(ctx context.Context, env hm.Env) (context.Context, *localReads) {
+func withLocalReads(ctx context.Context) (context.Context, *localReads) {
 	outer, _ := ctx.Value(localReadsKey{}).(*localReads)
-	reads := &localReads{frame: envFrame(env), outer: outer}
+	reads := &localReads{outer: outer}
 	return context.WithValue(ctx, localReadsKey{}, reads), reads
 }
 
-// declare records that form, just inferred, declared its names.
-func (r *localReads) declare(form Node) {
-	for _, name := range form.DeclaredSymbols() {
-		if _, declared := r.first[name]; !declared {
-			setIn(&r.first, name, r.form)
-		}
-	}
-}
-
-// resolve returns the frame binding name as seen from env, as resolveBinding
-// does, but for a local declared where a null check refined an outer binding
-// of its name (`if (m == null) { return }`, then `let m = ...`): its frame
-// still marks the name as a refinement, and it is the local that is read.
-func (r *localReads) resolve(env hm.Env, name string) TypeScope {
-	switch e := env.(type) {
-	case *OverlayTypeScope:
-		if frame := r.resolve(e.primary, name); frame != nil {
-			return frame
-		}
-		return r.resolve(e.lexical, name)
-	case *Type:
-		if _, bound := e.vars[name]; bound && (!e.narrowed[name] || r.declares(e, name)) {
-			return e
-		}
-		if e.Parent != nil {
-			return r.resolve(e.Parent, name)
-		}
-	}
-	return nil
-}
-
-// declares reports whether frame is that of a block being inferred that has
-// declared name.
-func (r *localReads) declares(frame TypeScope, name string) bool {
-	for ; r != nil; r = r.outer {
-		if r.frame == frame {
-			_, declared := r.first[name]
-			return declared
-		}
-	}
-	return false
-}
-
-// noteLocalRead records that s, resolved in env, is read, if it names a local
-// of an enclosing block. The target of a plain assignment (`c = v`) isn't:
-// that replaces what the local held without reading it.
-func noteLocalRead(ctx context.Context, env hm.Env, s *Symbol) {
-	reads, _ := ctx.Value(localReadsKey{}).(*localReads)
-	if reads == nil {
+// A plain assignment replaces what the local held without reading it.
+func noteLocalRead(ctx context.Context, s *Symbol) {
+	decl, ok := s.local.(*FieldDecl)
+	if !ok {
 		return
 	}
 	if target, _ := ctx.Value(assignTargetKey{}).(Node); target == Node(s) {
 		return
 	}
-	frame := reads.resolve(env, s.Name)
-	if frame == nil {
-		return
-	}
+	reads, _ := ctx.Value(localReadsKey{}).(*localReads)
 	for ; reads != nil; reads = reads.outer {
-		if reads.frame == frame {
-			setIn(&reads.last, s.Name, reads.form)
-			return
-		}
+		setIn(&reads.last, decl, reads.form)
 	}
 }
 
@@ -382,10 +324,6 @@ func noteLocalRead(ctx context.Context, env hm.Env, s *Symbol) {
 // are the forms' types, nil for a form that failed. A `let` that is the last
 // form is the block's value, so it is used unless the block's is dropped (by
 // is as in dropped).
-//
-// A `let` of a name the block has declared already is skipped when the block
-// runs (see FieldDecl.Eval): the name keeps its first value, which is what
-// is read, and nothing can read the second.
 func unusedLocals(ctx context.Context, forms []Node, types []hm.Type, reads *localReads, by *Effect, dropped bool) []error {
 	var errs []error
 	for i, form := range forms {
@@ -398,16 +336,10 @@ func unusedLocals(ctx context.Context, forms []Node, types []hm.Type, reads *loc
 			continue
 		}
 		name := decl.Name.Name
-		if first := reads.first[name]; first < i {
-			if types[first] != nil {
-				errs = append(errs, droppedError(fmt.Errorf("%s: `%s` is already declared in this block and keeps its first value; give this one another name", neverUsed(kind), name), decl))
-			}
-			continue
-		}
-		last, read := reads.last[name]
+		last, read := reads.last[decl]
 		read = read && last > i
 		var unless *Effect
-		if tail, ok := forms[len(forms)-1].(*FieldDecl); ok && !read && tail.Name != nil && tail.Name.Name == name {
+		if !read && i == len(forms)-1 {
 			read, unless = !dropped, by
 		}
 		for j := i + 1; j < len(forms) && !read; j++ {

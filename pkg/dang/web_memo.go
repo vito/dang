@@ -6,9 +6,18 @@ import (
 	"github.com/vito/dang/v2/pkg/hm"
 )
 
-// An unqualified import aliases the exporting module's binding in JS.
-// Resolve that indirection, but not a copy made with let f = &helper.
+// File imports alias the exporting module's binding in JS. A sequential
+// import has its own cell: a write replaces only that block's copy.
 func declarationFrame(frame TypeScope, name string) TypeScope {
+	if blockImportDecl(frame) != nil {
+		return frame
+	}
+	return providerFrame(frame, name)
+}
+
+// providerFrame follows an unqualified import to its source, but not a
+// function value stored with let f = &helper.
+func providerFrame(frame TypeScope, name string) TypeScope {
 	if frame != nil {
 		if origin, ok := frame.LocalValueOrigin(name); ok && origin.IsUnqualifiedImport() && len(origin.ImportNames) == 1 {
 			module, _ := frame.LocalNamedType(origin.ImportNames[0])
@@ -84,6 +93,7 @@ func checkMemoSites(files []*FileBlock, sites []Node) error {
 		view:      html.decls["View"].node.(*InterfaceDecl).Inferred,
 		element:   html.decls["Element"].node.(*ObjectDecl).Inferred,
 		functions: map[effTarget]*jsDecl{},
+		written:   written,
 	}
 	for _, m := range g.modules {
 		// The emitter's moduleAssigns also includes locals. For this
@@ -131,6 +141,7 @@ type memoProof struct {
 	htmlLib       *jsModule
 	view, element *Type
 	functions     map[effTarget]*jsDecl
+	written       map[effTarget]bool
 	// Visited, NOT individually proved. For these non-generic declarations
 	// the defining file and receiver are fixed, independent of the caller.
 	seen      map[*FunctionBase]bool
@@ -163,6 +174,11 @@ func (p memoProof) site(n Node) error {
 		switch fun := c.Fun.(type) {
 		case *Symbol:
 			slot = effTarget{c.CallDirective.memoFrame, fun.Name}
+			// An unwritten block binding still calls its provider. The
+			// functions index separately excludes writes to that provider.
+			if blockImportDecl(slot.frame) != nil && !p.written[slot] {
+				slot.frame = providerFrame(slot.frame, slot.name)
+			}
 		case *Select:
 			if scope, ok := baseType(fun.Receiver.GetInferredType()).(TypeScope); ok {
 				slot = effTarget{importedModuleDeclarations(scope), fun.Field.Name}
@@ -391,7 +407,7 @@ func (p *memoProof) expr(fn *jsFn, sc *jsScope, n Node) error {
 				return nil
 			}
 		}
-		ref := p.resolve(fn, sc, x.Name)
+		ref := p.resolveSymbol(fn, sc, x)
 		if x.enumValue == nil && (ref.kind == refLocal || ref.kind == refMember && ref.class.isStored(x.Name)) {
 			return nil
 		}

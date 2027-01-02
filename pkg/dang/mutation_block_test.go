@@ -291,6 +291,44 @@ print(outcome)
 	require.ErrorContains(t, err, "the GraphQL import Test has no endpoint to send the mutation to")
 }
 
+func TestCustomMutationRoot(t *testing.T) {
+	const sdl = `schema { query: RootQuery mutation: RootMutation }
+type RootQuery { name: String! }
+type RootMutation { update: Boolean! }
+enum Status { ACTIVE SUSPENDED }`
+	schema, err := SchemaFromSDL(sdl, "schema.graphqls")
+	require.NoError(t, err)
+	const doc = `mutation Mutation { f0: update }`
+	client := &cannedClient{data: map[string]string{doc: `{"f0":true}`}}
+	ctx := ContextWithImportConfigs(context.Background(), ImportConfig{Name: "Test", Schema: schema, Client: client})
+	dir := writeFiles(t, map[string]string{"main.dang": `
+f: String! { import Test; toString(ACTIVE) }
+print(f)`})
+	require.Equal(t, "ACTIVE", runMain(ctx, t, dir))
+	require.Empty(t, client.requests)
+
+	const queries = `let q = GraphQL.query { name }
+let m = GraphQL.mutation { RootMutation.update }
+let qualified = GraphQL.mutation { Test.RootMutation.{{update}} }
+print(q.document)
+print(m.document)
+print(qualified.document)`
+	const docs = "query Query { f0: name }\n" + doc + "\n" + doc
+	dir = writeFiles(t, map[string]string{"main.dang": "f: Boolean! { import Test\n" + queries + `
+  GraphQL.send(qualified).update
+}
+print(f)`})
+	require.Equal(t, docs+"\ntrue", runMain(ctx, t, dir))
+	require.Len(t, client.requests, 1)
+	require.Equal(t, "Mutation", client.requests[0].OpName)
+	require.Equal(t, doc, client.requests[0].Query)
+
+	// JS describes the operation; sending and block-scoped GraphQL imports are interpreter-only.
+	files := webFiles("import Test\n" + queries)
+	files["schema.graphqls"] = sdl
+	require.Equal(t, docs+"\n", runJS(t, filepath.Join(writeFiles(t, files), "main.dang")))
+}
+
 // GraphQL.run sends a Query and GraphQL.send a Mutation, and neither takes
 // the other's: each mismatch names the one to use. Nothing else is sent,
 // and no type stands for either.
@@ -419,6 +457,65 @@ func TestMutationBlockRefused(t *testing.T) {
 			dir := writeFiles(t, mutationFiles("", src))
 			err := RunFile(context.Background(), filepath.Join(dir, "main.dang"), false)
 			require.ErrorContains(t, err, tc.want)
+		})
+	}
+}
+
+// Selecting the namespace imported into a type body must keep the
+// mutation marker. A lazy result would send the create again on each read.
+func TestMemberMutation(t *testing.T) {
+	for _, root := range []string{"Mutation", "RootMutation"} {
+		t.Run(root, func(t *testing.T) {
+			schema, err := SchemaFromSDL(`schema { query: Query mutation: `+root+` }
+type Query { hello: String! }
+type `+root+` { create(name: String!): User! }
+type User { id: String! name: String! }`, "api.graphqls")
+			require.NoError(t, err)
+			client := &scriptClient{handle: func(context.Context, string) (any, error) {
+				return map[string]any{"create": map[string]any{"id": "1", "name": "A"}}, nil
+			}}
+			ctx := ContextWithImportConfigs(context.Background(), ImportConfig{Name: "Test", Schema: schema, Client: client})
+			program := func(body string) string {
+				src := `type T { import Test; add: String! { ` + strings.ReplaceAll(body, "ROOT", root) + ` } }; print(T.add)`
+				return writeFiles(t, map[string]string{"main.dang": src})
+			}
+			for _, body := range []string{
+				`let u = self.ROOT.create(name: "A"); u.id + u.name`,
+				`let u = T.ROOT.create(name: "A"); u.id + u.name`,
+				`let t = self; let u = t.ROOT.create(name: "A"); u.id`,
+				`let m = self.ROOT; m.create(name: "A").id`,
+				`let make = &self.ROOT.create; make("A").id`,
+				`let r = self.ROOT.{{create(name: "A")}}; r.create.id`,
+				`let r = self.{{ROOT}}; r.ROOT.create(name: "A").id`,
+			} {
+				err := RunFile(ctx, filepath.Join(program(body), "main.dang"), false)
+				require.ErrorContains(t, err, "can't be held", body)
+				require.Empty(t, client.sent(), body)
+			}
+			for _, src := range []string{
+				`type T { self { import Test } }; let u = T.ROOT.create(name: "A"); print(u.id)`,
+				`type T[a] { import Test; x: a }; let u = T(1).ROOT.create(name: "A"); print(u.id)`,
+				`type T[a] { import Test; x: a }; let r = T(1).{{ROOT}}; print(r.ROOT.create(name: "A").id)`,
+			} {
+				dir := writeFiles(t, map[string]string{"main.dang": strings.ReplaceAll(src, "ROOT", root)})
+				err := RunFile(ctx, filepath.Join(dir, "main.dang"), false)
+				require.ErrorContains(t, err, "can't be held", src)
+				require.Empty(t, client.sent(), src)
+			}
+			ordinary := `type User { name: String! }
+type Factory { create(name: String!): User! { User(name) } }
+type T { ROOT: Factory! = Factory; add: String! { let u = self.ROOT.create("A"); u.name + u.name } }
+print(T.add)`
+			dir := writeFiles(t, map[string]string{"main.dang": strings.ReplaceAll(ordinary, "ROOT", root)})
+			require.Equal(t, "AA", runMain(ctx, t, dir))
+			require.Empty(t, client.sent())
+			dir = program(`let u = self.ROOT.create(name: "A").{{id, name}}; u.id + u.name`)
+			require.Equal(t, "1A", runMain(ctx, t, dir))
+			require.Len(t, client.sent(), 1)
+			require.True(t, strings.HasPrefix(client.sent()[0], "mutation"))
+			dir = program(`self.ROOT.{{create(name: "A").{{id, name}}}}.create.name`)
+			require.Equal(t, "A", runMain(ctx, t, dir))
+			require.Len(t, client.sent(), 2)
 		})
 	}
 }

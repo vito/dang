@@ -74,7 +74,7 @@ func readsGraphQL(n Node) bool {
 	case *Symbol:
 		return x.gqlEntry != nil
 	case *Select:
-		return x.staticOwner == nil && (x.gqlEntry != nil || x.gqlChain)
+		return x.gqlEntry != nil || x.gqlChain
 	case *FunCall:
 		return readsGraphQL(x.Fun)
 	case *ObjectSelection:
@@ -88,7 +88,7 @@ func readsGraphQL(n Node) bool {
 // describes queries, and n ends an expression. continued says a selection
 // or a call goes on from n. It returns the query's plan and its type, a
 // Query of t, or else no plan and t.
-func inferImplicitQuery(ctx context.Context, env hm.Env, n Node, t hm.Type, continued bool) (*queryPlan, hm.Type, error) {
+func inferImplicitQuery(ctx context.Context, n Node, t hm.Type, continued bool) (*queryPlan, hm.Type, error) {
 	// An ID read as an object ends one too, though the object it loads is
 	// selected from: `Mutation.f(x).sync.manager`.
 	if continued && !isGraphQLData(t) && (fnTypeOf(t) != nil || !endsAtSchemaLeaf(n)) {
@@ -102,7 +102,7 @@ func inferImplicitQuery(ctx context.Context, env hm.Env, n Node, t hm.Type, cont
 	if err := assertedHeldOnWeb(ctx, n, t); err != nil {
 		return nil, nil, err
 	}
-	plan, err := buildImplicitQueryPlan(ctx, env, n)
+	plan, err := buildImplicitQueryPlan(ctx, n)
 	if err != nil {
 		return nil, nil, err
 	}

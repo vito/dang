@@ -166,8 +166,7 @@ type jsScope struct {
 	// ctors are the factories of the local types declared here, which
 	// decoding into them uses, whatever names shadow theirs.
 	ctors []jsLocalCtor
-	// imports are the native modules imports in the scope's block bring
-	// in, whose members are visible unqualified in it.
+	// Type-body imports. Sequential imports bind checked slots in vars.
 	imports []*jsModule
 }
 
@@ -650,7 +649,7 @@ func (g *jsGen) nestedTypesIn(fn *jsFn, sc, codeSc *jsScope, c *jsClass, eval *b
 func (g *jsGen) bindLocalType(fn *jsFn, sc *jsScope, od *ObjectDecl) string {
 	// Suffixed: a type's name may be a JS global's (Map, String).
 	js := fn.local(od.Name.Name + "$")
-	sc.bind(od.Name.Name, js+"$new")
+	sc.bind(od.Name.slot(), js+"$new")
 	if d := g.declOfType(od.Inferred); d != nil {
 		sc.ctors = append(sc.ctors, jsLocalCtor{d, js + "$new"})
 	}

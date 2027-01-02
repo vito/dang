@@ -4,8 +4,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
+	"sync/atomic"
 
 	"github.com/vito/dang/v2/pkg/hm"
 )
@@ -17,6 +19,9 @@ type Block struct {
 
 	// Filled in during inference phase for non-inline blocks
 	TypeScope TypeScope
+	// FormScopes holds just the frames added by individual forms, for
+	// editors assembling the visible bindings at a position in the block.
+	FormScopes []TypeScope
 }
 
 var _ hm.Expression = (*Block)(nil)
@@ -571,8 +576,105 @@ func runInSourceOrder(ctx context.Context, forms []Node, scope ValueScope) (Valu
 
 var _ hm.Inferer = (*Block)(nil)
 
+// A declaration and its uses share a binding. ValueScope and jsScope take
+// string keys; give a sequential value an unspellable one, once per checked
+// declaration (not per inference pass). It never appears in emitted JS.
+// Each execution of the block supplies its own live cell for that key.
+type localBinding struct {
+	local     Node
+	localSlot string
+}
+
+var nextLocal atomic.Uint64
+
+func (s *Symbol) slot() string {
+	if s.localSlot != "" {
+		return s.localSlot
+	}
+	return s.Name
+}
+
+func localName(form Node) *Symbol {
+	switch d := form.(type) {
+	case *FieldDecl:
+		return d.Name
+	case *ObjectDecl:
+		return d.Name
+	case *EnumDecl:
+		return d.Name
+	case *ScalarDecl:
+		return d.Name
+	}
+	return nil
+}
+
+// prepareLocal runs in a new frame at this declaration, not at block entry.
+// A function sees its own signature, including when it shadows another
+// function. An ordinary initializer sees only the preceding bindings.
+func (b *Block) prepareLocal(ctx context.Context, env hm.Env, fresh hm.Fresher, form Node) error {
+	frame, ok := envFrame(env).(*Type)
+	if !ok {
+		return fmt.Errorf("cannot bind a local in %T", env)
+	}
+	frame.local = form
+	if name := localName(form); name != nil {
+		if name.localSlot == "" {
+			name.localSlot = fmt.Sprintf("$local.%d", nextLocal.Add(1))
+		}
+		frame.localSlot = name.localSlot
+	}
+	if classifyForm(form) == phaseType {
+		// These are still declarations in one block. In particular, a
+		// fragment can't redeclare a type or another fragment, and a
+		// qualified import's name is protected (see declareLocalType).
+		for _, name := range form.DeclaredSymbols() {
+			for _, prev := range b.FormScopes {
+				if prev == nil {
+					continue
+				}
+				if t, found := prev.LocalNamedType(name); found && !localTypeShadowsImport(prev, name) {
+					prior, _ := t.(*Type)
+					if _, fragment := form.(*FragmentDecl); fragment || localTypeIsQualifiedImport(prev, name) || prior != nil && prior.fragment != nil {
+						frame.AddObject(name, t)
+						origin, _ := prev.LocalTypeOrigin(name)
+						frame.SetTypeOrigin(name, origin)
+					}
+				}
+			}
+		}
+	}
+	switch d := form.(type) {
+	case *ImportDecl:
+		// Keep the providers of earlier imports for ambiguity checks,
+		// without moving their bindings or changing an earlier lookup.
+		for i := len(b.FormScopes) - 1; i >= 0; i-- {
+			if prev, ok := b.FormScopes[i].(*Type); ok {
+				if _, imported := prev.local.(*ImportDecl); imported {
+					frame.valueOrigins = maps.Clone(prev.valueOrigins)
+					frame.typeOrigins = maps.Clone(prev.typeOrigins)
+					frame.directiveOrigins = maps.Clone(prev.directiveOrigins)
+					// A repeated import's qualified and bare roots still
+					// belong to the same receiver.
+					frame.namespaceSlots = maps.Clone(prev.namespaceSlots)
+					break
+				}
+			}
+		}
+	case *FieldDecl:
+		if fn := d.funDecl(); fn != nil {
+			return fn.Hoist(ctx, env, fresh, 0)
+		}
+	case *ObjectDecl:
+		// ConstructorFnType from an earlier inference isn't a declaration
+		// in this frame. ObjectDecl.Infer installs it and its members.
+		d.ConstructorFnType = nil
+	case *EnumDecl, *ScalarDecl:
+		return form.(Hoister).Hoist(ctx, env, fresh, 1)
+	}
+	return nil
+}
+
 func (b *Block) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.Type, error) {
-	ctx = withLocalDecls(ctx, b.Forms)
 	return WithInferErrorHandling(b, func() (hm.Type, error) {
 		newEnv := env.Clone()
 
@@ -612,8 +714,10 @@ func (b *Block) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.Typ
 		// Whether what the block is passed to drops it isn't known yet.
 		maybeUsed := !blockDropped || by != nil
 		types := make([]hm.Type, len(forms))
-		ctx, reads := withLocalReads(ctx, newEnv)
+		b.FormScopes = nil
+		ctx, reads := withLocalReads(ctx)
 		for i, form := range forms {
+			before := newEnv
 			reads.form = i
 			if inferer, ok := form.(hm.Inferer); ok {
 				last := i == len(forms)-1
@@ -624,10 +728,30 @@ func (b *Block) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.Typ
 				} else {
 					formCtx = withDropped(ctx, form)
 				}
-				typ, err = inferer.Infer(formCtx, newEnv, fresh)
-				if decl, ok := form.(*FieldDecl); ok && err == nil && last && maybeUsed && fnTypeOf(typ) != nil {
-					// The block's value is the function declared last.
-					typ, err = functionValue(ctx, decl.Name, decl.Name.Name, typ)
+				// Extend rather than overwrite the declaration environment.
+				// In particular, a fragment's arguments can be checked again
+				// at a spread, after more declarations and guard clauses.
+				err = nil
+				if len(form.DeclaredSymbols()) > 0 {
+					newEnv = newEnv.Clone()
+					if _, imported := form.(*ImportDecl); imported {
+						formCtx = withBlockImport(formCtx, forms, i)
+					}
+					err = b.prepareLocal(formCtx, newEnv, fresh, form)
+				}
+				if err == nil {
+					typ, err = inferer.Infer(formCtx, newEnv, fresh)
+				}
+				if decl, ok := form.(*FieldDecl); ok && err == nil {
+					switch {
+					case decl.Value == nil && !knownNullable(hm.ResolveWeak(typ)):
+						// A sequential local starts with its initializer or null.
+						// Unlike a field, no constructor can supply its value.
+						err = NewInferError(fmt.Errorf("local `%s` of type %s needs an initializer", decl.Name.Name, typ), decl)
+					case last && maybeUsed && fnTypeOf(typ) != nil:
+						// The block's value is the function declared last.
+						typ, err = functionValue(ctx, decl.Name, decl.Name.Name, typ)
+					}
 				}
 				if err != nil {
 					errs.Add(err)
@@ -641,12 +765,18 @@ func (b *Block) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.Typ
 					}
 				}
 			}
-			reads.declare(form)
 			// Propagate guard-clause narrowings to subsequent forms: if a
 			// conditional's branch diverges (raise/return/break/continue),
 			// the opposite branch's refinements are guaranteed to hold.
 			if cond, ok := form.(*Conditional); ok {
-				applyNarrowings(ctx, newEnv, conditionalExitNarrowings(cond, newEnv))
+				newEnv = withNarrowings(ctx, newEnv, conditionalExitNarrowings(cond, newEnv))
+			}
+			if before != newEnv {
+				b.TypeScope, _ = newEnv.(TypeScope)
+				if b.FormScopes == nil {
+					b.FormScopes = make([]TypeScope, len(forms))
+				}
+				b.FormScopes[i] = envFrame(newEnv)
 			}
 		}
 		if !inferringProvisionally(ctx) {
@@ -674,11 +804,15 @@ func (b *Block) Eval(ctx context.Context, scope ValueScope) (Value, error) {
 	}
 
 	newScope := scope.Derive(false)
-	ctx = withLocalDecls(ctx, forms)
 
 	// Blocks evaluate forms in textual order
 	var result Value = NullValue{}
 	for _, form := range forms {
+		// Keep the qualified namespace out of earlier closures. The
+		// unqualified bindings have their own slots from inference.
+		if _, imported := form.(*ImportDecl); imported {
+			newScope = newScope.Derive(false)
+		}
 		val, err := EvalNode(ctx, newScope, form)
 		if err != nil {
 			return nil, err

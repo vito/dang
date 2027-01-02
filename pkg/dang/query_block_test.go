@@ -5,6 +5,8 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -341,6 +343,256 @@ print(r.ann!.status)
 	require.ErrorContains(t, err, "the GraphQL import Test has no endpoint to send the query to")
 }
 
+// A block captures the client of its checked import, not a namespace or
+// root that happens to be visible by name when the operation is sent.
+func TestBlockImportClients(t *testing.T) {
+	const hello = `query Query { f0: hello }`
+	const greet = `query Query($v0: String!) { f0: greet(name: $v0) }`
+	const update = `mutation Mutation($v0: String!) { f0: update(name: $v0) }`
+	const schemaWithArgs = `type Query { greet(name: String!): String! }
+type Mutation { update(name: String!): String! }`
+	for _, tc := range []struct {
+		name, schema, body, document string
+	}{
+		{"shadowed namespace", `type Query { hello: String! }`, `
+			let make(backup: Int!): GraphQL.Query[String!]! { GraphQL.query { hello } }
+			let q = make(1)
+			q.api + ":" + GraphQL.run(q)`, hello},
+		{"qualified with shadowed root", schemaWithArgs, `
+			let greet = 1
+			let q = GraphQL.query { backup.greet(name: "Ada") }
+			q.api + ":" + GraphQL.run(q)`, greet},
+		{"nested and repeated", schemaWithArgs, `
+			let q = {
+			  import backup
+			  let make(backup: Int!): GraphQL.Query[String!]! { GraphQL.query { greet(name: "Ada") } }
+			  import backup
+			  make(1)
+			}
+			q.api + ":" + GraphQL.run(q)`, greet},
+		{"delayed mutation", schemaWithArgs, `
+			let make(backup: Int!): GraphQL.Mutation[String!]! { GraphQL.mutation { Mutation.update(name: "Ada") } }
+			let m = make(1)
+			m.api + ":" + GraphQL.send(m)`, update},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			schema, err := SchemaFromSDL(tc.schema, "api.graphqls")
+			require.NoError(t, err)
+			primary := &cannedClient{data: map[string]string{tc.document: `{"f0":"primary"}`}}
+			backup := &cannedClient{data: map[string]string{tc.document: `{"f0":"backup"}`}}
+			ctxFor := func(client graphql.Client) context.Context {
+				return ContextWithImportConfigs(context.Background(),
+					ImportConfig{Name: "primary", Schema: schema, Client: primary},
+					ImportConfig{Name: "backup", Schema: schema, Client: client})
+			}
+			dir := writeFiles(t, map[string]string{"main.dang": `import primary
+f: String! { import backup
+` + tc.body + `
+}
+print(f)`})
+			require.Equal(t, "backup:backup", runMain(ctxFor(backup), t, dir))
+			require.Empty(t, primary.requests)
+			require.Len(t, backup.requests, 1)
+			req := backup.requests[0]
+			require.Equal(t, tc.document, req.Query)
+			if tc.document == update {
+				require.Equal(t, "Mutation", req.OpName)
+			} else {
+				require.Equal(t, "Query", req.OpName)
+			}
+			if tc.document == hello {
+				require.Empty(t, req.Variables)
+			} else {
+				require.Equal(t, map[string]any{"v0": "Ada"}, req.Variables)
+			}
+			err = RunFile(ctxFor(nil), filepath.Join(dir, "main.dang"), false)
+			require.ErrorContains(t, err, "the GraphQL import backup has no endpoint")
+			require.Empty(t, primary.requests)
+		})
+	}
+}
+
+// Two modules share the type Api, never the endpoint of a namespace value.
+func TestOperationReceivers(t *testing.T) {
+	const sdl = `schema { query: Query mutation: RootMutation }
+type Query { hello: String! }
+type RootMutation { create(name: String!): String! update: String! }`
+	type request struct {
+		path          string
+		Query         string
+		OperationName string
+		Variables     map[string]any
+	}
+	var mu sync.Mutex
+	var sent []request
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		req := request{path: r.URL.Path}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			t.Error(err)
+		}
+		mu.Lock()
+		sent = append(sent, req)
+		mu.Unlock()
+		w.Header().Set("Content-Type", "application/json")
+		fmt.Fprintf(w, `{"data":{"hello":%[1]q,"f0":%[1]q,"f1":%[1]q}}`, r.URL.Path)
+	}))
+	t.Cleanup(server.Close)
+	api := func(path string) string {
+		return "[imports.Api]\nschema = \"api.graphqls\"\nendpoint = \"" + server.URL + path + "\"\n"
+	}
+	program := func(body string) string {
+		return writeFiles(t, map[string]string{
+			"dang.toml":        api("/app") + "[imports.Lib]\npath = \"lib\"\n",
+			"lib/dang.toml":    api("/lib"),
+			"api.graphqls":     sdl,
+			"lib/api.graphqls": sdl,
+			"lib/lib.dang":     "import Api\npub remote = Api\n",
+			"main.dang":        "import Api\n" + body,
+		})
+	}
+	ctx := context.Background()
+	dir := program(`import Lib
+read(Api: Api!): String! { Api.hello + ":" + GraphQL.run(GraphQL.query { Api.hello }) }
+make(service: Api!): GraphQL.Mutation[String!]! {
+  let alias = service
+  let m = GraphQL.mutation { alias.RootMutation.create(name: "Ada") }
+  alias = Api
+  m
+}
+update: String! { import Lib; GraphQL.send(GraphQL.mutation { Lib.remote.RootMutation.update }) }
+print(read(Lib.remote))
+print(read(Api))
+print(GraphQL.send(make(Lib.remote)))
+print(GraphQL.send(make(Api)))
+print(update)
+print(GraphQL.run(GraphQL.query { Lib.remote.{{hello}} }).hello)`)
+	require.Equal(t, "/lib:/lib\n/app:/app\n/lib\n/app\n/lib\n/lib", runMain(ctx, t, dir))
+	mu.Lock()
+	got := sent
+	sent = nil
+	mu.Unlock()
+	require.Len(t, got, 8)
+	for i, path := range []string{"/lib", "/lib", "/app", "/app", "/lib", "/app", "/lib", "/lib"} {
+		require.Equal(t, path, got[i].path, "request %d: %s", i, got[i].Query)
+	}
+	for _, req := range got[4:6] {
+		require.Equal(t, "Mutation", req.OperationName)
+		require.Equal(t, `mutation Mutation($v0: String!) { f0: create(name: $v0) }`, req.Query)
+		require.Equal(t, map[string]any{"v0": "Ada"}, req.Variables)
+	}
+	require.Equal(t, `mutation Mutation { f0: update }`, got[6].Query)
+
+	for _, src := range []string{
+		`GraphQL.query { {{ a: Api.hello, b: Lib.remote.hello }} }`,
+		`GraphQL.query { {{ a: Lib.remote.hello, b: Api.hello }} }`,
+		`GraphQL.query { {{ a: Lib.remote.hello, b: hello }} }`,
+		`GraphQL.mutation { {{ a: RootMutation.update, b: Lib.remote.RootMutation.update }} }`,
+	} {
+		dir := program("import Lib\nlet q = " + src + "\nprint(q.document)")
+		err := RunFile(ctx, filepath.Join(dir, "main.dang"), false)
+		require.ErrorContains(t, err, "same GraphQL receiver")
+	}
+	for _, src := range []string{
+		`choose: Api! { Lib.remote }; let q = GraphQL.query { choose.hello }; print(GraphQL.run(q))`,
+		`let q = GraphQL.query { later.hello }; print(GraphQL.run(q)); let later = Lib.remote`,
+	} {
+		dir := program("import Lib\n" + src)
+		err := RunFile(ctx, filepath.Join(dir, "main.dang"), false)
+		require.ErrorContains(t, err, "cannot determine the receiver", src)
+	}
+	for _, src := range []string{
+		`Api = Lib.remote`,
+		`f: String! { import Api; hello = &Lib.remote.hello; GraphQL.run(GraphQL.query { hello }) }; print(f)`,
+		`type T { import Api; f: String! { self.Api = Lib.remote; Api.hello } }; print(T.f)`,
+	} {
+		dir := program("import Lib\n" + src)
+		err := RunFile(ctx, filepath.Join(dir, "main.dang"), false)
+		require.ErrorContains(t, err, "GraphQL imports and root fields are read-only", src)
+	}
+	dir = program(`f: String! {
+  import Api
+  import Api
+  GraphQL.query { {{a: Api.hello, b: hello}} }.document
+}
+print(f)`)
+	require.Equal(t, "query Query { f0: hello f1: hello }", runMain(ctx, t, dir))
+	mu.Lock()
+	defer mu.Unlock()
+	require.Empty(t, sent)
+}
+
+// The Web host identifies an import statically. A parameter's type does
+// not tell it which deployment the caller will pass.
+func TestWebOperationReceivers(t *testing.T) {
+	for _, expr := range []string{
+		`api.users.{{name}}`, `GraphQL.query { api.users.{{name}} }`,
+		`api.Mutation.removeUser(name: "A")`, `GraphQL.mutation { api.Mutation.removeUser(name: "A") }`,
+	} {
+		dir := writeFiles(t, mutationFiles("web", `import Test
+probe(api: Test!): String! { let op = `+expr+`; op.document }`))
+		path := filepath.Join(dir, "main.dang")
+		ctx := context.Background()
+		require.ErrorContains(t, RunFile(ctx, path, false), "must select from the GraphQL import directly", expr)
+		_, err := CompileJS(ctx, path, JSOptions{})
+		require.ErrorContains(t, err, "must select from the GraphQL import directly", expr)
+	}
+}
+
+// The namespace needed to send from a method isn't a data field.
+func TestTypeBodyImportClient(t *testing.T) {
+	schema, err := SchemaFromSDL(`type Query { hello: String! }`, "api.graphqls")
+	require.NoError(t, err)
+	client := &cannedClient{data: map[string]string{`query Query { f0: hello }`: `{"f0":"ok"}`}}
+	ctx := ContextWithImportConfigs(context.Background(), ImportConfig{Name: "Api", Schema: schema, Client: client})
+	dir := writeFiles(t, map[string]string{"main.dang": `type T {
+  import Api
+  n: Int! = 1
+  ask: String! { GraphQL.run(GraphQL.query { hello }) }
+}
+print(JSON.encode(T))
+print(T.ask)`})
+	require.Equal(t, "{\"n\":1}\nok", runMain(ctx, t, dir))
+	require.Len(t, client.requests, 1)
+}
+
+// Reusing one checked plan (and its schema types) must not reuse its
+// first client's namespace, or retain a client from preparation.
+func TestPreparedBlockImportClients(t *testing.T) {
+	schema, err := SchemaFromSDL(`type Query { hello: String! }`, "api.graphqls")
+	require.NoError(t, err)
+	ctxFor := func(client graphql.Client) context.Context {
+		return ContextWithImportConfigs(context.Background(), ImportConfig{Name: "Api", Schema: schema, Client: client})
+	}
+	dir := preparedSource(t, `
+make: GraphQL.Query[String!]! {
+  import Api
+  let describe: GraphQL.Query[String!]! {
+    type Api { n: Int! }
+    GraphQL.query { hello }
+  }
+  describe
+}
+viaParameter: GraphQL.Query[String!]! {
+  import Api
+  let describe(service: Api!): GraphQL.Query[String!]! { GraphQL.query { service.hello } }
+  describe(Api)
+}
+result: String! = GraphQL.run(make) + ":" + GraphQL.run(viaParameter)`)
+	program, err := PrepareDir(ctxFor(nil), dir)
+	require.NoError(t, err)
+	for _, marker := range []string{"first", "second"} {
+		client := &cannedClient{data: map[string]string{`query Query { f0: hello }`: `{"f0":"` + marker + `"}`}}
+		ctx := ctxFor(client)
+		values, err := program.Evaluate(ctx)
+		require.NoError(t, err)
+		result, ok, err := values.Lookup(ctx, "result")
+		require.NoError(t, err)
+		require.True(t, ok)
+		require.Equal(t, marker+":"+marker, result.(StringValue).Val)
+		require.Len(t, client.requests, 2)
+	}
+}
+
 // Encoding a GraphQL handle as a variable would fetch its ID, so a block
 // refuses one as an argument when it is checked, and an input object that may
 // hold one: nothing runs or is sent. The expressions refused are in tests/errors,
@@ -427,6 +679,64 @@ input Letter { reply: Letter, greeting: Greeting! }
 input Greeting { user: ID @expectedType(name: "User"), text: String! }
 input Note { text: String!, author: ID, replies: [Note!] }
 `
+
+// A query field imported into a type body is still a direct GraphQL
+// read, whether selected by name, by a call or in a native projection.
+func TestOperationArgumentMemberReads(t *testing.T) {
+	const sdl = `schema { query: Query mutation: RootMutation }
+type Query { hello: String! echo(name: String!): String! }
+type RootMutation { create(name: String!): User! }
+type User { id: String! }`
+	schema, err := SchemaFromSDL(sdl, "api.graphqls")
+	require.NoError(t, err)
+	client := &scriptClient{handle: func(context.Context, string) (any, error) {
+		return map[string]any{"hello": "unexpected", "echo": "unexpected"}, nil
+	}}
+	ctx := ContextWithImportConfigs(context.Background(), ImportConfig{Name: "Api", Schema: schema, Client: client})
+	for _, op := range []string{
+		`GraphQL.query { echo(name: ARG) }`,
+		`GraphQL.mutation { RootMutation.create(name: ARG).id }`,
+	} {
+		for _, arg := range []string{
+			`self.hello`, `T.hello`, `self.echo(name: "A")`,
+			`self.{{hello}}.hello`, `T.{{alias: hello}}.alias`,
+			`self.{{echo(name: "A")}}.echo`, `self.{{...Greeting}}.hello`,
+			`Wrapper.{{inner.{{hello}}}}.inner.hello`, `Statics.hello`,
+		} {
+			src := `type T {
+  import Api
+  describe: String! { ` + strings.ReplaceAll(op, "ARG", arg) + `.document }
+}
+type Wrapper { inner: T! = T }
+type Statics { self { import Api } }
+fragment Greeting on T {{hello}}
+print(T.describe)`
+			dir := writeFiles(t, map[string]string{"main.dang": src})
+			err := RunFile(ctx, filepath.Join(dir, "main.dang"), false)
+			require.Empty(t, client.sent(), src)
+			require.ErrorContains(t, err, "an argument is evaluated where the", src)
+		}
+	}
+
+	// A same-named data field isn't a root. Selecting it sends nothing;
+	// sending the resulting mutation issues just one request.
+	const doc = `mutation Mutation($v0: String!) { f0: create(name: $v0) { id } }`
+	answer := &cannedClient{data: map[string]string{doc: `{"f0":{"id":"created"}}`}}
+	ctx = ContextWithImportConfigs(context.Background(), ImportConfig{Name: "Api", Schema: schema, Client: answer})
+	dir := writeFiles(t, map[string]string{"main.dang": `type T {
+  import Api
+  hello: String! = "Ada"
+  add: String! {
+    let m = GraphQL.mutation { RootMutation.create(name: self.{{hello}}.hello).id }
+    GraphQL.send(m)
+  }
+}
+print(T.add)`})
+	require.Equal(t, "created", runMain(ctx, t, dir))
+	require.Len(t, answer.requests, 1)
+	require.Equal(t, doc, answer.requests[0].Query)
+	require.Equal(t, map[string]any{"v0": "Ada"}, answer.requests[0].Variables)
+}
 
 // What a block does take, an input of data and a literal null or [], is
 // described without a request and sent in one, and an ordinary call takes an

@@ -2,3 +2,18 @@
 # test_import_per_file.
 
 greet: String! { "two" }
+
+# A spread in an importer reads this module's private argument.
+type Post {
+  excerpt(n: Int!): Int! { n }
+}
+
+let count = 42
+fragment Short on Post {{excerpt(count)}}
+
+# Only qualified access should reach this static beside the builtin.
+type JSON {
+  self {
+    encode(value: Int!): String! { "shadowed" }
+  }
+}

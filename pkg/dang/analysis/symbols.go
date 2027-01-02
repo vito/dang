@@ -63,20 +63,7 @@ func (a *Analysis) ScopeAt(path string, pos Pos) dang.TypeScope {
 	if fileScope == nil || f == nil || f.Block == nil {
 		return fileScope
 	}
-	enclosing := enclosingScopes(f.Block, pos)
-	if len(enclosing) == 0 {
-		return fileScope
-	}
-	scope, ok := fileScope.Clone().(dang.TypeScope)
-	if !ok {
-		return fileScope
-	}
-	for _, env := range enclosing {
-		for name, scheme := range env.Bindings(dang.PrivateVisibility) {
-			scope.Add(name, scheme)
-		}
-	}
-	return scope
+	return dang.InspectionScope(fileScope, enclosingScopes(f.Block, pos))
 }
 
 // enclosingScopes returns the type scopes inference stored on the nodes
@@ -109,8 +96,27 @@ func enclosingScopes(root dang.Node, pos Pos) []dang.TypeScope {
 				scopes = append(scopes, typed.TypeScope)
 			}
 		case *dang.Block:
-			if typed.TypeScope != nil {
-				scopes = append(scopes, typed.TypeScope)
+			for i, frame := range typed.FormScopes {
+				if frame == nil {
+					continue
+				}
+				form := typed.Forms[i]
+				if loc := form.GetSourceLocation(); loc != nil && pos.before(locRange(loc).Start) {
+					break
+				}
+				if nodeContains(form, pos) {
+					// Neither a guard nor a value initializer sees the
+					// binding it introduces. A function sees itself.
+					switch d := form.(type) {
+					case *dang.Conditional:
+						continue
+					case *dang.FieldDecl:
+						if _, fn := uncoerced(d.Value).(*dang.FunDecl); !fn && d.Value != nil && nodeContains(d.Value, pos) {
+							continue
+						}
+					}
+				}
+				scopes = append(scopes, frame)
 			}
 		case *dang.ObjectLiteral:
 			if typed.Mod != nil {

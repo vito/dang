@@ -1,0 +1,157 @@
+12 inference errors:
+
+Error 1:
+[1m[31mError:[0m "missing" not found
+  [2m[34m--> errors/lexical_locals.dang:3:20[0m
+ [2m    |[0m
+ [2m  1 | # Only the function itself is in scope in its body, not a later local.[0m
+ [2m  2 | forward: Int! {[0m
+ [2m[34m[1m  3 | [0m  let read: Int! { missing }
+[2m                          [31m^^^^^^^[0m
+ [2m  4 |   let missing = 3[0m
+ [2m  5 |   read[0m
+ [2m    |[0m
+
+
+Error 2:
+[1m[31mError:[0m cannot use String! as Int!
+  [2m[34m--> errors/lexical_locals.dang:12:36[0m
+ [2m    |[0m
+ [2m 10 | [0m
+ [2m 11 | recursive: Int! {[0m
+ [2m[34m[1m 12 | [0m  let count(n: Int!): Int! { count("outer") }
+[2m                                          [31m^^^^^^^[0m
+ [2m 13 |   count(3)[0m
+ [2m 14 | }[0m
+ [2m    |[0m
+
+
+Error 3:
+[1m[31mError:[0m return type mismatch: declared Int!, inferred Int
+  [2m[34m--> errors/lexical_locals.dang:17:24[0m
+ [2m    |[0m
+ [2m 15 | [0m
+ [2m 16 | # A guard on the old binding proves nothing about the new one.[0m
+ [2m[34m[1m 17 | [0mnullable(x: Int): Int! {
+[2m                              [31m^[0m
+ [2m 18 |   if (x == null) { return 0 }[0m
+ [2m 19 |   let x: Int = null[0m
+ [2m    |[0m
+
+
+Error 4:
+[1m[31mError:[0m ambiguous reference to "hello": provided by imports [Other Test]
+  [2m[34m--> errors/lexical_locals.dang:28:3[0m
+ [2m    |[0m
+ [2m 26 |   let name = "test"[0m
+ [2m 27 |   import Other[0m
+ [2m[34m[1m 28 | [0m  hello(name: name)
+[2m         [31m^^^^^[0m
+ [2m 29 | }[0m
+ [2m 30 | [0m
+ [2m    |[0m
+
+
+Error 5:
+[1m[31mError:[0m cannot verify recursive use of local function `recur`: it writes to `x` outside the function; pass the state explicitly instead
+  [2m[34m--> errors/lexical_locals.dang:37:7[0m
+ [2m    |[0m
+ [2m 35 |     if (n > 0) {[0m
+ [2m 36 |       if (x == null) { return 0 }[0m
+ [2m[34m[1m 37 | [0m      recur(0)
+[2m             [31m^^^^^[0m
+ [2m 38 |       return x + 1[0m
+ [2m 39 |     }[0m
+ [2m    |[0m
+
+
+Error 6:
+[1m[31mError:[0m cannot verify recursive use of local function `recur`: it writes to `x` outside the function; pass the state explicitly instead
+  [2m[34m--> errors/lexical_locals.dang:50:23[0m
+ [2m    |[0m
+ [2m 48 |   let recur(n: Int!): Int! {[0m
+ [2m 49 |     if (n > 0) {[0m
+ [2m[34m[1m 50 | [0m      let pair = {{a: recur(0), b: recur(0)}}
+[2m                             [31m^^^^^[0m
+ [2m 51 |       return pair.a + pair.b[0m
+ [2m 52 |     }[0m
+ [2m    |[0m
+
+
+Error 7:
+[1m[31mError:[0m cannot verify recursive use of local function `recur`: it writes to `x` outside the function; pass the state explicitly instead
+  [2m[34m--> errors/lexical_locals.dang:64:23[0m
+ [2m    |[0m
+ [2m 62 |   let recur(n: Int!): Int! {[0m
+ [2m 63 |     x += 1[0m
+ [2m[34m[1m 64 | [0m    let again: Int! { recur(0) }
+[2m                             [31m^^^^^[0m
+ [2m 65 |     if (n > 0) { again } else { x }[0m
+ [2m 66 |   }[0m
+ [2m    |[0m
+
+
+Error 8:
+[1m[31mError:[0m local `x` of type Int! needs an initializer
+  [2m[34m--> errors/lexical_locals.dang:73:3[0m
+ [2m    |[0m
+ [2m 71 | missingValue: Int! {[0m
+ [2m 72 |   let x = 1[0m
+ [2m[34m[1m 73 | [0m  let x: Int!
+[2m         [31m^^^^^^^^^^^[0m
+ [2m 74 |   x[0m
+ [2m 75 | }[0m
+ [2m    |[0m
+
+
+Error 9:
+[1m[31mError:[0m local `x` of type Int! needs an initializer
+  [2m[34m--> errors/lexical_locals.dang:79:3[0m
+ [2m    |[0m
+ [2m 77 | assignedLater: Int! {[0m
+ [2m 78 |   let x = 1[0m
+ [2m[34m[1m 79 | [0m  let x: Int!
+[2m         [31m^^^^^^^^^^^[0m
+ [2m 80 |   x = 3[0m
+ [2m 81 |   x[0m
+ [2m    |[0m
+
+
+Error 10:
+[1m[31mError:[0m local `x` of type Int! needs an initializer
+  [2m[34m--> errors/lexical_locals.dang:85:3[0m
+ [2m    |[0m
+ [2m 83 | [0m
+ [2m 84 | firstRequired: Int! {[0m
+ [2m[34m[1m 85 | [0m  let x: Int!
+[2m         [31m^^^^^^^^^^^[0m
+ [2m 86 |   x[0m
+ [2m 87 | }[0m
+ [2m    |[0m
+
+
+Error 11:
+[1m[31mError:[0m ambiguous reference to "DATETIME_LOCAL": provided by imports [Clash Enums.InputType]
+  [2m[34m--> errors/lexical_locals.dang:95:14[0m
+ [2m    |[0m
+ [2m 93 |     import Clash[0m
+ [2m 94 |     import Enums[0m
+ [2m[34m[1m 95 | [0m    toString(DATETIME_LOCAL)
+[2m                    [31m^^^^^^^^^^^^^^[0m
+ [2m 96 |   }[0m
+ [2m 97 |   read[0m
+ [2m    |[0m
+
+
+Error 12:
+[1m[31mError:[0m ambiguous reference to "DATETIME_LOCAL": provided by imports [Clash Enums.InputType]
+  [2m[34m--> errors/lexical_locals.dang:105:14[0m
+ [2m    |[0m
+ [2m103 |     import Enums[0m
+ [2m104 |     import Clash[0m
+ [2m[34m[1m105 | [0m    toString(DATETIME_LOCAL)
+[2m                    [31m^^^^^^^^^^^^^^[0m
+ [2m106 |   }[0m
+ [2m107 |   read[0m
+ [2m    |[0m
+

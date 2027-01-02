@@ -629,6 +629,7 @@ func newBuiltinsFrame(typeScope TypeScope) *Object {
 // through an import.
 func ValueScopeFromSchema(typeScope TypeScope, client graphql.Client, schema *introspection.Schema) ValueScope {
 	env := NewObject(typeScope)
+	env.graphqlClient = client
 	populateSchemaFunctions(env, typeScope, client, schema)
 	return env
 }
@@ -662,6 +663,9 @@ func BuildScopesFromImports(name string, configs []ImportConfig) (TypeScope, Val
 			continue
 		}
 		importValueScope := ValueScopeFromSchema(schemaModule, config.Client, config.Schema)
+		if slot := registerNamespaceSlot(typeScope, config.Name, ""); slot != "" {
+			valueScope.Bind(slot, importValueScope, importedBindingVisibility)
+		}
 		installImportedValueScope(valueScope, config.Name, importValueScope, nil)
 	}
 
@@ -811,7 +815,7 @@ func populateSchemaFunctions(env *Object, typeScope TypeScope, client graphql.Cl
 		}
 
 		// Collect mutation fields into a Mutation module
-		if schema.MutationType != nil && t.Name == schema.MutationType.Name {
+		if isMutationRoot(schema, t.Name) {
 			mutTypeScope, found := typeScope.NamedType(t.Name)
 			if !found {
 				continue
@@ -844,7 +848,7 @@ func populateSchemaFunctions(env *Object, typeScope TypeScope, client graphql.Cl
 				}
 				mutModule.Bind(f.Name, mutFunc, PublicVisibility)
 			}
-			env.Bind("Mutation", mutModule, PublicVisibility)
+			env.Bind(t.Name, mutModule, PublicVisibility)
 		}
 	}
 }
@@ -2647,6 +2651,10 @@ type Object struct {
 	// home module's scope. See BindConstructor.
 	constructors map[*Type]Callable
 
+	// Only a GraphQL namespace carries a client. Like its fields, the
+	// client belongs to this runtime value, not to the shared schema.
+	graphqlClient graphql.Client
+
 	// importNamespaces marks the bindings of this frame that are imports'
 	// namespaces (see markImportNamespace); a later Bind of the name clears
 	// its mark. Guarded by mu.
@@ -3788,8 +3796,8 @@ func (c *ConstructorFunction) Call(ctx context.Context, scope ValueScope, args m
 		}
 
 		// Execute the new() body with access to self and constructor args.
-		// We evaluate forms directly (not via Block.Eval) so constructor-body
-		// `let`s stay in newBodyScope's locals. The instance itself lives in
+		// Block.Eval derives the locals but shares the self cell with us.
+		// The instance itself lives in
 		// newBodyScope's `self` cell: every field write in the body (bare or
 		// `self.field = ...`, at any nesting depth) installs a new
 		// copy-on-write generation there, so `instance` — whose field
@@ -3799,14 +3807,11 @@ func (c *ConstructorFunction) Call(ctx context.Context, scope ValueScope, args m
 		frame.returnFrame = returnFrame
 		newBodyCtx := withFrame(ctx, frame)
 
-		var lastVal Value
-		for _, form := range c.NewBody.Forms {
-			lastVal, err = EvalNode(newBodyCtx, newBodyScope, form)
-			if err != nil {
-				if returnVal, ok := returnValueFromError(err, returnFrame); ok {
-					lastVal = returnVal
-					break
-				}
+		lastVal, err := c.NewBody.Eval(newBodyCtx, newBodyScope)
+		if err != nil {
+			if returnVal, ok := returnValueFromError(err, returnFrame); ok {
+				lastVal = returnVal
+			} else {
 				return nil, fmt.Errorf("evaluating new() for %s: %w", c.ObjectName, err)
 			}
 		}

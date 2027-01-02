@@ -268,6 +268,41 @@ leaf = &text
 let a = panel("a") @memoize
 let b = Lib.panel("b") @memoize
 `))
+	// A writable block import affects neither the provider (including
+	// its own marked calls) nor the bare binding in another block.
+	const replace = `
+replacement(s: String!): View[String!]! { span(s) }
+`
+	local := writeApp(t, with(files, "app/main.dang", app+replace+`
+override: String! {
+  import Lib
+  panel = &replacement
+  panel("first").render
+}
+untouched: String! {
+  import Lib
+  panel("third") @memoize.render
+}
+assert { override == "<span>first</span>" }
+assert { Lib.panel("second") @memoize.render == "<p>second</p>" }
+assert { untouched == "<p>third</p>" }
+`))
+	before := writeApp(t, with(files, "app/main.dang", app+replace+`
+probe: String! {
+  import Lib
+  let read: String! { panel("x") @memoize.render }
+  panel = &replacement
+  read
+}
+`))
+	after := writeApp(t, with(files, "app/main.dang", app+replace+`
+probe: String! {
+  import Lib
+  panel = &replacement
+  import Lib
+  panel("x") @memoize.render
+}
+`))
 	// Despite its name, the qualified call isn't a back edge to the
 	// local function. Follow it into Lib, even in the untaken arm.
 	shadow := writeApp(t, with(files,
@@ -282,6 +317,11 @@ let app = start(Counter)
 	for name, run := range commands {
 		refuses(t, run(t, shadow), "@memoize", "panel: panel: cannot prove call to print")
 		refuses(t, run(t, dir), "@memoize", "display")
+		refuses(t, run(t, before), "@memoize", "fixed module function")
+		refuses(t, run(t, after), "@memoize", "fixed module function")
+		if err := run(t, local); err != nil {
+			t.Errorf("%s rejected a write to a block import: %v", name, err)
+		}
 		if err := run(t, copyDir); err != nil {
 			t.Errorf("%s rejected writes to copies: %v", name, err)
 		}

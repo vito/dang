@@ -8,6 +8,25 @@ import (
 	"github.com/vito/dang/v2/pkg/hm"
 )
 
+// InspectionScope layers the declarations enclosing a cursor over its file,
+// outermost first. Keep the actual declaring frames: copying just their
+// schemes loses types, import origins and the slots used to check queries.
+// The scratch frame receives any new bindings, never the checked program.
+func InspectionScope(file TypeScope, enclosing []TypeScope) TypeScope {
+	scope := file
+	for _, env := range enclosing {
+		if env == file {
+			continue
+		}
+		// Don't reintroduce an overlay's lexical fallback (e.g. file
+		// imports) ahead of a binding that shadows it.
+		if frame := envFrame(env); frame != nil {
+			scope = &OverlayTypeScope{primary: frame, lexical: scope}
+		}
+	}
+	return &OverlayTypeScope{primary: NewType("", ObjectKind), lexical: scope}
+}
+
 // CompletionContext describes the cursor context for completion.
 type CompletionContext struct {
 	Kind         ContextKind
@@ -372,7 +391,7 @@ func completeLexical(typeScope TypeScope, prefix string) []Completion {
 	prefixLower := strings.ToLower(prefix)
 	var completions []Completion
 
-	for name, scheme := range typeScope.Bindings(PublicVisibility) {
+	for name, scheme := range typeScope.Bindings(PrivateVisibility) {
 		if !strings.HasPrefix(strings.ToLower(name), prefixLower) {
 			continue
 		}
@@ -406,15 +425,13 @@ func IsTypeDefBinding(scheme *hm.Scheme) bool {
 	if nn, ok := t.(hm.NonNullType); ok {
 		t = nn.Type
 	}
+	// A type name holds its meta-type. A local of that type (e.g.
+	// ctr: String!) is a value and should be offered as an expression.
 	mod, ok := t.(*Type)
-	if !ok {
+	if !ok || !mod.IsMeta() {
 		return false
 	}
-	// A type's name is bound to its meta-type (its namespace).
-	if mod.IsMeta() {
-		mod = mod.InstanceType()
-	}
-	switch mod.Kind {
+	switch mod.InstanceType().Kind {
 	case ScalarKind, EnumKind, InputKind, InterfaceKind, UnionKind:
 		return true
 	}

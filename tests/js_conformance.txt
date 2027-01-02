@@ -283,6 +283,7 @@ compile test_lazy_inline_fragment_graphql.dang: ... on User selects no fields: o
 pass test_lazy_inline_fragment_nonnull.dang
 pass test_less_equal.dang
 pass test_less_than.dang
+pass test_lexical_locals.dang
 pass test_list_any_all.dang
 pass test_list_compact.dang
 pass test_list_concat_expected.dang

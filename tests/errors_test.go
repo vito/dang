@@ -711,6 +711,23 @@ print(Local.Box.which)
 			require.NotContains(t, msg, `"which"`)
 		}
 	}
+	// In a sequential block, the second import must not retroactively
+	// change an earlier helper, or silently pick either type after it.
+	for _, order := range [][2]string{{"Alpha", "Beta"}, {"Beta", "Alpha"}} {
+		prefix := "f: Int! { import " + order[0] + "; let early: Int! { Box.which }; import " + order[1] + "; "
+		for _, body := range []string{"Box.which", "let b: Box = null; 0"} {
+			_, errs := run(t, prefix+body+" }\nprint(f)\n")
+			_, jsErr := dang.CompileJS(ctx, root, dang.JSOptions{})
+			for _, err := range append(errs, jsErr) {
+				require.ErrorContains(t, err, `ambiguous reference to "Box": provided by imports [Alpha Beta]`)
+			}
+		}
+		out, errs := run(t, prefix+"early + "+order[1]+".Box.which }\nprint(f)\n")
+		for _, err := range errs {
+			require.NoError(t, err)
+		}
+		require.Equal(t, "3\n", out)
+	}
 	// Each provider, qualified, still answers with its own static.
 	for _, src := range bare("print(Alpha.Box.which)\nprint(Beta.Box.which)\n") {
 		out, errs := run(t, src)
@@ -758,6 +775,32 @@ func (DangSuite) TestDangModuleRunsOncePerBuild(ctx context.Context, t *testctx.
 	_, err := dang.RunDir(ctx, filepath.Join(root, "main"), false)
 	require.NoError(t, err)
 	require.Equal(t, 1, strings.Count(stdout.String(), "leaf loaded"), stdout.String())
+}
+
+// All providers in the inner block count, even when only the second
+// InputType enum declares CHECKBOX and a non-enum arrives last.
+func (DangSuite) TestBlockEnumProviders(ctx context.Context, t *testctx.T) {
+	root := t.TempDir()
+	writeTree(t, root, map[string]string{
+		"dang.toml":        "[imports.Enums]\npath = \"./enums\"\n[imports.Clash]\npath = \"./clash\"\n",
+		"enums/types.dang": "enum InputType { TEXT EMAIL }\n",
+		"clash/types.dang": "type InputType { name: String! }\n",
+	})
+	for _, order := range []string{
+		"Enums HTML Clash", "HTML Enums Clash", "Clash Enums HTML",
+		"Clash HTML Enums", "Enums Clash HTML", "HTML Clash Enums",
+	} {
+		imports := "import " + strings.ReplaceAll(order, " ", "; import ")
+		for _, outer := range []string{"import Enums", "type InputType { x: Int! }"} {
+			src := "f: String! { " + outer + "; let x = { " + imports + "; toString(CHECKBOX) }; x }\nprint(f)\n"
+			writeTree(t, root, map[string]string{"main.dang": src})
+			_, err := dang.RunDir(ctx, root, false)
+			_, jsErr := dang.CompileJS(ctx, root, dang.JSOptions{})
+			for _, err := range []error{err, jsErr} {
+				require.ErrorContains(t, err, `ambiguous reference to "CHECKBOX": provided by imports [Clash HTML.InputType]`, src)
+			}
+		}
+	}
 }
 
 // TestSharedModuleNamedPerImport checks that a module imported under two

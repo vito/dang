@@ -81,30 +81,10 @@ func envFrame(env hm.Env) TypeScope {
 	return nil
 }
 
-// resolveBinding returns the frame declaring name as seen from env, mirroring
-// SchemeOf's lookup order, or nil when it is not a Dang-declared binding.
+// resolveBinding returns the declaration frame, or nil for a non-Dang binding.
 func resolveBinding(env hm.Env, name string) TypeScope {
-	switch e := env.(type) {
-	case *OverlayTypeScope:
-		if f := resolveBinding(e.primary, name); f != nil {
-			return f
-		}
-		return resolveBinding(e.lexical, name)
-	case *Type:
-		if _, ok := e.vars[name]; ok && !e.narrowed[name] {
-			return e
-		}
-		if e.extends != nil {
-			if frame := e.extends.declaring(name); frame != nil {
-				return frame
-			}
-			return nil
-		}
-		if e.Parent != nil {
-			return resolveBinding(e.Parent, name)
-		}
-	}
-	return nil
+	_, _, frame := lookupBinding(env, name)
+	return frame
 }
 
 // assignmentRoot returns the binding an assignment rebinds: the root symbol of

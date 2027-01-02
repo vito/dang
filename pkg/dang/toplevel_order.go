@@ -180,14 +180,8 @@ func noteStatementWrite(ctx context.Context, target effTarget, node Node) {
 	noteSessionWrite(ctx, target.name)
 }
 
-// noteTopRead records a read (at node) of name, resolved in env, from code
-// that isn't statement code: a declaration's initializer, or the body of a
-// function, method, constructor or type (field defaults, statics).
-func noteTopRead(ctx context.Context, env hm.Env, name string, node Node) {
-	noteTopReadOf(ctx, resolveBinding(env, name), name, node)
-}
-
-// noteTopReadOf is noteTopRead for the binding of name in frame.
+// noteTopReadOf records a read (at node) of name in frame from code that
+// isn't statement code: an initializer or a function, method or type body.
 func noteTopReadOf(ctx context.Context, frame TypeScope, name string, node Node) {
 	o := topOrderFrom(ctx)
 	f := topFormFrom(ctx)

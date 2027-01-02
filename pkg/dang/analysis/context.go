@@ -103,9 +103,9 @@ func selectContext(sel *dang.Select) *DiagnosticContext {
 }
 
 // symbolContext is the context of an error on a reference to a name, by the
-// scope at the reference. Names the Source declares around the reference
-// that it can't see yet (a block's later locals, a declaration's own name in
-// its value) are left out: ScopeAt has them, but they are what's missing.
+// scope at the reference. ScopeAt omits later block locals and a sequential
+// binding in its own initializer. hiddenAt also filters names still present
+// in other scopes, such as a record field in its own value.
 func (a *Analysis) symbolContext(sym *dang.Symbol, path string) *DiagnosticContext {
 	if path == "" || sym.Loc == nil {
 		return nil

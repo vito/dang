@@ -166,6 +166,41 @@ interface Greeter {
 	require.Equal(t, "HIGH", level.(EnumValue).Val)
 }
 
+func TestBlockImportRechecked(t *testing.T) {
+	// Reuse a parsed import with its module already loaded, as in the
+	// editor. Only the enclosing scope changes between checks.
+	lib := NewType("Lib", ObjectKind)
+	lib.Add("JSON", hm.NewScheme(nil, NonNull(IntType)))
+	lib.SetVisibility("JSON", PublicVisibility)
+	frag := &FragmentDecl{Name: &Symbol{Name: "Short"}}
+	require.NoError(t, frag.declare(lib))
+	key := fragmentValueName(frag)
+	imp := &ImportDecl{Name: &Symbol{Name: "Lib"}, inferred: lib}
+	block := &Block{Forms: []Node{imp}}
+	check := func(shadow bool) error {
+		outer := NewPreludeTypeScope("")
+		if shadow {
+			outer.Add("JSON", hm.NewScheme(nil, NonNull(StringType)))
+			outer.AddObject("Short", NewType("Short", ObjectKind))
+		}
+		_, err := block.Infer(context.Background(), outer, hm.NewSimpleFresher())
+		return err
+	}
+	require.NoError(t, check(true))
+	slot := imp.blockBindings["JSON"].slot
+	require.NotEmpty(t, slot)
+	require.NotContains(t, imp.blockBindings, key)
+	require.NoError(t, check(false))
+	require.NotContains(t, imp.blockBindings, "JSON")
+	require.Equal(t, key, imp.blockBindings[key].slot)
+	require.NoError(t, check(true))
+	require.Equal(t, slot, imp.blockBindings["JSON"].slot)
+	require.NotContains(t, imp.blockBindings, key)
+	imp.inferred = nil
+	require.ErrorContains(t, check(true), "no import config")
+	require.Nil(t, imp.blockBindings)
+}
+
 func TestUnqualifiedImportKeepsBuiltinImport(t *testing.T) {
 	lib := NewType("Lib", ObjectKind)
 	libJSON := NewType("JSON", ScalarKind)

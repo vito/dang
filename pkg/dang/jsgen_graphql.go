@@ -85,9 +85,9 @@ func (g *jsGen) schemaEnum(schema *introspection.Schema, name string) *jsDecl {
 }
 
 // gqlMutationRoot finds the import providing an unqualified Mutation.
-func gqlMutationRoot(file *jsFile) *jsGQL {
+func gqlMutationRoot(file *jsFile, name string) *jsGQL {
 	for _, imp := range file.impOrder {
-		if q := file.gql[imp]; q != nil && q.schema != nil && q.schema.Mutation() != nil {
+		if q := file.gql[imp]; q != nil && q.schema != nil && isMutationRoot(q.schema, name) {
 			return q
 		}
 	}
@@ -99,10 +99,9 @@ func gqlMutationRoot(file *jsFile) *jsGQL {
 // a GraphQL object.
 func (g *jsGen) selectsGraphQLJS(fn *jsFn, sc *jsScope, s *Select) bool {
 	if sym, ok := unwrapGrouped(s.Receiver).(*Symbol); ok {
-		if ref := g.resolve(fn, sc, sym.Name); ref.kind == refGQLNamespace {
-			if s.Field.Name == "Mutation" || gqlFieldOf(ref.gql.schema, ref.gql.schema.QueryType.Name, s.Field.Name) != nil {
-				return true
-			}
+		if ref := g.resolveSymbol(fn, sc, sym); ref.kind == refGQLNamespace {
+			schema := ref.gql.schema
+			return isMutationRoot(schema, s.Field.Name) || gqlFieldOf(schema, schema.QueryType.Name, s.Field.Name) != nil
 		}
 	}
 	return gqlChainType(s.Receiver.GetInferredType()) != nil
@@ -127,7 +126,7 @@ func gqlInputType(t hm.Type, name string) *Type {
 // of which a member is a constructor of one of its input types.
 func (g *jsGen) gqlInputNamespace(fn *jsFn, sc *jsScope, recv Node) bool {
 	sym, ok := unwrapGrouped(recv).(*Symbol)
-	return ok && g.resolve(fn, sc, sym.Name).kind == refGQLNamespace
+	return ok && g.resolveSymbol(fn, sc, sym).kind == refGQLNamespace
 }
 
 // gqlInput builds an input object as the interpreter's constructor does: a
@@ -239,7 +238,7 @@ func (g *jsGen) fragmentArgs(fn *jsFn, sc *jsScope, f *FieldSelection) (afn *jsF
 // object or an import, outside a query block.
 func (g *jsGen) gqlSelection(fn *jsFn, sc *jsScope, o *ObjectSelection) (string, bool) {
 	if sym, ok := unwrapGrouped(o.Receiver).(*Symbol); ok {
-		if ref := g.resolve(fn, sc, sym.Name); ref.kind == refGQLNamespace || ref.kind == refGQLMutation {
+		if ref := g.resolveSymbol(fn, sc, sym); ref.kind == refGQLNamespace || ref.kind == refGQLMutation {
 			return g.gqlOutsideQueryBlock(o), true
 		}
 	}

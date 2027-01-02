@@ -1,0 +1,441 @@
+import One
+
+# Delayed code sees the declaration in scope where it was written.
+let limit: Int! = 5 + 5
+
+fromType: Int! {
+  type T {
+    get: Int! { limit + 1 }
+  }
+
+  let limit = 1.5 + 1.5
+  T.get
+}
+
+assert { fromType == 11 }
+
+type Limit {
+  n: Int! = 10
+}
+
+fromConstructor: Int! {
+  let read: Int! { Limit.n }
+  type Limit {
+    n: String! = "local"
+  }
+
+  assert { Limit.n == "local" }
+  read
+}
+
+assert { fromConstructor == 10 }
+
+type Made {
+  n: Int!
+
+  new {
+    let read: Int! { Limit.n }
+    type Limit {
+      n: String! = "local"
+    }
+
+    self.n = read
+    self
+  }
+}
+
+assert { Made.n == 10 }
+
+beforeAndAfter: Int! {
+  let read: Int! { limit }
+  let first = read
+  let limit = 3
+  let later: Int! { limit }
+  first * 100 + read * 10 + later
+}
+
+assert { beforeAndAfter == 1103 }
+
+# Reads and writes share a live cell. Redeclaring the name creates another.
+live: Int! {
+  let x = 1
+  let read: Int! { x }
+  let bump: Int! {
+    x += 1
+    read
+  }
+  let a = bump
+  x = 7
+  a * 10 + read
+}
+
+assert { live == 27 }
+
+# A nullable local can start at null, not at its predecessor's value.
+nullable: Int! {
+  let x = 1
+  let read: Int! { x }
+  let x: Int
+  assert { x == null }
+  x = 3
+  read + x!
+}
+
+assert { nullable == 4 }
+
+crossWrite: String! {
+  let x = 1
+  let work: String! {
+    let change: Int! {
+      x = 2
+      x
+    }
+    let x = "S"
+    let changed = change
+    assert { changed == 2 }
+    x
+  }
+  let result = work
+  assert { x == 2 }
+  result
+}
+
+assert { crossWrite == "S" }
+
+pathWrite: Int! {
+  let xs = [1]
+  let read: Int! { xs[0]! }
+  let bump: Int! {
+    xs[0] = read + 1
+    read
+  }
+  let xs = [7]
+  bump * 10 + xs[0]!
+}
+
+assert { pathWrite == 27 }
+
+successive: String! {
+  let order = ""
+  let n = {
+    order += "a"
+    1
+  }
+  let first: Int! { n }
+  let n = {
+    order += "b"
+    n + 1
+  }
+  let second: Int! { n }
+  let n = n + 1
+  "${order}:${first}/${second}/${n}"
+}
+
+assert { successive == "ab:1/2/3" }
+
+count(i: Int!): Int! { 40 }
+
+recur: Int! {
+  let count(i: Int!): Int! {
+    if (i == 0) { 0 } else { 1 + count(i - 1) }
+  }
+  let run: Int! { count(3) }
+  let count = "done"
+  run
+}
+
+assert { recur == 3 }
+
+# Each recursive invocation owns its locals. Reading a capture doesn't
+# prevent recursion, nor does a write to an unrelated same-name local.
+recursiveLocals: Int! {
+  let x = 2
+  let sum(n: Int!): Int! {
+    let x = x + n
+    x += 1
+    if (n == 0) { x } else { sum(n - 1) + x }
+  }
+  sum(2)
+}
+
+assert { recursiveLocals == 12 }
+
+perIteration: [Int!]! {
+  [1, 2, 3].map { i =>
+    let n = i
+    let read: Int! { n }
+    n += 10
+    let n = 0
+    read
+  }
+}
+
+assert { perIteration == [11, 12, 13] }
+
+# Keep callbacks past the end of their iterations and call them out of order.
+type Kept {
+  &add(x: Int!): Int! = { x => x }
+}
+
+kept: [Kept!]! {
+  [1, 2].map { i =>
+    let n = i
+    let add(x: Int!): Int! { n + x }
+    let n = "different cell"
+    Kept(add: &add)
+  }
+}
+
+let callbacks = kept
+assert { callbacks[1]!.add(10) == 12 }
+assert { callbacks[0]!.add(20) == 21 }
+
+label(n: Int!): String! { "outer" }
+
+changed(n: Int!): String! { "changed" }
+
+type Basic {
+  label(n: Int!): String! { "basic" }
+}
+
+type Fancy {
+  label(n: Int!): String! { "fancy" }
+}
+
+let labels = Basic
+
+use(&f(n: Int!): String!): String! { f(1) }
+
+refs: String! {
+  let direct: String! { use(f: &label) }
+  let bound: String! { use(f: &labels.label) }
+  let alias: String! {
+    let receiver = labels
+    use(f: &receiver.label)
+  }
+  let label(n: Int!): String! { "local" }
+  let labels = Fancy
+  direct + bound + alias
+}
+
+assert { refs == "outerbasicbasic" }
+
+replace(when: Int!): String! {
+  let label(n: Int!): String! { "zero" }
+  let first: String! { label(1) }
+  let set: String! {
+    label = &changed
+    "ran"
+  }
+  if (when == 0) { set }
+  let label(n: Int!): String! { "one" }
+  let middle: String! { label(1) }
+  if (when == 1) { set }
+  let label(n: Int!): String! { "two" }
+  if (when == 2) { set }
+  first + middle + label(1)
+}
+
+assert { replace(0) == "changedonetwo" }
+assert { replace(1) == "changedonetwo" }
+assert { replace(2) == "changedonetwo" }
+
+# The signature used for recursion is the local generic function's.
+generic: String! {
+  let count[a](n: Int!, x: a): a {
+    if (n == 0) { x } else { count(n - 1, x) }
+  }
+  count(3, "yes") + toString(count(2, 7))
+}
+
+assert { generic == "yes7" }
+
+builtin: String! {
+  let encode: String! { JSON.encode(11) }
+  let JSON = Fancy
+  encode
+}
+
+assert { builtin == "11" }
+
+# A repeated block import keeps the first unqualified binding, including
+# a replacement. Neither the module nor a fresh invocation sees that write.
+replacement: String! { "changed" }
+
+reimport: String! {
+  import One
+  let read: String! { greet }
+  let initial = read
+  greet = &replacement
+  import One
+  let direct = greet
+  let nested = {
+    import One
+    greet
+  }
+  initial + read + direct + One.greet + nested
+}
+
+assert { reimport == "onechangedchangedoneone" }
+assert { reimport == "onechangedchangedoneone" }
+
+# The cell holds a constructor already on the first call, before any
+# other reference has had a chance to label the shared factory.
+factoryLabel: String! {
+  import One
+  let labels = toString(&One.Box) + ":" + toString(&Box)
+  let saved = &Box
+  Box = &One.doubled
+  assert { toString(&saved) == "constructor:Box" }
+  assert { saved(7.0).half == 3.5 }
+  labels
+}
+
+assert { factoryLabel == "constructor:Box:constructor:Box" }
+assert { factoryLabel == "constructor:Box:constructor:Box" }
+
+# Both the original constructor and its replacement need the type
+# arguments of each call through the writable import.
+factory: String! {
+  import One
+  let before = "${Box(7).half}/${Box(7.0).half}"
+  Box = &One.doubled
+  let after = "${Box(7).half}/${Box(7.0).half}"
+  Box = &One.Box
+  "${before}:${after}:${Box(7.0).half}"
+}
+
+assert { factory == "3/3.5:7/7.0:3.5" }
+
+# With no expected type the name still resolves to the imported enum,
+# even if an outer or later declaration has the same spelling.
+let CHECKBOX = 7
+
+fromEnum: String! {
+  import HTML
+  let read: InputType! {
+    let t = CHECKBOX
+    t
+  }
+  let CHECKBOX = "local"
+  toString(read) + CHECKBOX
+}
+
+assert { fromEnum == "CHECKBOXlocal" }
+assert { CHECKBOX == 7 }
+
+mutableEnum: String! {
+  import Enums
+  let read: String! { toString(NONE) }
+  let initial = read
+  NONE = Enums.InputMode.EMAIL
+  import Enums
+  let NONE = 1
+  initial + read + toString(NONE)
+}
+
+assert { mutableEnum == "NONEEMAIL1" }
+
+# In a nested block the same import gets fresh bindings, even for the
+# unqualified values of a type already in scope.
+nestedEnum: String! {
+  import HTML
+  let read: String! { toString(CHECKBOX) }
+  let inner = {
+    import HTML
+    CHECKBOX = HTML.InputType.EMAIL
+    import HTML
+    toString(CHECKBOX)
+  }
+  inner + read
+}
+
+assert { nestedEnum == "EMAILCHECKBOX" }
+
+# With distinct modules, both the type and the bare value belong to
+# the inner provider. Infer the value without a contextual enum hint.
+nestedProvider: Boolean! {
+  import Enums
+  let inner = {
+    import HTML
+    let t = DATETIME_LOCAL
+    let typed: InputType! = t
+    typed == HTML.InputType.DATETIME_LOCAL
+  }
+  let t = DATETIME_LOCAL
+  inner and t == Enums.InputType.DATETIME_LOCAL
+}
+
+assert { nestedProvider }
+
+# A value-only shadow hides the builtin namespace from the nested
+# import, but the builtin's statics still belong to its type.
+format: String! {
+  let JSON = "json"
+  import One
+  assert { JSON == "json" }
+  let inner = {
+    import One
+    let t = JSON
+    let u: Format! = t
+    assert { u == One.Format.JSON }
+    let read: String! { toString(JSON) }
+    JSON = One.Format.XML
+    import One
+    toString(u) + read + toString(JSON)
+  }
+  inner + JSON
+}
+
+assert { format == "JSONXMLXMLjson" }
+assert { format == "JSONXMLXMLjson" }
+
+# Without a shadow JSON remains the builtin. A contextual enum value
+# is a literal, independent of an import cell.
+let contextual: One.Format! = JSON
+assert { contextual == One.Format.JSON }
+assert { JSON.encode(42) == "42" }
+
+statics: String! {
+  let JSON = 1
+  let result = {
+    import Two
+    JSON.encode(42) + Two.JSON.encode(42)
+  }
+  result + toString(JSON)
+}
+
+assert { statics == "42shadowed1" }
+
+# A later conflict doesn't change a captured value. Two enums with
+# the same type name can still supply distinct bare members.
+beforeConflict: String! {
+  import Enums
+  import HTML
+  let read: String! { toString(CHECKBOX) }
+  import Clash
+  read + toString(HTML.InputType.CHECKBOX) + toString(Enums.InputType.TEXT)
+}
+
+assert { beforeConflict == "CHECKBOXCHECKBOXTEXT" }
+
+# Bare and qualified spreads evaluate their arguments in the same
+# declaration scope, not the caller's, even after another import.
+importedFragment(count: Int!): [Int!]! {
+  import Two
+  let read: Int! { Post.{{...Short}}.excerpt }
+  let qualified(Two: Int!): Int! { Post.{{...Two.Short}}.excerpt }
+  let first = read
+  import Two
+  let nested = {
+    let count = "caller"
+    import Two
+    Post.{{...Short}}.excerpt
+  }
+  [first, read, Post.{{...Two.Short}}.excerpt, nested, qualified(count), count]
+}
+
+assert { importedFragment(1) == [42, 42, 42, 42, 42, 1] }
+assert { importedFragment(2) == [42, 42, 42, 42, 42, 2] }
+
+print("lexical locals passed")

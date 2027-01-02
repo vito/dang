@@ -711,6 +711,9 @@ func (f *FunctionBase) inferFunctionType(ctx context.Context, env hm.Env, fresh 
 		return nil, fmt.Errorf("%s.Infer body: %w", contextName, err)
 	}
 	exitNarrowBody(bodyCtx, effFr)
+	if err := effFr.checkLocalRecursion(); err != nil {
+		return nil, err
+	}
 
 	var results returnHandoffs
 	inferredRet, err = inferReturnTypeWithEarlyReturns(newEnv, f.Body, inferredRet, definedRet, returnTarget, &results)
@@ -1192,12 +1195,10 @@ func (r *Reassignment) compoundSymbol() string {
 // So are those of a GraphQL.Query or a GraphQL.Mutation, which describe one
 // request together: written to, one would no longer say what is sent.
 func (r *Reassignment) checkReadOnlyFieldWrite() error {
-	switch r.Target.(type) {
-	case *Select, *Index:
-	default:
-		return nil
-	}
 	for node, more := Node(r.Target), true; more; node, more = pathParent(node) {
+		if fixedGraphQLBinding(pathLink(node)) {
+			return NewInferError(fmt.Errorf("cannot assign to %s: GraphQL imports and root fields are read-only; bind the namespace to a local instead", Format(r.Target)), r)
+		}
 		sel, isSel := pathLink(node).(*Select)
 		if !isSel {
 			continue
@@ -1366,7 +1367,7 @@ func (r *Reassignment) Eval(ctx context.Context, scope ValueScope) (Value, error
 		switch target := r.Target.(type) {
 		case *Symbol:
 			// Simple variable assignment: x = value or x += value
-			return r.evalVariableAssignment(ctx, scope, target.Name, value)
+			return r.evalVariableAssignment(ctx, scope, target, value)
 
 		case *Select, *Index:
 			// Path assignment: obj.field = value, xs[i].field += value, ...
@@ -1378,12 +1379,13 @@ func (r *Reassignment) Eval(ctx context.Context, scope ValueScope) (Value, error
 	})
 }
 
-func (r *Reassignment) evalVariableAssignment(ctx context.Context, scope ValueScope, varName string, value Value) (Value, error) {
+func (r *Reassignment) evalVariableAssignment(ctx context.Context, scope ValueScope, target *Symbol, value Value) (Value, error) {
+	varName := target.slot()
 	switch r.Modifier {
 	case "=":
 		// Simple assignment: x = value
 		if !scope.Has(varName) {
-			return nil, fmt.Errorf("Reassignment.Eval: variable %q not found", varName)
+			return nil, fmt.Errorf("Reassignment.Eval: variable %q not found", target.Name)
 		}
 		scope.Update(varName, value)
 		return value, nil
@@ -1394,10 +1396,10 @@ func (r *Reassignment) evalVariableAssignment(ctx context.Context, scope ValueSc
 			return nil, err
 		}
 		if !found {
-			return nil, fmt.Errorf("Reassignment.Eval: variable %q not found", varName)
+			return nil, fmt.Errorf("Reassignment.Eval: variable %q not found", target.Name)
 		}
 
-		newValue, err := r.combine(currentValue, value, varName)
+		newValue, err := r.combine(currentValue, value, target.Name)
 		if err != nil {
 			return nil, err
 		}
@@ -1458,13 +1460,13 @@ func (r *Reassignment) evalPathAssignment(ctx context.Context, scope ValueScope,
 			return nil, fmt.Errorf("'self' is not available in this context")
 		}
 	} else {
-		rootSymbolName = p.root.(*Symbol).Name
+		rootSymbolName = p.root.(*Symbol).slot()
 		rootObj, found, err = scope.Lookup(ctx, rootSymbolName)
 		if err != nil {
 			return nil, err
 		}
 		if !found {
-			return nil, fmt.Errorf("object %q not found", rootSymbolName)
+			return nil, fmt.Errorf("object %q not found", p.root.(*Symbol).Name)
 		}
 	}
 
@@ -2278,14 +2280,20 @@ type ImportDecl struct {
 	Name *Symbol // The import name (e.g., "Dagger", "Test")
 	Loc  *SourceLocation
 
-	client   graphql.Client
-	schema   *introspection.Schema
-	inferred TypeScope
+	client        graphql.Client
+	schema        *introspection.Schema
+	inferred      TypeScope
+	namespaceSlot string // private runtime namespace for operations and spreads
 
 	// dangMod is set for native Dang module imports (config.DangModuleDir).
 	// It carries the compiled module reused at Eval, mirroring how client/schema
 	// are stashed for GraphQL imports.
 	dangMod *dangModule
+
+	// Only sequential imports have a plan. The declaration ID is stable
+	// across inference passes; the installed names are not.
+	blockID       uint64
+	blockBindings map[string]blockImportBinding
 
 	// unbound is set when the native module failed its check: the public
 	// names it declares, which the import would have bound unqualified, for
@@ -2499,6 +2507,7 @@ func (i *ImportDecl) GetSourceLocation() *SourceLocation { return i.Loc }
 var _ hm.Inferer = &ImportDecl{}
 
 func (i *ImportDecl) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.Type, error) {
+	i.blockBindings = nil
 	return WithInferErrorHandling(i, func() (hm.Type, error) {
 		// Resolve i.inferred to the shared module for this import in ctx. The
 		// build-wide caches ensure every ImportDecl resolving to the same
@@ -2568,6 +2577,12 @@ func (i *ImportDecl) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (h
 
 		if typeScope, ok := env.(TypeScope); ok {
 			installImportedTypeScope(typeScope, i.Name.Name, i.inferred, locallyDeclared(ctx))
+			i.namespaceSlot = registerNamespaceSlot(typeScope, i.Name.Name, i.namespaceSlot)
+			if blockImportDecl(typeScope) == i {
+				if err := i.planBlockImport(envFrame(env)); err != nil {
+					return nil, err
+				}
+			}
 		}
 
 		return NonNull(i.inferred), nil
@@ -2586,7 +2601,9 @@ func (i *ImportDecl) Eval(ctx context.Context, scope ValueScope) (Value, error) 
 		if err != nil {
 			return nil, err
 		}
-		installImportedValueScope(scope, i.Name.Name, importValueScope, locallyDeclared(ctx))
+		if err := i.installValues(scope, importValueScope, locallyDeclared(ctx)); err != nil {
+			return nil, err
+		}
 		return importValueScope, nil
 	}
 
@@ -2604,7 +2621,9 @@ func (i *ImportDecl) Eval(ctx context.Context, scope ValueScope) (Value, error) 
 	}
 	importValueScope := ValueScopeFromSchema(i.inferred, client, schema)
 
-	installImportedValueScope(scope, i.Name.Name, importValueScope, locallyDeclared(ctx))
+	if err := i.installValues(scope, importValueScope, locallyDeclared(ctx)); err != nil {
+		return nil, err
+	}
 
 	return importValueScope, nil
 }
