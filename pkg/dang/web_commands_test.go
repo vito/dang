@@ -10,6 +10,12 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+const viewCommandStatic = `type T { self {
+  write: String! emits Cmd[Int!]! { emit saveItem("k", "v").discard; "ok" }
+  wrap: String! { write }
+  s: String! = wrap
+} }`
+
 // Check each variation against the same cached standard library. Include a
 // real stopped call in the graph even for the positive cases: a whole-module
 // veto would reject them, a shortcut based on the view's own row misses all
@@ -21,11 +27,20 @@ let write: String! emits Cmd[Int!]! { emit saveItem("key", "value").discard; "se
 let wrap: String! { write }
 `
 	const (
-		widget  = `type Widgets { div: View[Int!]! { text(wrap) } }`
-		mark    = `scalar Mark { new(raw: String!) { write } }`
-		label   = `let label(s: String! = wrap): String! { s }`
-		ctor    = `type Label { s: String! = wrap }`
-		both    = `let both(&a: String!, &b: String!): String! { a + b }`
+		widget = `type Widgets { div: View[Int!]! { text(wrap) } }`
+		mark   = `scalar Mark { new(raw: String!) { write } }`
+		label  = `let label(s: String! = wrap): String! { s }`
+		ctor   = `type Label { s: String! = wrap }`
+		both   = `let both(&a: String!, &b: String!): String! { a + b }`
+		opt    = `let opt(&f: String! = null): String! { f ?? "ok" }`
+		pane   = `interface Pane implements View[Int!] {
+  render: String!
+  map[b](&f(msg: Int!): b): View[b]!
+}
+type Leaf { render: String! { write }; map[b](&f(msg: Int!): b): View[b]! { div } }`
+		show    = `let show(&a: String!, &b: String! = { a }): String! { b }`
+		apply   = label + "\n" + `let apply(&f(s: String!): String!): String! { f("ok") }`
+		decode  = `let decode(s: String!): Int! { wrap.length }`
 		foreign = `import JS
 @js(module: "./format.mjs", pure: true)
 `
@@ -34,6 +49,44 @@ let wrap: String! { write }
 	)
 	ctx := WithStdModuleCache(ContextWithTarget(context.Background(), TargetWeb), &sync.Map{})
 	for _, tc := range []struct{ name, decl, view, want string }{
+		{"optional", opt, `text(opt { write })`, loss},
+		{"optional ref", opt, `text(opt(f: &wrap))`, loss},
+		{"optional omitted", opt, `text(opt)`, ""},
+		{"optional handled", opt, `text(opt { write } handle { c: Cmd! => null })`, ""},
+		{"nullable field", `type Config { &title: String! = null }`, `text(Config { wrap }.title ?? "ok")`, unknown},
+		{"nullable local", "", `let f = if (true) { &wrap } else { null }; text(f ?? "ok")`, unknown},
+		{"nullable index", "", `let fs = [&wrap, null]; text(fs[0] ?? "ok")`, unknown},
+		{"structural view", pane, `let x: Pane! = Leaf; x`, "Leaf.render → write"},
+		{"structural slot", strings.Replace(pane, `render: String! { write }`, `&render: String! = { wrap }`, 1), `let x: Pane! = Leaf; x`, unknown},
+		{"structural render", pane, `let x: Pane! = Leaf; let y: View[Int!]! = x; text(y.render)`, "Leaf.render → write"},
+		{"structural child", `interface Child implements Component[Int!] {
+  view: View[Int!]!
+  update(msg: Int!): Component[Int!]! emits Cmd[Int!]!
+}
+type Leaf { update(msg: Int!): Component[Int!]! emits Cmd[Int!]! { raise "no update" }; view: View[Int!]! { text(write) } }`, `let x: Child! = Leaf; embedView(x) { n => n }`, "Leaf.view → write"},
+		{"other shape", `interface Label { render: String! }
+type Leaf { render: String! { write } }`, `text("ok")`, ""},
+		{"decoded", label, `let x: Decoded! = JSON.decode("null"); text(label(x))`, loss},
+		{"decoded default", `let accept(data: Decoded! = JSON.decode(wrap)): String! { "ok" }`, `let x: Decoded! = JSON.decode("null"); text(accept(x))`, loss},
+		{"decoded constructor", ctor, `let x: Decoded! = JSON.decode("null"); text(Label(x).s)`, loss},
+		{"decoded nullable field", `type Label { s: String = wrap }`, `let x: Decoded! = JSON.decode("null"); text(Label(s: x).s ?? "ok")`, ""},
+		{"nullable override", `type Label { s: String = wrap }`, `text(Label(null).s ?? "ok")`, ""},
+		{"nullable omitted", `type Label { s: String = wrap }`, `text(Label.s ?? "ok")`, loss},
+		{"explicit new null", `type Label { s: String!; new(t: String! = wrap) { s = t; self } }`, `text(Label(null).s)`, loss},
+		{"lazy app", `let initial = wrap`, `text(initial)`, loss},
+		{"eager static", viewCommandStatic, `text(T.s)`, ""},
+		{"local static", "", viewCommandStatic + `; text("ok")`, "T statics → wrap → T.write"},
+		{"map stores", decode, `let m = ["a": &decode]; let n = m.with("b", &decode); input(onInput: n["b"]!)`, ""},
+		{"map eager key", decode, `let m = ["a": &decode]; let n = m.with(wrap, &decode); input(onInput: n["b"]!)`, loss},
+		{"via reference", apply, `text(apply(f: &label))`, ""},
+		{"via relay", apply + "\n" + `let relay(&g(s: String!): String!): String! { apply(f: &g) }`, `text(relay(g: &label))`, ""},
+		{"via nullable", label + "\n" + `let twice(&f(s: String): String!): String! { f("ok") + f(null) }`, `text(twice(f: &label))`, loss},
+		{"via nullable first", label + "\n" + `let twice(&f(s: String): String!): String! { f(null) + f("ok") }`, `text(twice(f: &label))`, loss},
+		{"override first", show, `text(show(a: &wrap) { "ok" } + show(a: { "ok" }))`, ""},
+		{"override last", show, `text(show(a: { "ok" }) + show(a: &wrap) { "ok" })`, ""},
+		{"use default", show, `text(show(a: { "ok" }) { "ok" } + show(a: &wrap))`, loss},
+		{"prelude", "", `text(URL("https://example.com").host ?? "ok")`, ""},
+		{"prelude implicit", "", `let u: URL! = "https://example.com"; text(u.host ?? "ok")`, ""},
 		{"earlier", widget, `let HTML = Widgets; let helper: View[Int!]! { (HTML).div }; helper`, loss},
 		{"later", widget, `let helper: View[Int!]! { (HTML).div }; let HTML = Widgets; helper`, ""},
 		{"explicit", mark, `text(Mark("hi"))`, "Mark.new → write"},
@@ -102,6 +155,54 @@ let write: String! emits Cmd[Int!]! { emit saveItem("k", "v").discard; "ok" }
 		} else {
 			require.NoError(t, err)
 		}
+	}
+}
+
+func TestAppViewCommandLoad(t *testing.T) {
+	ctx := WithStdModuleCache(ContextWithTarget(context.Background(), TargetWeb), &sync.Map{})
+	const writer = `import Web
+let write: String! emits Cmd[Int!]! { emit saveItem("k", "v").discard; "lost" }
+`
+	for _, tc := range []struct {
+		name, imports, view, init string
+		loss                      bool
+	}{
+		{"read", "", `import Lib; text(Lib.initial)`, `pub initial = write`, true},
+		{"other", "", `import Lib; text(Lib.safe)`, `pub initial = write`, true},
+		{"eager", "import Lib\n", `text(Lib.initial)`, `pub initial = write`, false},
+		{"again", "import Lib\n", `import Lib; text(Lib.initial)`, `pub initial = write`, false},
+		{"dependency", "", `import Outer; text("ok")`, `pub initial = write`, true},
+		{"transitive", "import Outer\n", `import Lib; text(initial)`, `pub initial = write`, false},
+		{"static", "", `import Lib; text("ok")`, viewCommandStatic, true},
+		{"static eager", "import Lib\n", `text(T.s)`, viewCommandStatic, false},
+		{"unused", "", `import Lib; text(Lib.safe)`, `pub initial: String! { write }`, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root := writeFiles(t, map[string]string{
+				"lib/main.dang":   writer + tc.init + "\npub safe = \"ok\"\n",
+				"outer/main.dang": "import Lib\n",
+				"outer/dang.toml": "[imports.Lib]\npath = \"../lib\"\n",
+				"app/dang.toml":   "[imports.Lib]\npath = \"../lib\"\n[imports.Outer]\npath = \"../outer\"\n",
+				"app/main.dang":   tc.imports + strings.Replace(profileApp, `text("ok")`, tc.view, 1),
+			})
+			dir := filepath.Join(root, "app")
+			check := func(err error) {
+				t.Helper()
+				if tc.loss {
+					require.ErrorContains(t, err, "→ import ")
+					require.ErrorContains(t, err, "write: Web commands")
+				} else {
+					require.NoError(t, err)
+				}
+			}
+			m, err := LoadDir(ctx, dir, LoadOptions{Checked: (*CheckedModule).CheckWebApp})
+			if m != nil {
+				defer m.Close()
+			}
+			check(err)
+			_, err = CompileJS(ctx, dir, JSOptions{Checked: (*CheckedModule).CheckWebApp})
+			check(err)
+		})
 	}
 }
 

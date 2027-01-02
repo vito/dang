@@ -579,11 +579,8 @@ func (s *FieldDecl) DeclareSignature(ctx context.Context, env hm.Env, fresh hm.F
 }
 
 func (s *FieldDecl) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.Type, error) {
-	if p := profileOf(ctx); p != nil && s.Value != nil && !inParamDecl(ctx) {
-		frame := envFrame(env)
-		if t, _ := frame.(*Type); bodyFrame(ctx) == nil || t != nil && t.IsMeta() {
-			p.commands.initializer(s, frame)
-		}
+	if p := profileOf(ctx); p != nil && s.Value != nil && !inParamDecl(ctx) && bodyFrame(ctx) == nil {
+		p.commands.initializer(s, envFrame(env))
 	}
 	var err error
 

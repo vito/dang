@@ -3,6 +3,7 @@ package dang
 import (
 	"fmt"
 	"maps"
+	"slices"
 
 	"github.com/vito/dang/v2/pkg/hm"
 )
@@ -20,6 +21,7 @@ type commandRoute struct {
 type viewFacts struct {
 	imports      []*dangModule
 	routes       map[Node]commandRoute
+	auto         map[Node]*hm.FunctionType
 	bindings     map[*Symbol]viewBinding
 	reads        map[*FieldSelection]*Symbol
 	initializers map[effTarget]*FieldDecl
@@ -28,6 +30,7 @@ type viewFacts struct {
 func (p *appProfile) resetRoute(n Node) {
 	if p != nil {
 		delete(p.commands.routes, n)
+		delete(p.commands.auto, n)
 	}
 }
 
@@ -68,10 +71,11 @@ func (v *viewFacts) initializer(d *FieldDecl, frame TypeScope) {
 	setIn(&v.initializers, effTarget{frame, d.Name.Name}, d)
 }
 
-// Invocation graph, local to one checked application. A body becomes live
-// once. A call of a formal activates its actuals (possibly other formals),
-// including at calls found later. These two monotone sets solve recursive
-// groups together, without assuming that passing a block invokes it.
+// Invocation graph, local to one checked application. Analyze a body once
+// per syntactic call site, not per call stack. This keeps defaults local
+// to calls using them, and still bounds the work for recursive groups.
+// For each formal, join its actuals with its invocations in either order:
+// a reference may itself be another formal or have defaults of its own.
 type viewCommands struct {
 	viewFacts
 	funcs         map[*Effect]*FunctionBase
@@ -80,15 +84,31 @@ type viewCommands struct {
 	scalarCalls   map[*hm.FunctionType]*NewConstructorDecl
 	written       map[effTarget]bool
 	locals        map[localBinding]bool
-	live          map[Node]bool
+	loaded        map[*dangModule]bool
+	live          map[viewSite]bool
 	queue         []viewBody
-	demand        map[*Effect]bool
-	waiting       map[*Effect][]viewBody
+	demand        map[viewParam][]*FunCall
+	waiting       map[viewParam][]viewBody
 	loss, unknown error
 }
 
-type viewBody struct {
+type viewWalk struct {
+	*viewCommands
+	site *FunCall // call whose parameters are in scope; nil for implicit calls
+}
+
+type viewParam struct {
+	effect *Effect
+	site   *FunCall
+}
+
+type viewSite struct {
 	node Node
+	site *FunCall
+}
+
+type viewBody struct {
+	viewSite
 	path string
 }
 
@@ -96,9 +116,9 @@ func (p *appProfile) checkViewCommands(files []*FileBlock) error {
 	// No possible loss anywhere in the linked Dang code? In particular an
 	// open invocation by itself isn't evidence of a stopped command. Check
 	// this on the entire application, never just the library defining a slot.
-	modules := []*appProfile{p}
+	all := append([]*FileBlock{PreludeFile()}, files...)
+	modules := []*appProfile{p, preludeProfile}
 	seen := map[*dangModule]bool{}
-	all := append([]*FileBlock(nil), files...)
 	for i := 0; i < len(modules); i++ {
 		for _, m := range modules[i].commands.imports {
 			if !seen[m] {
@@ -121,31 +141,41 @@ func (p *appProfile) checkViewCommands(files []*FileBlock) error {
 	}
 	v := &viewCommands{
 		viewFacts: viewFacts{
-			routes:       map[Node]commandRoute{},
-			bindings:     map[*Symbol]viewBinding{},
-			reads:        map[*FieldSelection]*Symbol{},
-			initializers: map[effTarget]*FieldDecl{},
+			routes:   map[Node]commandRoute{},
+			bindings: map[*Symbol]viewBinding{},
+			reads:    map[*FieldSelection]*Symbol{},
+			auto:     map[Node]*hm.FunctionType{},
+			// Only the app directory has lazy top-level bindings. Imported
+			// modules run to completion at the import, not at an export read.
+			initializers: p.commands.initializers,
 		},
+		loaded:      map[*dangModule]bool{},
 		funcs:       map[*Effect]*FunctionBase{},
 		ctors:       map[*Effect]*ObjectDecl{},
 		scalars:     map[*Type]*NewConstructorDecl{},
 		scalarCalls: map[*hm.FunctionType]*NewConstructorDecl{},
 		written:     map[effTarget]bool{},
 		locals:      map[localBinding]bool{},
-		live:        map[Node]bool{},
-		demand:      map[*Effect]bool{},
-		waiting:     map[*Effect][]viewBody{},
+		live:        map[viewSite]bool{},
+		demand:      map[viewParam][]*FunCall{},
+		waiting:     map[viewParam][]viewBody{},
 	}
 	for _, m := range modules {
 		maps.Copy(v.routes, m.commands.routes)
 		maps.Copy(v.bindings, m.commands.bindings)
 		maps.Copy(v.reads, m.commands.reads)
-		maps.Copy(v.initializers, m.commands.initializers)
+		maps.Copy(v.auto, m.commands.auto)
 	}
+	v.eagerImports(files)
 	var roots []*ObjectDecl
+	var structural []*Type
 	for _, file := range all {
 		file.Walk(func(n Node) bool {
 			switch d := n.(type) {
+			case *InterfaceDecl:
+				if t := d.Inferred; t != nil && t.isStructural() && len(t.interfaceSupers()) != 0 {
+					structural = append(structural, t)
+				}
 			case *ObjectDecl:
 				if d.ctorFn != nil && d.ctorFn.effects != nil {
 					e := d.ctorFn.effects.latent
@@ -180,17 +210,35 @@ func (p *appProfile) checkViewCommands(files []*FileBlock) error {
 			return true
 		})
 	}
+	w := viewWalk{viewCommands: v}
 	for _, d := range roots {
-		v.roots(d)
+		w.roots(d, structural)
 	}
 	for i := 0; i < len(v.queue) && v.loss == nil; i++ {
 		body := v.queue[i]
-		body.node.Walk(func(n Node) bool { return v.visit(n, body.path) })
+		w.site = body.site
+		body.node.Walk(func(n Node) bool { return w.visit(n, body.path) })
 	}
 	if v.loss != nil {
 		return v.loss
 	}
 	return v.unknown
+}
+
+// evaluateDirectory loads each file's imports (and their imports) before
+// any app initializer can start a view. An import in a block, on the other
+// hand, may be the first use of its module, even if it reads no exports.
+func (v *viewCommands) eagerImports(files []*FileBlock) {
+	for _, file := range files {
+		for _, form := range file.Forms {
+			if imp, ok := form.(*ImportDecl); ok {
+				if m := imp.dangMod; m != nil && !v.loaded[m] {
+					v.loaded[m] = true
+					v.eagerImports(m.blocks)
+				}
+			}
+		}
+	}
 }
 
 func isStdHTMLView(t *Type) bool {
@@ -201,10 +249,18 @@ func isStdHTMLView(t *Type) bool {
 
 // The host enters these through the corresponding std interfaces. A
 // component may be a child or a later state, not just start's argument.
-func (v *viewCommands) roots(d *ObjectDecl) {
+func (v viewWalk) roots(d *ObjectDecl, structural []*Type) {
 	t := d.Inferred.Origin()
+	q := t.interfaceSupers()
+	// Component and View are nominal, but a non-generic specialization
+	// of either accepts a value by shape without an implements clause.
+	for _, iface := range structural {
+		if satisfies(t, iface) {
+			q = append(q, iface)
+		}
+	}
 	seen := map[*Type]bool{}
-	for q := t.interfaceSupers(); len(q) > 0; {
+	for len(q) > 0 {
 		x := q[0].Origin()
 		q = q[1:]
 		if seen[x] {
@@ -233,20 +289,21 @@ func (v *viewCommands) roots(d *ObjectDecl) {
 	}
 }
 
-func (v *viewCommands) unsure(n Node, path, why string) {
+func (v viewWalk) unsure(n Node, path, why string) {
 	if v.unknown == nil {
 		v.unknown = NewInferError(fmt.Errorf("cannot verify that %s handles Web commands: %s", path, why), n)
 	}
 }
 
-func (v *viewCommands) add(n Node, path string) {
-	if n != nil && !v.live[n] {
-		v.live[n] = true
-		v.queue = append(v.queue, viewBody{n, path})
+func (v viewWalk) add(n Node, path string) {
+	key := viewSite{n, v.site}
+	if n != nil && !v.live[key] {
+		v.live[key] = true
+		v.queue = append(v.queue, viewBody{key, path})
 	}
 }
 
-func (v *viewCommands) visit(n Node, path string) bool {
+func (v viewWalk) visit(n Node, path string) bool {
 	if r, ok := v.routes[n]; ok {
 		switch r.outcome {
 		case emitStopped, emitNoFrame:
@@ -262,7 +319,17 @@ func (v *viewCommands) visit(n Node, path string) bool {
 		}
 	}
 	switch x := n.(type) {
-	case *FunDecl, *BlockArg, *NewConstructorDecl, *InterfaceDecl, *FragmentDecl:
+	case *FunDecl, *BlockArg, *NewConstructorDecl, *InterfaceDecl, *FragmentDecl, *ExtendDecl:
+		return false
+	case *ImportDecl:
+		if m := x.dangMod; m != nil && !v.loaded[m] {
+			v.loaded[m] = true
+			for _, file := range m.blocks {
+				for _, form := range file.Forms {
+					v.add(form, path+" → import "+x.Name.Name)
+				}
+			}
+		}
 		return false
 	case *ObjectDecl:
 		// Nested declarations run their statics now, not field defaults.
@@ -288,22 +355,17 @@ func (v *viewCommands) visit(n Node, path string) bool {
 	case *FunCall:
 		v.invoke(x.Fun, x.checked, x, path)
 	case *Symbol:
-		if x.AutoCall && !x.keepCallable && x.checked != nil {
-			v.invoke(x, x.checked, nil, path)
+		if ft, called := v.auto[x]; called {
+			v.invoke(x, ft, nil, path)
 		} else if d := v.initializers[v.bindings[x].slot]; d != nil {
 			v.add(d.Value, path+" → "+x.Name)
 		}
 	case *Select:
-		if x.AutoCall && !x.keepCallable && x.checked != nil {
-			v.invoke(x, x.checked, nil, path)
-		} else {
-			frame := selectionNamespace(x)
-			if d := v.initializers[effTarget{frame, x.Field.Name}]; d != nil {
-				v.add(d.Value, path+" → "+x.Field.Name)
-			}
+		if ft, called := v.auto[x]; called {
+			v.invoke(x, ft, nil, path)
 		}
 	case *Index:
-		if x.checked != nil {
+		if _, called := v.auto[x]; called {
 			v.unsure(x, path, "indexed function")
 		}
 	case *ObjectSelection:
@@ -319,7 +381,7 @@ func (v *viewCommands) visit(n Node, path string) bool {
 	return true
 }
 
-func (v *viewCommands) selection(x *ObjectSelection, fields []*FieldSelection, path string) {
+func (v viewWalk) selection(x *ObjectSelection, fields []*FieldSelection, path string) {
 	for _, field := range fields {
 		if call := field.InferredCall; call != nil {
 			v.add(call, path)
@@ -359,7 +421,7 @@ func commandCallee(n Node) Node {
 
 // Match declarations, not just the effects on their types: a join may
 // retain one arm's type and an alias can copy a replaced function.
-func (v *viewCommands) direct(e *Effect, slot effTarget, local Node) bool {
+func (v viewWalk) direct(e *Effect, slot effTarget, local Node) bool {
 	f := v.funcs[e]
 	if f == nil {
 		return false
@@ -384,7 +446,7 @@ func (v *viewCommands) direct(e *Effect, slot effTarget, local Node) bool {
 	return slot.frame != nil && f.declFrame == slot.frame && name == slot.name
 }
 
-func (v *viewCommands) scalarCall(scheme *hm.Scheme, path string) bool {
+func (v viewWalk) scalarCall(scheme *hm.Scheme, path string) bool {
 	if scheme != nil {
 		t, _ := scheme.Type()
 		if ctor := v.scalarCalls[fnTypeOf(t)]; ctor != nil {
@@ -395,7 +457,7 @@ func (v *viewCommands) scalarCall(scheme *hm.Scheme, path string) bool {
 	return false
 }
 
-func (v *viewCommands) invoke(fun Node, ft *hm.FunctionType, call *FunCall, path string) {
+func (v viewWalk) invoke(fun Node, ft *hm.FunctionType, call *FunCall, path string) {
 	n := commandCallee(fun)
 	if ft == nil {
 		v.unsure(n, path, "indirect call")
@@ -403,7 +465,8 @@ func (v *viewCommands) invoke(fun Node, ft *hm.FunctionType, call *FunCall, path
 	}
 	path += " → " + calleeNameOf(n)
 	e := effectOf(ft)
-	builtin := false
+	var def BuiltinDef
+	var builtin bool
 	switch x := n.(type) {
 	case *Symbol:
 		b := v.bindings[x]
@@ -420,7 +483,7 @@ func (v *viewCommands) invoke(fun Node, ft *hm.FunctionType, call *FunCall, path
 			v.unsure(x, path, "indirect function binding")
 			return
 		}
-		_, builtin = builtinFunctions[b.scheme]
+		def, builtin = builtinFunctions[b.scheme]
 		if e == nil && !builtin && v.scalarCall(b.scheme, path) {
 			return
 		}
@@ -449,13 +512,14 @@ func (v *viewCommands) invoke(fun Node, ft *hm.FunctionType, call *FunCall, path
 				return
 			}
 		}
-		builtin = x.builtinMethodType != nil
 		if x.staticOwner != nil {
-			_, builtin = builtinStatic(x.staticOwner, x.Field.Name)
-		} else if t := x.receiverType; t != nil && !builtin {
-			_, builtin = LookupMethod(t, x.Field.Name)
+			if d, ok := builtinStatic(x.staticOwner, x.Field.Name); ok {
+				def, builtin = *d, true
+			}
+		} else if t := x.receiverType; t != nil {
+			def, builtin = LookupMethod(t, x.Field.Name)
 			if !builtin && t.Kind == ScalarKind && t.methods[x.Field.Name] == nil {
-				_, builtin = LookupMethod(StringType, x.Field.Name)
+				def, builtin = LookupMethod(StringType, x.Field.Name)
 			}
 		}
 	default:
@@ -463,17 +527,19 @@ func (v *viewCommands) invoke(fun Node, ft *hm.FunctionType, call *FunCall, path
 		return
 	}
 	if e != nil && e.kind == effParam {
-		// We propagate a demand, not a second call signature with its
-		// own higher-order arguments.
+		// Keep the invocation's arguments for defaults, but don't try to
+		// bind a second level of callbacks in the wrong lexical scope.
 		for _, cb := range fnParams(ft) {
 			if cb != nil {
 				v.unsure(n, path, "callback passed through a function value")
+				return
 			}
 		}
-		if !v.demand[e] {
-			v.demand[e] = true
-			for _, b := range v.waiting[e] {
-				v.callback(b)
+		key := viewParam{e, v.site}
+		if !slices.Contains(v.demand[key], call) {
+			v.demand[key] = append(v.demand[key], call)
+			for _, b := range v.waiting[key] {
+				v.callback(b, call)
 			}
 		}
 		return
@@ -487,9 +553,16 @@ func (v *viewCommands) invoke(fun Node, ft *hm.FunctionType, call *FunCall, path
 			if call.BlockArg != nil {
 				v.add(call.BlockArg.BodyNode, path+" block")
 			}
-			for _, a := range call.Args {
-				if fnTypeOf(staticType(a.Value)) != nil {
-					v.callback(viewBody{a.Value, path + " callback"})
+			// Only declared callbacks run. A generic data argument can
+			// specialize to a function (Map.with, reduce's initial value).
+			for _, p := range def.ParamTypes {
+				if fnTypeOf(p.Type) == nil {
+					continue
+				}
+				for _, a := range call.Args {
+					if a.Key == p.Name {
+						v.callback(viewBody{viewSite{a.Value, v.site}, path + " callback"}, nil)
+					}
 				}
 			}
 		}
@@ -498,17 +571,22 @@ func (v *viewCommands) invoke(fun Node, ft *hm.FunctionType, call *FunCall, path
 	v.unsure(n, path, "open function value")
 }
 
-func (v *viewCommands) callback(b viewBody) {
+func (v viewWalk) callback(b viewBody, call *FunCall) {
+	// Resolve the actual in its lexical context, but keep the shape of
+	// the invocation. Forwarding &f doesn't turn f("ok") into f().
+	v.site = b.site
 	switch a := commandCallee(b.node).(type) {
 	case *BlockArg:
 		v.add(a.BodyNode, b.path)
 	case *Null:
 	default:
-		v.invoke(a, fnTypeOf(staticType(a)), nil, b.path)
+		v.invoke(a, fnTypeOf(staticType(a)), call, b.path)
 	}
 }
 
-func (v *viewCommands) function(f *FunctionBase, call *FunCall, path string) {
+func (v viewWalk) function(f *FunctionBase, call *FunCall, path string) {
+	caller := v.site
+	v.site = call
 	v.add(f.Body, path)
 	args := map[string]Node{}
 	if call != nil {
@@ -517,17 +595,43 @@ func (v *viewCommands) function(f *FunctionBase, call *FunCall, path string) {
 			v.unsure(call, path, "argument mapping")
 			return
 		}
+		// A function reference takes the slot's labels by position
+		// (relabelFn). Translate back before testing its own defaults.
+		var labels map[string]string
+		if effectOf(call.checked) != f.effects.latent {
+			rec, ok := call.checked.Arg().(*RecordType)
+			if !ok || len(rec.Fields) != len(f.Args) {
+				v.unsure(call, path, "callback argument mapping")
+				return
+			}
+			labels = map[string]string{}
+			for i, field := range rec.Fields {
+				labels[field.Key] = f.Args[i].Name.Name
+			}
+		}
 		for i, a := range call.Args {
-			args[call.getArgumentKey(a, mapping, i)] = a.Value
+			key := call.getArgumentKey(a, mapping, i)
+			if name, ok := labels[key]; ok {
+				key = name
+			}
+			args[key] = a.Value
 		}
 		if call.BlockArg != nil && f.BlockParam != nil {
 			args[f.BlockParam.Name.Name] = call.BlockArg
 		}
 	}
+	var implicit *Type
 	if d := v.ctors[f.effects.latent]; d != nil {
 		ctor := d.findNewConstructor()
 		if ctor != nil {
 			v.add(ctor.BodyBlock, path+".new")
+		} else {
+			implicit = d.Inferred
+			if call != nil {
+				if t, ok := unwrapNonNull(call.checked.ReturnType()).(*Type); ok && t.Origin() == d.Inferred.Origin() {
+					implicit = t
+				}
+			}
 		}
 		for _, form := range d.instanceForms() {
 			if field, ok := form.(*FieldDecl); ok {
@@ -559,23 +663,29 @@ func (v *viewCommands) function(f *FunctionBase, call *FunCall, path string) {
 	param := func(p *FieldDecl) {
 		name := p.Name.Name
 		a := args[name]
-		bind := func(actual Node) {
-			b := viewBody{actual, path + " " + name}
+		bind := func(actual Node, site *FunCall) {
 			q := f.effects.params[name]
-			if foreign != nil || v.demand[q] {
-				v.callback(b)
+			if q == nil && !p.IsBlockParam && p != f.BlockParam {
+				return
+			}
+			b := viewBody{viewSite{actual, site}, path + " " + name}
+			if foreign != nil {
+				v.callback(b, nil)
 			} else if q != nil {
-				v.waiting[q] = append(v.waiting[q], b)
+				key := viewParam{q, call}
+				v.waiting[key] = append(v.waiting[key], b)
+				for _, use := range v.demand[key] {
+					v.callback(b, use)
+				}
 			}
 		}
-		if a != nil && (p.IsBlockParam || p == f.BlockParam || f.effects.params[name] != nil) {
-			bind(a)
+		if a != nil {
+			bind(a, caller)
 		}
-		if p.Value != nil && !supplied(a) {
+		if p.Value != nil && !overridesDefault(a, p, implicit) {
 			v.add(p.Value, path+" default "+name)
-			if p.IsBlockParam || p == f.BlockParam || f.effects.params[name] != nil {
-				bind(p.Value)
-			}
+			// A default refers to this call's formals, not its caller's.
+			bind(p.Value, call)
 		}
 	}
 	for _, p := range f.Args {
@@ -586,9 +696,14 @@ func (v *viewCommands) function(f *FunctionBase, call *FunCall, path string) {
 	}
 }
 
-func supplied(n Node) bool {
+// A supplied null can still select a function's default. Field-derived
+// constructors instead preserve it for fields written as nullable.
+func overridesDefault(n Node, p *FieldDecl, implicit *Type) bool {
 	if n == nil {
 		return false
+	}
+	if implicit != nil && !nullTakesDefault(p, memberType(implicit, p.Name.Name)) {
+		return true
 	}
 	if _, ok := commandCallee(n).(*BlockArg); ok {
 		return true
@@ -597,10 +712,12 @@ func supplied(n Node) bool {
 	if co, ok := n.(*Coerce); ok && co.argType != nil {
 		t = co.argType
 	}
-	return t != nil && typeIsNonNull(t)
+	// Decoded! promises a wrapper, not non-null data. Materializing
+	// JSON null into a nullable argument can still hand the call null.
+	return t != nil && typeIsNonNull(t) && !isDecodedType(t)
 }
 
-func (v *viewCommands) conversion(c *Coerce, path string) {
+func (v viewWalk) conversion(c *Coerce, path string) {
 	if coerceAtRuntime(c) {
 		v.inbound(c, c.Target, path)
 		return
@@ -629,13 +746,13 @@ func commandElement(target hm.Type) *Type {
 	return nil
 }
 
-func (v *viewCommands) scalar(t *Type, path string) {
+func (v viewWalk) scalar(t *Type, path string) {
 	if ctor := v.scalars[t.Origin()]; ctor != nil {
 		v.add(ctor.BodyBlock, path+" → "+t.Named+".new")
 	}
 }
 
-func (v *viewCommands) inbound(at Node, target hm.Type, path string) {
+func (v viewWalk) inbound(at Node, target hm.Type, path string) {
 	t := commandElement(target)
 	if t != nil && (t.Kind == ScalarKind || t.Kind == EnumKind) {
 		v.scalar(t, path)

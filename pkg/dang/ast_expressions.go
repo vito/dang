@@ -1167,8 +1167,14 @@ func (site *callSite) recordCall(ft *hm.FunctionType) hm.Subs {
 // auto-call is a call too, so its result comes from an instantiated callee.
 func (site *callSite) autoCallInstantiated(ctx context.Context, env hm.Env, node Node, t hm.Type) (hm.Type, bool, error) {
 	ret, called, err := autoCallFnType(t)
+	// A nullable function calls through when present too, but doesn't
+	// record a specialization in site.checked. Keep the actual decision
+	// for the view checker without changing evaluation or reification.
 	if err != nil || !called {
 		return ret, called, err
+	}
+	if p := profileOf(ctx); p != nil {
+		setIn(&p.commands.auto, node, fnTypeOf(t))
 	}
 	if ft, ok := t.(*hm.FunctionType); ok {
 		ft = instantiateCallee(ft)
@@ -2661,6 +2667,7 @@ var _ Evaluator = (*Index)(nil)
 
 func (i *Index) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.Type, error) {
 	return WithInferErrorHandling(i, func() (hm.Type, error) {
+		profileOf(ctx).resetRoute(i)
 		// Infer the type of the receiver (should be a list)
 		receiverType, err := i.Receiver.Infer(ctx, env, fresh)
 		if err != nil {

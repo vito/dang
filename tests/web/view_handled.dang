@@ -10,6 +10,14 @@ let stopped: String! { label }
 
 let title(s: String! = stopped): String! { s }
 
+let format(&f(value: String!): String!): String! { f(value: "!") }
+
+let show(&a: String!, &b: String! = { a }): String! { b }
+
+let decode(s: String!): Int! { stopped.length }
+
+type Maybe { s: String = stopped }
+
 type Child implements Component[Int!] {
   n: Int! = 0
 
@@ -25,10 +33,16 @@ type Child implements Component[Int!] {
     let rows = [1].map { label } handle {
       c: Cmd[Int!]! => null
     }
+    let decoders = ["a": &decode].with("b", &decode)
+    let data: Decoded! = JSON.decode("null")
     div {
       [
         text(rows.join("")),
-        text(title("!")),
+        text(format(f: &title)),
+        text(show(a: &stopped) { "ok" } + show(a: { "ok" })),
+        text(Maybe(null).s ?? "safe"),
+        text(Maybe(data).s ?? "decoded"),
+        input(onInput: decoders["b"]!),
         input(onInput: { s => stopped.length }),
       ]
     }
@@ -51,6 +65,6 @@ type Parent implements Component[At!] {
 }
 
 let app = start(Parent)
-assert { app.html.contains("row!") }
+assert { app.html.contains("row!okoksafedecoded") }
 assert { app.sent.isEmpty }
 assert { app.dispatch(At(1)).sent.map { s => s.cmd.name } == ["after", "save", "after"] }
