@@ -77,6 +77,10 @@ class Node {
     const among = this.parentNode?.childNodes ?? [];
     return among[among.indexOf(this) + 1] ?? null;
   }
+  contains(n) {
+    while (n && n !== this) n = n.parentNode;
+    return !!n;
+  }
   appendChild(n) {
     return this.insertBefore(n, null);
   }

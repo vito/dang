@@ -129,6 +129,9 @@ type App implements Component[Msg!] {
         "card" => card
         "maps" => maps
         "marks" => marks
+        "amid" => amid
+        "bars" => bars
+        "bars, by no plan" => bars.map { m => m }
         "holes" => holes
         "own" => own
         "pair" => pair
@@ -136,6 +139,10 @@ type App implements Component[Msg!] {
         "moved" => moved
         "texts" => texts
         "bare" => bare
+        "ranks" => ranks
+        "ranks, by no plan" => ranks.map { m => m }
+        "handed" => handed
+        "levels" => section(id: "scene") { [levels(state.n)] }
         "thread" => ul(id: "scene") { [thread(state.n)] }
         else => div(id: "tree") { state.tree.map { n => made(n) } }
       },
@@ -176,6 +183,74 @@ type App implements Component[Msg!] {
       p(state.title, id: "after", class: state.cls, title: state.title),
       button("pick", id: "pick", onClick: Pick(state.n)),
     ]}
+  }
+
+  # Rows with keys, each with an element of a page's own.
+  let ranks: View[Msg!]! {
+    let frame: [View[Msg!]!]! = if (state.open) { [Element("iframe")] } else { [] }
+    ul(id: "scene") {
+      state.items.map { i =>
+        li(key: i, id: "row-" + i) {
+          [Element("x-mark", attrs: [Attr("n", toString(state.n))]), button(i, id: "pick-" + i, onClick: Pick(i.length))] + frame
+        }
+      }
+    }
+  }
+
+  # The same in every view, but for a mark in a list, and what events send.
+  let amid: View[Msg!]! {
+    let marks: [View[Msg!]!]! = [1].map { i =>
+      div {[Element("x-mark", attrs: [Attr("n", toString(state.n))]), em("beside", id: "beside")]}
+    }
+    let early = [-state.n].map { n => button("early", id: "early", onClick: Pick(n)) }
+    let more: [View[Msg!]!]! = if (state.flag) { [i("more")] } else { [] }
+    section(id: "scene") {
+      early + marks + [
+        p("later", id: "after", title: "fixed") {[b("!")]},
+        button("pick", id: "pick", disabled: false, onClick: Pick(state.n)),
+        p {[input(id: "field", value: "held", onInput: { v => Typed(v) })]},
+        ul(id: "rows") { ["a", "b"].map { i => li(key: i, id: "row-" + i) {[b(i)]} } },
+      ] + more
+    }
+  }
+
+  # A menu with a mark, and a bar that another button comes to, the first: after
+  # the menu, or before it.
+  let bars: View[Msg!]! {
+    let new: [View[Msg!]!]! = if (state.flag) { [button("new", id: "new", onClick: Pick(3))] } else { [] }
+    let menu: View[Msg!]! = div {[
+      Element("x-mark", attrs: [Attr("n", toString(state.n))]),
+      em("beside", id: "beside"),
+      div(id: "slot") {[button("other", id: "other", onClick: Pick(4))]},
+    ]}
+    let bar: View[Msg!]! = div {[div(id: "bar") {
+      new + [
+        button("save", id: "save", onClick: Pick(1)),
+        button("delete", id: "delete", onClick: Pick(2)),
+        input(id: "field", value: "held", onInput: { v => Typed(v) }),
+      ]
+    }, ul(id: "rows") { state.items.map { i => li(key: i, id: "row-" + i) {[button(i, id: "pick-" + i, onClick: Pick(i.length))]} } }]}
+    section(id: "scene") { if (state.open) { [bar, menu] } else { [menu, bar] } }
+  }
+
+  # Buttons that come to take a click, or leave it to what they are in.
+  let handed: View[Msg!]! {
+    let one: View[Msg!]! = case (state.label) {
+      "markup" => raw("<button id=\\"one\\">one</button>")
+      else => button("one", id: "one", onClick: if (state.send) { Pick(1) } else { null })
+    }
+    section(id: "scene", onClick: Pick(9)) {[
+      Element("x-mark", attrs: [Attr("n", toString(state.n))]),
+      div {[one, button("two", id: "two", onClick: if (state.flag) { Pick(2) } else { null })]},
+    ]}
+  }
+
+  # One in each of n elements in one another, with what is the same after it.
+  let levels(n: Int!): View[Msg!]! {
+    let inner: [View[Msg!]!]! = if (n > 0) { [levels(n - 1)] } else { [] }
+    div {
+      [Element("x-mark", attrs: [Attr("n", state.title)]) :: View[Msg!]!] + inner + [em("after", class: "after", title: "fixed")]
+    }
   }
 
   # Anything, where an element of a plan holds it.
@@ -327,12 +402,23 @@ after(async () => {
 const inPage = () => {
   // It says what is written to it, to whatever a test has heard be.
   window.heard = () => {};
+  window.parted = () => {}; // And that it went.
   customElements.define("x-mark", class extends HTMLElement {
     static observedAttributes = ["n"];
+    disconnectedCallback() {
+      parted(this);
+    }
     attributeChangedCallback(name, was, is) {
       if (this.isConnected && was !== is) heard(this, is);
     }
   });
+  // What the commands saved, each time they did.
+  window.saved = [];
+  const { setItem } = Storage.prototype;
+  Storage.prototype.setItem = function (key, value) {
+    saved.push(value);
+    setItem.call(this, key, value);
+  };
   window.version = () => Number(document.querySelector("#app > *").dataset.version);
   window.until = async (n) => {
     for (const end = Date.now() + 20_000; version() < n; await new Promise((r) => setTimeout(r, 0))) {
@@ -674,6 +760,625 @@ for (const name of (process.env.BROWSERS ?? "chromium,firefox,webkit").split(","
             assert.deepEqual(page.errors, []);
           });
         }
+
+        // Rows that are to change places, and may not be where they were by then:
+        // they are in their order all the same, in this view, and the command that
+        // came with it is performed, once.
+        const reversed = ["dddd", "ccc", "bb", "a"];
+        for (const [what, { hears, items = reversed, now = items, focus = "pick-bb" }] of Object.entries({
+          "takes away one that is to move": { hears: () => document.getElementById("row-a").remove() },
+          "takes away the one that was to stay": { hears: () => document.getElementById("row-bb").remove(), focus: "" },
+          "takes them all away": { hears: () => document.querySelectorAll("#scene > li").forEach((el) => el.remove()), focus: "" },
+          "moves one": { hears: () => document.getElementById("scene").append(document.getElementById("row-dddd")) },
+          "has one elsewhere on the page": { hears: () => document.body.append(document.getElementById("row-a")) },
+          "has one out of the page, in another element": { hears: () => document.createElement("ul").append(document.getElementById("row-a"), document.getElementById("row-ccc")) },
+          "takes the list away": { hears: () => document.getElementById("scene").remove(), now: null, focus: "" },
+          // Those beside it are put before what is there.
+          "takes itself away as it comes": { hears: (el) => el.parentNode.id === "row-eeeee" && (el.parentNode.remove(), true), items: ["dddd", "eeeee", "ccc", "bb", "a"], now: reversed },
+        })) {
+          test(`rows that change places, as an element in one, told of a change, ${what}`, async (t) => {
+            const page = await open(t, mode);
+            await shown(page, { scene: "ranks", items: ["a", "bb", "ccc", "dddd"], n: 0, title: "one" }, {}, {});
+            const got = await page.evaluate(`(async () => {
+              const rows = () => document.getElementById("scene") && [...document.querySelectorAll("#scene > li > button")].map((el) => el.textContent);
+              const before = new Map(rows().map((i) => [i, document.getElementById("row-" + i)]));
+              document.getElementById("pick-bb").focus();
+              let done = false;
+              heard = (el) => {
+                if (!done) done = (${hears})(el) !== false;
+              };
+              saved.length = 0;
+              await show({ items: ${JSON.stringify(items)}, n: 1, title: "two" });
+              heard = () => {};
+              const now = [rows(), document.activeElement.id, [...saved]];
+              await settled();
+              const then = rows();
+              const same = (then ?? []).every((i) => before.get(i) === document.getElementById("row-" + i));
+              await show();
+              return { now, then, same, next: [wrong(), rows()], saved };
+            })()`);
+            assert.deepEqual(got, { now: [now, focus, ["two"]], then: now, same: true, next: [null, items], saved: ["two", "two"] });
+            for (const i of ["a", "dddd"]) {
+              await page.locator("#pick-" + i).click();
+              await page.locator("#picked", { hasText: new RegExp(`^${i.length}$`) }).waitFor();
+            }
+            assert.deepEqual(page.errors, []);
+          });
+        }
+
+        // There is then no order to have them in, in this view: but what came with it is
+        // performed all the same, and the next view has it right.
+        test("rows that change places, as an element in one has them all in another", async (t) => {
+          const page = await open(t, mode);
+          await shown(page, { scene: "ranks", items: ["a", "bb", "ccc", "dddd"], n: 0, title: "one" }, {}, {});
+          const got = await page.evaluate(`(async () => {
+            let done = false;
+            heard = () => {
+              if (done) return;
+              done = true;
+              const [list, row] = ["scene", "row-a"].map((id) => document.getElementById(id));
+              const [within, next] = [list.parentNode, list.nextSibling];
+              row.remove();
+              within.insertBefore(row, next);
+              row.append(list);
+            };
+            saved.length = 0;
+            await show({ items: ${JSON.stringify(reversed)}, n: 1, title: "two" });
+            heard = () => {};
+            const now = [...saved];
+            await settled();
+            await show();
+            return { now, next: wrong(), rows: [...document.querySelectorAll("#scene > li > button")].map((el) => el.textContent) };
+          })()`);
+          assert.deepEqual(got, { now: ["two"], next: null, rows: reversed });
+          assert.deepEqual(page.errors, []);
+        });
+
+        // Where the browser can move one with all it has, a row that was taken away
+        // is no reason not to, for the others.
+        test("rows that change places keep their frames, but for one taken away", async (t) => {
+          const page = await open(t, mode);
+          await shown(page, { scene: "ranks", items: ["a", "bb", "ccc", "dddd"], open: true, n: 0 }, {});
+          const got = await page.evaluate(async (items) => {
+            const frames = () => items.map((i) => document.querySelector("#row-" + i + " iframe").contentWindow);
+            for (const frame of frames()) frame.was = true;
+            document.getElementById("pick-bb").focus();
+            heard = () => {
+              heard = () => {};
+              document.getElementById("row-a").remove();
+            };
+            await show({ items, n: 1 });
+            return [frames().map((frame) => frame.was === true), "moveBefore" in Element.prototype, wrong()];
+          }, reversed);
+          assert.deepEqual(got, [[got[1], got[1], true, false], got[1], null]);
+          assert.deepEqual(page.errors, []);
+        });
+
+        // What comes after such an element is right in the same view, though that
+        // says the same of it as the one before: there may be no next. So is where
+        // events go, of what comes before it too.
+        for (const [what, hears] of Object.entries({
+          "writes a text": () => (document.getElementById("after").firstChild.nodeValue = "theirs"),
+          "writes a text beside it": () => (document.getElementById("beside").textContent = "theirs"),
+          "writes an attribute": () => (document.getElementById("after").title = "theirs"),
+          "adds an attribute": () => (document.getElementById("after").lang = "fr"),
+          "takes an attribute away": () => document.getElementById("after").removeAttribute("title"),
+          "disables a button": () => (document.getElementById("pick").disabled = true),
+          "empties an element": () => (document.getElementById("after").textContent = ""),
+          "has a child in the place of another": () => document.querySelector("#after b").replaceWith(document.createElement("hr")),
+          "types in a field": () => (document.getElementById("field").value = "theirs"),
+          "writes in a row": () => (document.querySelector("#row-b b").textContent = "theirs"),
+          "takes a row away": () => document.getElementById("row-a").remove(),
+          "moves a row": () => document.getElementById("rows").append(document.getElementById("row-a")),
+          "has events go elsewhere": () => (document.getElementById("pick").dataset.path = document.getElementById("early").dataset.path),
+          "has events go nowhere": () => document.getElementById("pick").removeAttribute("data-on"),
+          "has events before it go elsewhere": () => (document.getElementById("early").dataset.path = document.getElementById("pick").dataset.path),
+          "has events before it go nowhere": () => document.getElementById("early").removeAttribute("data-on"),
+        })) {
+          test(`an element that, told of a change, ${what}: right in the same view`, async (t) => {
+            const page = await open(t, mode);
+            // Twice more: what another scene was is compared in full. The last has one
+            // child more, so what holds them is, and they are by their plans.
+            await shown(page, { scene: "amid", n: 0, title: "one" }, {}, {});
+            for (const change of [{ n: 1, title: "two" }, { n: 2, title: "three", flag: true }]) {
+              const got = await page.evaluate(`(async () => {
+                const ids = ["early", "beside", "after", "pick", "field", "rows", "row-b"];
+                const were = ids.map((id) => document.getElementById(id));
+                const field = document.getElementById("field");
+                field.focus();
+                field.setSelectionRange(1, 3);
+                let calls = 0;
+                heard = () => { calls++; (${hears})(); };
+                saved.length = 0;
+                await show(${JSON.stringify(change)});
+                heard = () => {};
+                const now = wrong();
+                await settled();
+                return {
+                  now, then: wrong(), value: field.value, calls, saved: [...saved], focused: document.activeElement === field,
+                  // A browser puts the caret at the end of a value it is given.
+                  selected: ${what === "types in a field"} || [field.selectionStart, field.selectionEnd].join() === "1,3",
+                  others: ids.filter((id, i) => document.getElementById(id) !== were[i]),
+                };
+              })()`);
+              assert.deepEqual(got, { now: null, then: null, value: "held", calls: 1, saved: [change.title], focused: true, selected: true, others: [] });
+              for (const [id, picks] of [["pick", change.n], ["early", -change.n]]) {
+                await page.locator("#" + id).click();
+                await page.locator("#picked", { hasText: new RegExp(`^${picks}$`) }).waitFor();
+                await page.evaluate((id) => (other = other.fire(other.version, document.getElementById(id).dataset.path, "click", "", false, "")), id);
+              }
+              await page.evaluate(() => show());
+              assert.equal(await page.evaluate(() => wrong()), null);
+            }
+            assert.deepEqual(page.errors, []);
+          });
+        }
+
+        // That an element takes no events is said of it too: it may be the one that was
+        // to take another's, or have had what a script took away.
+        const strip = () => ["data-on", "data-path"].forEach((name) => document.getElementById("one").removeAttribute(name));
+        for (const [what, { was, change, hears, picks }] of Object.entries({
+          "takes away the one before one that comes to take a click": { was: { send: false, flag: false }, change: { flag: true }, hears: () => document.getElementById("one").remove(), picks: [9, 2] },
+          "takes away one that takes it, as the next comes to": { was: { send: true, flag: false }, change: { send: false, flag: true }, hears: () => document.getElementById("one").remove(), picks: [9, 2] },
+          "has one take none, as the view does": { was: { send: true, flag: true }, change: { send: false }, hears: () => document.getElementById("one").removeAttribute("data-on"), picks: [9, 2] },
+          "has one take none, that is to be markup": { was: { send: true, flag: true }, change: { label: "markup" }, hears: strip, picks: [9, 2] },
+          "has one take none, that takes it yet": { was: { send: true, flag: false }, change: {}, hears: strip, picks: [1, 9] },
+          "has one that takes none take it": { was: { send: false, flag: true }, change: {}, hears: () => Object.assign(document.getElementById("one").dataset, document.getElementById("two").dataset), picks: [9, 2] },
+        })) {
+          test(`an element that, told of a change, ${what}: clicks go where the view says`, async (t) => {
+            const page = await open(t, mode);
+            await shown(page, { scene: "handed", label: "button", n: 0, ...was }, {}, {});
+            const wrong = await page.evaluate(`(async () => {
+              heard = () => { heard = () => {}; (${hears})(); };
+              await show(${JSON.stringify({ n: 1, ...change })});
+              return wrong();
+            })()`);
+            assert.equal(wrong, null);
+            for (const [i, id] of ["one", "two"].entries()) {
+              await page.evaluate(() => (document.getElementById("picked").textContent = ""));
+              await page.locator("#" + id).click();
+              await page.locator("#picked", { hasText: new RegExp(`^${picks[i]}$`) }).waitFor();
+            }
+            assert.deepEqual(page.errors, []);
+          });
+        }
+
+        // Where things are once it is done says nothing of what came after what then.
+        for (const [what, moves] of Object.entries({
+          "goes to the end of the view": (el) => document.getElementById("scene").append(el),
+          "goes elsewhere on the page": (el) => document.body.append(el),
+          "has what holds it go to the end": (el) => document.getElementById("scene").append(el.parentNode),
+          "has that go to the start": () => document.getElementById("scene").prepend(document.getElementById("after")),
+        })) {
+          for (const first of [true, false]) {
+            test(`an element that, told of a change, writes after it and ${what}, ${first ? "first" : "last"}: that is right in the same view`, async (t) => {
+              const page = await open(t, mode);
+              await shown(page, { scene: "amid", n: 0 }, {}, {});
+              const got = await page.evaluate(`(async () => {
+                const ids = ["early", "after", "pick", "field"];
+                const were = ids.map((id) => document.getElementById(id));
+                document.getElementById("field").focus();
+                heard = (el) => {
+                  heard = () => {};
+                  if (${first}) (${moves})(el);
+                  document.getElementById("after").title = "theirs";
+                  document.getElementById("after").firstChild.nodeValue = "theirs";
+                  // Alone where it is what moves: this one would have that right too.
+                  if (${what !== "has that go to the start"}) document.getElementById("pick").disabled = true;
+                  if (!${first}) (${moves})(el);
+                };
+                await show({ n: 1 });
+                const [after, pick] = ["after", "pick"].map((id) => document.getElementById(id));
+                const now = [after.title, after.firstChild.nodeValue, pick.disabled, document.activeElement.id, ids.filter((id, i) => document.getElementById(id) !== were[i])];
+                await show();
+                return [now, wrong()];
+              })()`);
+              assert.deepEqual(got, [["fixed", "later", false, "field", []], null]);
+              assert.deepEqual(page.errors, []);
+            });
+          }
+        }
+
+        // A control that a script has somewhere else is there to be used all the same,
+        // and once: what it is put into isn't to take it out of the page, nor what it
+        // was in to have another. What holds both may be of no plan (flag: one child
+        // more), and not be compared again.
+        const holder = `document.getElementById("beside").parentNode`;
+        for (const [what, moves] of Object.entries({
+          "into what holds it, and goes to the end": `${holder}.append(pick); document.getElementById("scene").append(el)`,
+          "into what holds it, before all": `${holder}.prepend(pick)`,
+          "into what holds it, and goes away": `${holder}.append(pick); el.remove()`,
+          "into what holds it, and writes there": `${holder}.append(pick); document.getElementById("beside").textContent = "theirs"`,
+          "to where it is itself, and goes where that was": `const at = pick.nextSibling; el.before(pick); at.before(el)`,
+        })) {
+          for (const flag of [false, true]) {
+            for (const disables of [false, true]) {
+              test(`an element that, told of a change, has a button go ${what}${disables ? ", disabled" : ""}${flag ? ", as another child comes" : ""}: it is there, once, for a click`, async (t) => {
+                const page = await open(t, mode);
+                await shown(page, { scene: "amid", n: 0, title: "one" }, {}, {});
+                const got = await page.evaluate(`(async () => {
+                  const ids = ["early", "beside", "after", "pick", "field", "rows"];
+                  const were = ids.map((id) => document.getElementById(id));
+                  const field = document.getElementById("field");
+                  field.focus();
+                  field.setSelectionRange(1, 3);
+                  let calls = 0;
+                  heard = (el) => {
+                    calls++;
+                    const pick = document.getElementById("pick");
+                    if (${disables}) pick.disabled = true;
+                    ${moves};
+                  };
+                  saved.length = 0;
+                  await show({ n: 1, title: "two", flag: ${flag} });
+                  heard = () => {};
+                  await settled();
+                  return {
+                    picks: document.querySelectorAll("#pick").length, calls, saved: [...saved], beside: document.getElementById("beside").textContent,
+                    others: ids.filter((id, i) => document.getElementById(id) !== were[i]),
+                    focus: [document.activeElement === field, field.selectionStart, field.selectionEnd],
+                  };
+                })()`);
+                assert.deepEqual(got, { picks: 1, calls: 1, saved: ["two"], beside: "beside", others: [], focus: [true, 1, 3] });
+                await page.locator("#pick").click();
+                await page.locator("#picked", { hasText: /^1$/ }).waitFor();
+                await page.evaluate(() => (other = other.fire(other.version, document.getElementById("pick").dataset.path, "click", "", false, "")));
+                await page.evaluate(() => show());
+                assert.equal(await page.evaluate(() => wrong()), null);
+                await page.locator("#early").click();
+                await page.locator("#picked", { hasText: /^-1$/ }).waitFor();
+                assert.deepEqual(page.errors, []);
+              });
+            }
+          }
+        }
+
+        // So it is where what it was in has another child come or go, and is gone through
+        // for that, be it after that or before: it is back in its place by then, the same
+        // one, and those beside it are too. A server's HTML is gone through once, and has
+        // one that went from what comes before be there again in the next view.
+        if (mode !== "server") {
+          const scenes = {
+            ...Object.fromEntries(["", ", by no plan"].flatMap((how) => [false, true].flatMap((open) => [false, true].map((flag) =>
+              [`a button ${flag ? "comes" : "goes"} ${open ? "before" : "after"} it${how}`, { scene: "bars" + how, open, flag: [!flag, flag], ids: ["beside", "slot", "other", "bar"] }])))),
+            "nothing comes": { scene: "amid", flag: [false, false] },
+            "another child comes": { scene: "amid", flag: [false, true] },
+            "another child goes": { scene: "amid", flag: [true, false] },
+          };
+          const into = (id, to) => `${to}.append(document.getElementById("${id}"));`;
+          const slot = `document.getElementById("slot")`;
+          const [theirs, gone] = [`document.getElementById("beside").textContent = "theirs";`, "el.remove();"];
+          const moves = {
+            bars: {
+              "has a button go into a menu": into("save", slot),
+              "has a button go before one in a menu": `${slot}.prepend(document.getElementById("save"));`,
+              "has two buttons go into a menu": into("save", slot) + into("delete", slot),
+              "has a button go beside it": into("save", "el.parentNode") + theirs,
+              "has a button go into a menu, and goes away": into("save", slot) + gone,
+              "has a button go into it, and goes away": into("save", "el") + gone,
+              "has what holds a button go into a menu": into("bar", slot),
+            },
+            amid: {
+              "has a field go beside it": into("field", holder) + theirs,
+              "has a row go beside it": into("row-a", holder) + theirs,
+              "has a button go beside it": into("pick", holder) + theirs,
+              "has what comes next go into it, and goes away": into("after", "el") + gone,
+              "has a button go into it, and goes away": into("pick", "el") + gone,
+            },
+          };
+          for (const [when, { scene, open: first = false, flag, ids = ["early", "beside", "after", "pick", "field", "rows", "row-a", "row-b"] }] of Object.entries(scenes)) {
+            for (const [what, does] of Object.entries(moves[scene.slice(0, 4)])) {
+              // What comes and goes among those gone through just then waits for the next
+              // view: where there is a plan, that is if it has another child.
+              if (scene === "amid" && flag[0] !== flag[1] && does.endsWith(gone)) continue;
+              if (scene.endsWith("no plan") && does.endsWith(gone)) continue;
+              test(`an element that, told of a change, ${what}, as ${when}: each is in its place, once, and clicks go where the view says`, async (t) => {
+                const page = await open(t, mode);
+                await shown(page, { scene, n: 0, title: "one", open: first, flag: flag[0] }, {}, {});
+                // It has the focus no more: nor has one in a bar, where another is in the
+                // place of each by then, with no script too.
+                const moved = scene !== "amid" || does.includes(`"field"`);
+                const got = await page.evaluate(`(async () => {
+                  const ids = ${JSON.stringify(ids)};
+                  const were = ids.map((id) => document.getElementById(id));
+                  const field = document.getElementById("field");
+                  field.focus();
+                  field.setSelectionRange(1, 3);
+                  let calls = 0;
+                  heard = (el) => {
+                    calls++;
+                    ${does}
+                  };
+                  saved.length = 0;
+                  await show({ n: 1, title: "two", flag: ${flag[1]} });
+                  heard = () => {};
+                  return {
+                    calls, saved: [...saved], wrong: wrong(), others: ids.filter((id, i) => document.getElementById(id) !== were[i]),
+                    focus: ${moved} || [document.activeElement === field, field.selectionStart, field.selectionEnd],
+                  };
+                })()`);
+                assert.deepEqual(got, { calls: 1, saved: ["two"], wrong: null, others: [], focus: moved || [true, 1, 3] });
+                for (const [id, n] of scene === "amid" ? [["pick", 1], ["early", -1]] : [["save", 1], ["delete", 2], ["other", 4]]) {
+                  await page.locator("#" + id).click();
+                  await page.locator("#picked", { hasText: new RegExp(`^${n}$`) }).waitFor();
+                }
+                assert.deepEqual(page.errors, []);
+              });
+            }
+          }
+        }
+
+        // And it goes with the row that it was in, if that does in this view.
+        if (mode !== "server") {
+          for (const scene of ["bars", "bars, by no plan"]) {
+            for (const [how, now] of Object.entries({ "": ["a", "ccc"], ", and others change places": ["ccc", "dddd", "a"] })) {
+              for (const into of ["slot", "scene", "row-a", "row-ccc"]) {
+                test(`an element that, told of a change, has a button of a row go into ${into}, as that row goes${how}: ${scene}`, async (t) => {
+                  const page = await open(t, mode);
+                  await shown(page, { scene, n: 0, items: ["a", "bb", "ccc"] }, {}, {});
+                  const got = await page.evaluate(`(async () => {
+                    heard = () => document.getElementById("${into}").append(document.getElementById("pick-bb"));
+                    await show({ n: 1, items: ${JSON.stringify(now)} });
+                    heard = () => {};
+                    return [wrong(), document.querySelectorAll("#pick-bb").length];
+                  })()`);
+                  assert.deepEqual(got, [null, 0]);
+                  await page.locator("#pick-ccc").click();
+                  await page.locator("#picked", { hasText: /^3$/ }).waitFor();
+                  assert.deepEqual(page.errors, []);
+                });
+              }
+            }
+          }
+        }
+
+        // What was put in in this view isn't gone through again: what an element that
+        // goes does to it may stay, but not for longer than the next view.
+        for (const scene of ["bars", "bars, by no plan"]) {
+          for (const [what, does] of Object.entries({
+            "disables a button": "save.disabled = true;",
+            "has a button go after others": "save.parentNode.append(save);",
+            "has a button go elsewhere": `document.getElementById("slot").append(save);`,
+            "writes a text": `save.textContent = "theirs";`,
+          })) {
+            test(`an element that, as it goes, ${what} that came in its place: the next view has that right, ${scene}`, async (t) => {
+              const page = await open(t, mode);
+              await shown(page, { scene, n: 0, items: ["a"], open: false }, {}, {});
+              const got = await page.evaluate(`(async () => {
+                let calls = 0;
+                parted = () => {
+                  if (calls++) return;
+                  const save = document.getElementById("save");
+                  ${does}
+                  // What comes after has it all compared once more.
+                  document.getElementById("pick-a").disabled = true;
+                };
+                await show({ open: true });
+                parted = () => {};
+                await show();
+                return [calls > 0, wrong()];
+              })()`);
+              assert.deepEqual(got, [true, null]);
+              for (const [id, n] of [["save", 1], ["delete", 2], ["pick-a", 1], ["other", 4]]) {
+                await page.locator("#" + id).click();
+                await page.locator("#picked", { hasText: new RegExp(`^${n}$`) }).waitFor();
+              }
+              assert.deepEqual(page.errors, []);
+            });
+          }
+        }
+
+        // Two that each have the same button go elsewhere, once: the second may do so
+        // after it was had back, and is not undone in this view. The button is there,
+        // once, and does what the view says, be it at another place in that by now; and
+        // is in its own in the next. If its row goes, so does it.
+        if (mode !== "server") {
+          for (const scene of ["ranks", "ranks, by no plan"]) {
+            for (const [how, { was, now }] of Object.entries({
+              "as it was": { was: ["a", "bb", "ccc"], now: ["a", "bb", "ccc"] },
+              "after one that goes": { was: ["dddd", "a", "bb", "ccc"], now: ["a", "bb", "ccc"] },
+              "as they change places": { was: ["a", "bb", "ccc"], now: ["ccc", "bb", "a"] },
+              "that goes": { was: ["a", "bb", "ccc"], now: ["a", "ccc"] },
+            })) {
+              for (const movers of [["a", "ccc"], ["a", "bb"], ["bb", "ccc"]]) {
+                if (!now.includes("bb") && movers.includes("bb")) continue;
+                for (const into of ["row-a", "row-ccc", "scene"]) {
+                  test(`elements in rows ${movers.join(" and ")} that, told of a change, each have the button of a row ${how} go into ${into}, ${scene}`, async (t) => {
+                    const page = await open(t, mode);
+                    await shown(page, { scene, items: was, n: 0, title: "one" }, {}, {});
+                    const got = await page.evaluate(`(async () => {
+                      const movers = ${JSON.stringify(movers)}.map((i) => document.querySelector("#row-" + i + " x-mark"));
+                      const pick = document.getElementById("pick-bb");
+                      let calls = 0;
+                      heard = (el) => {
+                        calls++;
+                        if (movers.includes(el)) document.getElementById("${into}").append(pick);
+                      };
+                      saved.length = 0;
+                      await show({ items: ${JSON.stringify(now)}, n: 1, title: "two" });
+                      heard = () => {};
+                      return { calls, saved: [...saved], picks: document.querySelectorAll("#pick-bb").length };
+                    })()`);
+                    assert.deepEqual(got, { calls: now.length, saved: ["two"], picks: now.includes("bb") ? 1 : 0 });
+                    // That one first: a click is a view more.
+                    for (const i of [...now].sort((a, b) => (b === "bb") - (a === "bb"))) {
+                      await page.locator("#pick-" + i).click();
+                      await page.locator("#picked", { hasText: new RegExp(`^${i.length}$`) }).waitFor();
+                    }
+                    const rows = await page.evaluate(() => [...document.querySelectorAll("#scene > *")].map((li) => [li.id, [...li.children].map((el) => el.id)]));
+                    assert.deepEqual(rows, now.map((i) => ["row-" + i, ["", "pick-" + i]]));
+                    assert.deepEqual(page.errors, []);
+                  });
+                }
+              }
+            }
+          }
+
+          // What a script made is in no view: had in one element and then put in another,
+          // it is there for no longer than the next, be what it is in compared for that
+          // and then once more, for what holds that and lacks a button.
+          for (const flag of [false, true]) {
+            test(`an element that, told of a change, puts one it made beside it, and has a button go into another, as another child ${flag ? "comes" : "goes"}: the next view has that right`, async (t) => {
+              const page = await open(t, mode);
+              await shown(page, { scene: "amid", n: 0, flag: !flag }, {}, {});
+              const got = await page.evaluate(async (flag) => {
+                heard = (el) => {
+                  const made = document.createElement("hr");
+                  el.append(made);
+                  el.parentNode.append(made);
+                  document.getElementById("after").append(document.getElementById("pick"));
+                };
+                await show({ n: 1, flag });
+                heard = () => {};
+                const picks = document.querySelectorAll("#scene > #pick").length;
+                await show();
+                return [picks, wrong()];
+              }, flag);
+              assert.deepEqual(got, [1, null]);
+              assert.deepEqual(page.errors, []);
+            });
+          }
+
+          // One of a row that stays may go too, while a script has hold of it.
+          test("elements in rows that each have what another row had go into one, as the view drops it", async (t) => {
+            const page = await open(t, mode);
+            await shown(page, { scene: "ranks", items: ["a", "bb", "ccc"], open: true, n: 0 }, {}, {});
+            const got = await page.evaluate(async () => {
+              const movers = ["a", "ccc"].map((i) => document.querySelector(`#row-${i} x-mark`));
+              const frame = document.querySelector("#row-bb iframe");
+              heard = (el) => movers.includes(el) && document.getElementById("row-a").append(frame);
+              await show({ open: false, n: 1 });
+              heard = () => {};
+              return [frame.isConnected, wrong()];
+            });
+            assert.deepEqual(got, [false, null]);
+            assert.deepEqual(page.errors, []);
+          });
+
+          // What an element has in its shadow root is its own. One of the view's that it
+          // puts there is had back, but for one that it puts there after that: the next
+          // view has another, and that one sends nothing.
+          for (const [times, movers] of Object.entries({ once: ["a"], twice: ["a", "ccc"] })) {
+            test(`elements in rows that have the button of another go into a shadow root, ${times}`, async (t) => {
+              const page = await open(t, mode);
+              await shown(page, { scene: "ranks", items: ["a", "bb", "ccc"], n: 0 }, {}, {});
+              const got = await page.evaluate(async (movers) => {
+                const marks = movers.map((i) => document.querySelector(`#row-${i} x-mark`));
+                const root = marks[0].attachShadow({ mode: "open" });
+                root.innerHTML = "<b>own</b>";
+                const pick = document.getElementById("pick-bb");
+                heard = (el) => marks.includes(el) && root.append(pick);
+                const is = () => [wrong() === null, document.querySelectorAll("#pick-bb").length, root.innerHTML.replace(/ data-path="[^"]*"/, "")];
+                await show({ n: 1 });
+                heard = () => {};
+                const now = is();
+                await show();
+                const next = is();
+                pick.click();
+                await settled();
+                return { now, next, picked: document.getElementById("picked").textContent };
+              }, movers);
+              const kept = `<b>own</b><button id="pick-bb" data-on="click">bb</button>`;
+              assert.deepEqual(got, times === "once"
+                ? { now: [true, 1, "<b>own</b>"], next: [true, 1, "<b>own</b>"], picked: "2" }
+                : { now: [false, 0, kept], next: [true, 1, kept], picked: "-1" });
+              assert.deepEqual(page.errors, []);
+            });
+          }
+        }
+
+        // One that does so each time it hears: put back, it is the same one, and is told
+        // of nothing that it was told of. So it isn't gone again, nor is what it wrote
+        // there again.
+        for (const [what, goes] of Object.entries({
+          "elsewhere on the page": "document.body.append(el)",
+          "to the end of the view": `document.getElementById("scene").append(el)`,
+          "away": "el.remove()",
+        })) {
+          for (const again of [false, true]) {
+            for (const flag of [false, true]) {
+              test(`an element that, each time it is told of a change, writes beside it${again ? ", and that it was," : ""} and goes ${what}${flag ? ", as another child comes" : ""}`, async (t) => {
+                const page = await open(t, mode);
+                await shown(page, { scene: "amid", n: 0 }, {}, {});
+                const got = await page.evaluate(`(async () => {
+                  const ids = ["early", "beside", "after", "pick", "field", "rows"];
+                  const were = ids.map((id) => document.getElementById(id));
+                  document.getElementById("field").focus();
+                  let calls = 0;
+                  heard = (el, is) => {
+                    if (++calls > 100) return;
+                    document.getElementById("beside").textContent = "theirs";
+                    if (${again} && is !== "theirs") el.setAttribute("n", "theirs");
+                    ${goes};
+                  };
+                  await show({ n: 1, flag: ${flag} });
+                  const now = document.getElementById("beside").textContent;
+                  await settled();
+                  const marks = document.querySelectorAll("x-mark").length;
+                  const then = { now, then: document.getElementById("beside").textContent, calls, marks, focus: document.activeElement.id, others: ids.filter((id, i) => document.getElementById(id) !== were[i]) };
+                  heard = () => {};
+                  await show();
+                  return { ...then, next: wrong() };
+                })()`);
+                const { calls, marks, ...rest } = got;
+                assert.deepEqual(rest, { now: "beside", then: "beside", focus: "field", others: [], next: null });
+                assert.ok(calls <= (again ? 6 : 1), calls + " calls");
+                if (mode !== "server") assert.equal(marks, 1);
+                assert.deepEqual(page.errors, []);
+              });
+            }
+          }
+        }
+
+        // Having that right is no reason for those beside one that took itself away to
+        // be made anew, one with the focus among them.
+        test("an element that, told of a change, writes a text after it, and takes itself away", async (t) => {
+          const page = await open(t, mode);
+          await shown(page, { scene: "marks", title: "one", n: 0 }, {}, {});
+          const got = await page.evaluate(async () => {
+            const ids = ["before", "beside", "after", "pick"];
+            const were = ids.map((id) => document.getElementById(id));
+            document.getElementById("pick").focus();
+            heard = (el) => {
+              heard = () => {};
+              document.getElementById("after").firstChild.nodeValue = "theirs";
+              el.remove();
+            };
+            await show({ n: 1 });
+            return [ids.filter((id, i) => document.getElementById(id) !== were[i]), document.activeElement.id, document.getElementById("after").textContent];
+          });
+          assert.deepEqual(got, [[], "pick", "one"]);
+          await shown(page, {});
+          assert.deepEqual(page.errors, []);
+        });
+
+        // One that writes what it hears of hears of that too, and each has that again
+        // where an element it is in is compared once more: not where that one is too,
+        // and so on, which would be twice as often for each.
+        test("elements in one another that write what they are told of, and what comes after them", async (t) => {
+          const page = await open(t, mode);
+          const counts = [];
+          for (const n of [1, 8, 16]) {
+            await shown(page, { scene: "levels", n, title: "one" }, {}, {});
+            const [calls, afters, wrong] = await page.evaluate(async () => {
+              let calls = 0;
+              heard = (el, is) => {
+                if (++calls > 10_000) return;
+                for (const at of [el.parentNode, el.parentNode.parentNode]) at.lastChild.title = "theirs " + calls;
+                if (is !== "theirs") el.setAttribute("n", "theirs");
+              };
+              await show({ title: "two" });
+              heard = () => {};
+              const afters = [...new Set([...document.querySelectorAll("#scene .after")].map((el) => el.title))];
+              await show();
+              return [calls, afters, window.wrong()];
+            });
+            assert.deepEqual([afters, wrong], [["fixed"], null]);
+            counts.push(calls);
+          }
+          assert.ok(counts[2] < 3 * counts[1], `${counts} calls for 1, 8 and 16`);
+          assert.deepEqual(page.errors, []);
+        });
 
         // The page as the parser makes it, of anything, whatever that was before.
         for (const scene of ["tree", "holes"]) {
