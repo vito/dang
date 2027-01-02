@@ -2,3 +2,10 @@
 # test_import_per_file.
 
 greet: String! { "two" }
+
+# Only qualified access should reach this static beside the builtin.
+type JSON {
+  self {
+    encode(value: Int!): String! { "shadowed" }
+  }
+}

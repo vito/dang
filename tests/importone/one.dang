@@ -3,6 +3,12 @@
 
 greet: String! { "one" }
 
+enum Format {
+  JSON
+  YAML
+  XML
+}
+
 # A constructor and an interchangeable factory for test_lexical_locals.
 type Box[a: Numeric] {
   x: a!

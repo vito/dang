@@ -777,6 +777,32 @@ func (DangSuite) TestDangModuleRunsOncePerBuild(ctx context.Context, t *testctx.
 	require.Equal(t, 1, strings.Count(stdout.String(), "leaf loaded"), stdout.String())
 }
 
+// All providers in the inner block count, even when only the second
+// InputType enum declares CHECKBOX and a non-enum arrives last.
+func (DangSuite) TestBlockEnumProviders(ctx context.Context, t *testctx.T) {
+	root := t.TempDir()
+	writeTree(t, root, map[string]string{
+		"dang.toml":        "[imports.Enums]\npath = \"./enums\"\n[imports.Clash]\npath = \"./clash\"\n",
+		"enums/types.dang": "enum InputType { TEXT EMAIL }\n",
+		"clash/types.dang": "type InputType { name: String! }\n",
+	})
+	for _, order := range []string{
+		"Enums HTML Clash", "HTML Enums Clash", "Clash Enums HTML",
+		"Clash HTML Enums", "Enums Clash HTML", "HTML Clash Enums",
+	} {
+		imports := "import " + strings.ReplaceAll(order, " ", "; import ")
+		for _, outer := range []string{"import Enums", "type InputType { x: Int! }"} {
+			src := "f: String! { " + outer + "; let x = { " + imports + "; toString(CHECKBOX) }; x }\nprint(f)\n"
+			writeTree(t, root, map[string]string{"main.dang": src})
+			_, err := dang.RunDir(ctx, root, false)
+			_, jsErr := dang.CompileJS(ctx, root, dang.JSOptions{})
+			for _, err := range []error{err, jsErr} {
+				require.ErrorContains(t, err, `ambiguous reference to "CHECKBOX": provided by imports [Clash HTML.InputType]`, src)
+			}
+		}
+	}
+}
+
 // TestSharedModuleNamedPerImport checks that a module imported under two
 // names, by different modules, is named in messages as the import being
 // checked names it, whichever import loaded it first.
