@@ -2533,7 +2533,7 @@ func (i *ImportDecl) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (h
 		profile := profileOf(ctx)
 		// The application profile is separate from the GraphQL target.
 		// A cached AST can cross that boundary too (including std).
-		if mod := i.dangMod; mod != nil && (!mod.std && i.target != target || (mod.profile != nil) != (profile != nil)) {
+		if mod := i.dangMod; mod != nil && (!mod.std && i.target != target || (mod.profile != nil) != profilesImports(ctx)) {
 			i.inferred, i.dangMod = nil, nil
 		}
 		if i.inferred == nil {

@@ -43,6 +43,7 @@ func TestAppTrustIsLocal(t *testing.T) {
 `
 	ctx := WithStdModuleCache(ContextWithTarget(context.Background(), TargetWeb), &sync.Map{})
 	for name, code := range map[string]string{
+		"field":    `type T { pub label = UUID.v4 }`,
 		"fallback": trust + `let label: String! { UUID.v4 }`,
 		"default": trust + `let label(s: String! = UUID.v4): String! { s }
 let result = label("given")`,
@@ -284,6 +285,15 @@ let runtime: Runtime[Int!]! = r
 print(runtime.html)`)
 	require.NoError(t, err)
 	require.Equal(t, "once\nok\n", out.String())
+}
+
+func TestAppDefaultImport(t *testing.T) {
+	root := writeFiles(t, map[string]string{
+		"lib/main.dang": "pub title = UUID.v4\n",
+		"app/dang.toml": "target = \"web\"\n[imports.Lib]\npath = \"../lib\"\n",
+		"app/main.dang": profileApp + "type T { pub label = { import Lib; Lib.title } }\n",
+	})
+	require.ErrorContains(t, CheckDir(context.Background(), filepath.Join(root, "app")), "UUID.v4 uses ambient randomness")
 }
 
 func TestAppImports(t *testing.T) {

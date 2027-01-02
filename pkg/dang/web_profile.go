@@ -40,8 +40,17 @@ func appExecution(ctx context.Context) context.Context {
 	return withFrame(ctx, frame)
 }
 
+// Even provisional inference must resolve imports in the same cache.
+// The imported module itself is inferred for good.
+func profilesImports(ctx context.Context) bool { return ctx.Value(appProfileKey{}) != nil }
+
+// Only record refusals once names have their final bindings. A default
+// inferred for a signature can still resolve to a different sibling.
 func profileOf(ctx context.Context) *appProfile {
 	p, _ := ctx.Value(appProfileKey{}).(*appProfile)
+	if p != nil && inferringProvisionally(ctx) {
+		return nil
+	}
 	return p
 }
 

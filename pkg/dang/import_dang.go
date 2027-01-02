@@ -170,7 +170,7 @@ func WithStdModuleCache(ctx context.Context, cache *sync.Map) context.Context {
 func loadModule(ctx context.Context, cache *sync.Map, key any, mod *dangModule) (*dangModule, error) {
 	// Never share ordinary instances with a checked app, even when
 	// both are compiled to JS. This includes std and nested imports.
-	if profileOf(ctx) != nil {
+	if profilesImports(ctx) {
 		type profileKey struct{ key any }
 		key = profileKey{key}
 		mod.profile = &appProfile{}
