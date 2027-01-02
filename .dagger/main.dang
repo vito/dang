@@ -415,7 +415,7 @@ type Test {
   serves it: a static site, a page of one's own, and both modes of dang serve.
   """
   commands: Void @check {
-    inChromium("commands.test.mjs").sync
+    inBrowsers("commands.test.mjs").sync
 
     null
   }
@@ -425,16 +425,26 @@ type Test {
   a service on the page's origin, on every host commands runs on.
   """
   http: Void @check {
-    inChromium("http.test.mjs").sync
+    inBrowsers("http.test.mjs").sync
 
     null
   }
 
   """
-  The test of tests/browser named file, run where there are Chromium, dang and
+  Run a list whose items have keys in Chromium, Firefox and WebKit, as dang builds
+  and serves it, for what the page keeps as the list changes.
+  """
+  keys: Void @check {
+    inBrowsers("keys.test.mjs").sync
+
+    null
+  }
+
+  """
+  The test of tests/browser named file, run where there are browsers, dang and
   the demos.
   """
-  let inChromium(file: String!): Container! {
+  let inBrowsers(file: String!): Container! {
     let release = "1.57.0"
     # Without cgo, for a binary that runs in an image of another libc.
     let bin = dang
@@ -449,7 +459,7 @@ type Test {
       .withFile("/usr/local/bin/dang", bin)
       .withDirectory("demos", dang.source.directory("demos"))
       .withFile(file, dang.source.file("tests/browser/" + file))
-      .withExec(["timeout", "600", "node", "--test", "--test-timeout=120000", file])
+      .withExec(["timeout", "900", "node", "--test", "--test-timeout=120000", file])
   }
 
   """

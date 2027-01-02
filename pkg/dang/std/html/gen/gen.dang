@@ -13,7 +13,7 @@ let keywords = [
 ]
 
 # Parameters every tag function has besides its attributes' and events'.
-let reserved = ["text", "dataset", "aria", "attrs", "children"]
+let reserved = ["text", "key", "dataset", "aria", "attrs", "children"]
 
 # An event a tag function takes a handler for: name: the message to send, or
 # &name(...): a block making it of what the event carries (see HTML's
@@ -150,6 +150,7 @@ let genElement(e: ElementSpec!): String! {
     + ordered.map { a => "${declName(a.name)}: ${paramType(a)}" }
     + tagEvents.filter { ev => ev.name != trails }.map { ev => ev.decl }
     + [
+      "key: String = null",
       "dataset: Map[String!] = null",
       "aria: Map[String!] = null",
       "attrs: Map[String!] = null",
@@ -194,7 +195,7 @@ let genElement(e: ElementSpec!): String! {
       "    on: handlers(",
     ]
     + tagEvents.map { ev => "      ${ev.name}: ${ev.name}," }
-    + ["    ),"]
+    + ["    ),", "    key: key,"]
     + tail
     + ["  )", "}"]
   lines.join("\n")
@@ -216,6 +217,9 @@ let header = [
   "# (onInput: { v => Draft(v) }). See events.dang. A tag's last block",
   "# parameter may go after the call: its children, or, for input and",
   "# textarea, which have none, onInput: input(value: d) { v => Draft(v) }.",
+  "#",
+  "# key isn't an attribute: it tells an item of a list that changes from its",
+  "# siblings, li(key: toString(todo.id)). See Element.key.",
 ].join("\n")
 
 print(

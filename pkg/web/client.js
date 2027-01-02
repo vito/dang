@@ -68,6 +68,7 @@
   // then they are all the leaving view's, as version is.
   const delivery = ["data-version", "data-on", "data-path"];
   let deliveries = [];
+  let warned = false; // Whether warnRepeated has.
 
   const render = (html) => {
     const next = document.createElement("template");
@@ -453,11 +454,97 @@
 
   // Morphing keeps the elements the page has, so focus, the caret and
   // scroll positions survive an update.
+  //
+  // Children none of which has a key (HTML's Element.key) are matched by their
+  // place. Where any has, now or before, a child is matched with the page's of
+  // the same tag and key, wherever that is; those without a key, with the
+  // page's of the same tag without one, in order. So are those repeating a
+  // key, among themselves: the first with the first. What nothing matches is
+  // new, or goes, with all it holds: an element never becomes one of another
+  // key.
   function morphChildren(from, to) {
     const old = [...from.childNodes];
     const now = [...to.childNodes];
-    now.forEach((n, i) => (i < old.length ? morph(old[i], n) : from.appendChild(n)));
-    old.slice(now.length).forEach((n) => n.remove());
+    const keyed = [old, now].filter((nodes) => nodes.some((n) => keyOf(n) !== null));
+    keyed.forEach(warnRepeated);
+    if (!keyed.length || (old.length === now.length && now.every((n, i) => kind(n) === kind(old[i])))) {
+      now.forEach((n, i) => (i < old.length ? morph(old[i], n) : from.appendChild(n)));
+      old.slice(now.length).forEach((n) => n.remove());
+      return;
+    }
+    const waiting = new Map();
+    for (const n of old) {
+      const same = waiting.get(kind(n));
+      if (same) same.push(n);
+      else waiting.set(kind(n), [n]);
+    }
+    const kept = now.map((n) => waiting.get(kind(n))?.shift() ?? null);
+    for (const gone of waiting.values()) gone.forEach((n) => n.remove());
+    kept.forEach((o, i) => o && morph(o, now[i]));
+
+    // The child holding the focus stays where it is, and the others move
+    // around it: taken from the page, even to be put back, it would lose it.
+    let focused = document.activeElement;
+    while (focused && focused.parentNode !== from) focused = focused.parentNode;
+    const at = new Map(old.map((n, i) => [n, i]));
+    const stays = longestRun(kept.map((o) => (o ? at.get(o) : -1)), focused ? kept.indexOf(focused) : -1);
+    let next = null;
+    for (let i = now.length - 1; i >= 0; i--) {
+      const n = kept[i] ?? now[i];
+      // moveBefore keeps what an element loses when it is taken from the page
+      // (a frame's document, scroll positions), where the browser has it.
+      if (kept[i] && !stays.has(i) && from.moveBefore) from.moveBefore(n, next);
+      else if (!stays.has(i)) from.insertBefore(n, next);
+      next = n;
+    }
+  }
+
+  function keyOf(n) {
+    return n.nodeType === Node.ELEMENT_NODE ? n.getAttribute("data-dang-key") : null;
+  }
+
+  // What a child is matched by: its tag, which has no space, and its key.
+  function kind(n) {
+    const key = keyOf(n);
+    return key === null ? n.nodeName : n.nodeName + " " + key;
+  }
+
+  // Siblings of one key can't be told apart, so what one holds may pass to
+  // another in any update of theirs, one that leaves the keys as they were
+  // too: said once a page.
+  function warnRepeated(nodes) {
+    if (warned) return;
+    const seen = new Set();
+    for (const n of nodes) {
+      if (keyOf(n) === null) continue;
+      if (seen.has(kind(n))) {
+        warned = true;
+        console.warn("several sibling <" + n.nodeName.toLowerCase() + "> have the key " + JSON.stringify(keyOf(n)) + ": they are told apart by their order only");
+        return;
+      }
+      seen.add(kind(n));
+    }
+  }
+
+  // The positions of a longest increasing run of order, leaving out the -1s,
+  // that goes through position pin, unless that is -1.
+  function longestRun(order, pin) {
+    const ends = []; // Where the best run of each length ends.
+    const before = [];
+    order.forEach((v, i) => {
+      if (v < 0 || (pin >= 0 && (i < pin ? v > order[pin] : v < order[pin]))) return;
+      let lo = 0;
+      for (let hi = ends.length; lo < hi; ) {
+        const mid = (lo + hi) >> 1;
+        if (order[ends[mid]] < v) lo = mid + 1;
+        else hi = mid;
+      }
+      before[i] = ends[lo - 1];
+      ends[lo] = i;
+    });
+    const run = new Set();
+    for (let i = ends.at(-1); i !== undefined; i = before[i]) run.add(i);
+    return run;
   }
 
   function morph(x, y) {
@@ -485,9 +572,19 @@
       }
     } else if (x.tagName === "TEXTAREA") {
       if (x.value !== y.textContent) x.value = y.textContent;
-    } else if (x.tagName === "OPTION") {
-      x.selected = y.hasAttribute("selected");
     }
     morphChildren(x, y);
+    // A select chooses among the options it has as each comes, goes or moves:
+    // what the view chose is known once they are all there.
+    // Where that is none, one that drops down has its first one that isn't
+    // disabled, which WebKit doesn't always go back to by itself.
+    if (x.tagName === "SELECT") {
+      const options = [...x.options];
+      for (const option of options) option.selected = option.hasAttribute("selected");
+      if (!x.multiple && x.size < 2 && !options.some((option) => option.hasAttribute("selected"))) {
+        const first = options.find((option) => !option.matches(":disabled"));
+        if (first) first.selected = true;
+      }
+    }
   }
 })();

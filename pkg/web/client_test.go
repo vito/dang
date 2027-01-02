@@ -697,6 +697,100 @@ func TestClientChangeAsFieldLeaves(t *testing.T) {
 	})
 }
 
+// keyedFiles are an app of fields with keys, in the order of the last of its
+// orders, each a word of what is typed at 0: "a", say, or "a:k" for a with the
+// key k, or "a:" for a without one. What a field hears of is listed.
+var keyedFiles = map[string]string{"app/main.dang": `import HTML
+import Web
+
+type Order { text: String! }
+type Typed { row: String!; text: String! }
+union Msg = Order | Typed
+
+type App implements Component[Msg!] {
+  order: String! = "a b c"
+  heard: [String!]! = []
+
+  update(msg: Msg!): App! {
+    case (msg) {
+      o: Order! => { order = o.text }
+      t: Typed! => { heard += ["${t.row}=${t.text}"] }
+    }
+    self
+  }
+
+  view: View[Msg!]! {
+    section {[
+      input(value: order, onInput: { v => Order(v) }),
+      p("heard ${heard.join(" ")}."),
+      ul { order.split(" ").reject { w => w == "" }.map { w => row(w) } },
+    ]}
+  }
+
+  let row(word: String!): View[Msg!]! {
+    let parts = word.split(":")
+    let name = parts[0]!
+    let key = if (parts.length == 1) { name } else if (parts[1] == "") { null } else { parts[1] }
+    li(key: key) { [input(class: name, onInput: { v => Typed(name, v) })] }
+  }
+}
+
+let app = start(App)
+`}
+
+// An item of a list with keys keeps its element, and the focus in it, wherever
+// a view puts it, and never becomes another's; what is typed in it next goes to
+// it. (tests/browser/keys.test.mjs has more, in browsers.)
+func TestClientKeys(t *testing.T) {
+	onHosts(t, writeApp(t, keyedFiles), func(t *testing.T, _ string, host http.Handler) {
+		for _, test := range []struct {
+			order string
+			// Whether b's element is kept.
+			kept bool
+		}{
+			{"x a b c", true},
+			{"b", true},
+			{"c b a", true},
+			{"c x a y b", true},
+			{"x: a b c", true},
+			{"a: b c:", true},
+			{"a c", false},
+			{"a b:other c", false},
+			{"a b: c", false},
+			{"", false},
+		} {
+			t.Run(test.order, func(t *testing.T) {
+				page := open(t, host)
+				page.run(`globalThis.field = document.querySelector("input.b"); field.focus()
+					fire("0", "input", {value: "` + test.order + `"})`)
+				page.until(`<input value="` + test.order + `"`)
+				got := page.strings(`return [...document.querySelector("ul").childNodes].map((li) => li.childNodes[0].getAttribute("class"))`)
+				var want []string
+				for _, word := range strings.Fields(test.order) {
+					name, _, _ := strings.Cut(word, ":")
+					want = append(want, name)
+				}
+				if !slices.Equal(got, want) {
+					t.Errorf("shows %q, want %q", got, want)
+				}
+				if !test.kept {
+					if focused := page.run(`return document.activeElement?.getAttribute("class") ?? null`); focused != nil {
+						t.Errorf("%v has the focus b's field had", focused)
+					}
+					page.noErrors()
+					return
+				}
+				if page.run(`return document.activeElement === field && document.querySelector("input.b") === field`) != true {
+					t.Error("b's field isn't the one that had the focus, or has it no more")
+				}
+				page.run(`fire(document.activeElement.dataset.path, "input", {value: "typed"})`)
+				page.until("heard b=typed.")
+				page.noErrors()
+			})
+		}
+	})
+}
+
 // bigFiles are an app that loads what is stored, adds to it, and stores it.
 var bigFiles = map[string]string{"app/main.dang": `import HTML
 import Web

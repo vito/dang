@@ -157,6 +157,54 @@ answer to a command.
   was, the error goes to the browser's console, and the next message is
   handled.
 
+## Lists that change {#web-keys}
+
+A page showing a new view keeps the elements it has and changes what differs,
+so a field keeps its focus and its caret as the visitor types. It takes an
+element for the one that was in its place. In a list, that may be another item's:
+add a row above the one being edited, and the next key goes to the wrong row.
+Give each item a `key`, which every tag takes:
+
+```dang
+ul { rows.map { r => li(key: toString(r.id)) { [field(r)] } } }
+```
+
+Now a row stays the same element wherever the list puts it, in both modes. A field
+in it that is being edited keeps its focus, its caret and what is selected in it,
+a link its focus, and an element what a library's JavaScript keeps on it. When
+the row with the focus is removed, the next key goes to no other. What comes and
+goes within a row, such as its links, needs keys of its own.
+
+- **A key is what the item is, not where:** an id from the data, never its index.
+  It is a `String`, any one, the empty one included. `null`, as when it is left
+  out, is no key.
+- **It is unique among siblings of one tag.** Another parent's children may have the
+  same keys. For a component's view, put it on the element around it:
+  `li(key: id) { [embedView(c) { … }] }`.
+- **An element never becomes one of another key, or of none.** With another key or
+  another tag it is a new element, and the old one goes, with the focus if it had
+  it.
+- **Siblings without a key, beside some that have one,** are matched in order with
+  those of the same tag without one: a notice above the rows disturbs none. Where no
+  sibling has a key, each is matched by its place, as before.
+- **Siblings of one tag that repeat a key** are matched in order among themselves, the
+  first with the first. Any update may then pass what one holds to another, so the
+  browser's console warns at the first one of such a list, once a page.
+- **It changes nothing else.** It is no `id`, isn't in what `render` returns, and an
+  event still goes to the view it was fired from (see [#web-order]).
+
+What a key doesn't keep:
+
+- **What the view doesn't say.** Any update closes a `details` the visitor opened,
+  and empties a field without a `value`, key or not. Hold in the component what has
+  to last.
+- **Text selected outside a field,** where the update changes it, or moves its row.
+- **The scroll position of the page as rows come above,** in Safari, which has no
+  scroll anchoring. Other browsers keep what is in sight where it is.
+- **What an element loses by leaving the page,** in a browser without `moveBefore`,
+  such as Safari. The row with the focus never moves; the others move around it,
+  and a frame in one of those loads again.
+
 ## JavaScript of a library's own {#web-host-commands}
 
 Web's commands store, focus and tell the time. For what else a page can do, a

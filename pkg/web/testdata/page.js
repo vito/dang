@@ -38,6 +38,13 @@ class Node {
     this.childNodes.push(n);
     return n;
   }
+  insertBefore(n, next) {
+    if (!next) return this.appendChild(n);
+    n.remove();
+    n.parentNode = this;
+    this.childNodes.splice(this.childNodes.indexOf(next), 0, n);
+    return n;
+  }
   remove() {
     if (!this.parentNode) return;
     this.leave();

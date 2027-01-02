@@ -13,6 +13,9 @@
 # (onInput: { v => Draft(v) }). See events.dang. A tag's last block
 # parameter may go after the call: its children, or, for input and
 # textarea, which have none, onInput: input(value: d) { v => Draft(v) }.
+#
+# key isn't an attribute: it tells an item of a list that changes from its
+# siblings, li(key: toString(todo.id)). See Element.key.
 
 """
 How text typed into an element is capitalized.
@@ -306,6 +309,7 @@ html[m](
   onClick: m = null,
   onDblclick: m = null,
   onKeydown: Map[m] = null,
+  key: String = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
@@ -357,6 +361,7 @@ html[m](
       onDblclick: onDblclick,
       onKeydown: onKeydown,
     ),
+    key: key,
     children: textContent(text, children),
   )
 }
@@ -403,6 +408,7 @@ head[m](
   onClick: m = null,
   onDblclick: m = null,
   onKeydown: Map[m] = null,
+  key: String = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
@@ -454,6 +460,7 @@ head[m](
       onDblclick: onDblclick,
       onKeydown: onKeydown,
     ),
+    key: key,
     children: textContent(text, children),
   )
 }
@@ -500,6 +507,7 @@ title[m](
   onClick: m = null,
   onDblclick: m = null,
   onKeydown: Map[m] = null,
+  key: String = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
@@ -551,6 +559,7 @@ title[m](
       onDblclick: onDblclick,
       onKeydown: onKeydown,
     ),
+    key: key,
     children: textContent(text, children),
   )
 }
@@ -598,6 +607,7 @@ base[m](
   onClick: m = null,
   onDblclick: m = null,
   onKeydown: Map[m] = null,
+  key: String = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
@@ -650,6 +660,7 @@ base[m](
       onDblclick: onDblclick,
       onKeydown: onKeydown,
     ),
+    key: key,
     void: true,
   )
 }
@@ -711,6 +722,7 @@ link[m](
   onClick: m = null,
   onDblclick: m = null,
   onKeydown: Map[m] = null,
+  key: String = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
@@ -777,6 +789,7 @@ link[m](
       onDblclick: onDblclick,
       onKeydown: onKeydown,
     ),
+    key: key,
     void: true,
   )
 }
@@ -827,6 +840,7 @@ meta[m](
   onClick: m = null,
   onDblclick: m = null,
   onKeydown: Map[m] = null,
+  key: String = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
@@ -882,6 +896,7 @@ meta[m](
       onDblclick: onDblclick,
       onKeydown: onKeydown,
     ),
+    key: key,
     void: true,
   )
 }
@@ -930,6 +945,7 @@ style[m](
   onClick: m = null,
   onDblclick: m = null,
   onKeydown: Map[m] = null,
+  key: String = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
@@ -983,6 +999,7 @@ style[m](
       onDblclick: onDblclick,
       onKeydown: onKeydown,
     ),
+    key: key,
     children: textContent(text, children),
     rawText: true,
   )
@@ -1030,6 +1047,7 @@ body[m](
   onClick: m = null,
   onDblclick: m = null,
   onKeydown: Map[m] = null,
+  key: String = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
@@ -1081,6 +1099,7 @@ body[m](
       onDblclick: onDblclick,
       onKeydown: onKeydown,
     ),
+    key: key,
     children: textContent(text, children),
   )
 }
@@ -1127,6 +1146,7 @@ article[m](
   onClick: m = null,
   onDblclick: m = null,
   onKeydown: Map[m] = null,
+  key: String = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
@@ -1178,6 +1198,7 @@ article[m](
       onDblclick: onDblclick,
       onKeydown: onKeydown,
     ),
+    key: key,
     children: textContent(text, children),
   )
 }
@@ -1224,6 +1245,7 @@ section[m](
   onClick: m = null,
   onDblclick: m = null,
   onKeydown: Map[m] = null,
+  key: String = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
@@ -1275,6 +1297,7 @@ section[m](
       onDblclick: onDblclick,
       onKeydown: onKeydown,
     ),
+    key: key,
     children: textContent(text, children),
   )
 }
@@ -1321,6 +1344,7 @@ nav[m](
   onClick: m = null,
   onDblclick: m = null,
   onKeydown: Map[m] = null,
+  key: String = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
@@ -1372,6 +1396,7 @@ nav[m](
       onDblclick: onDblclick,
       onKeydown: onKeydown,
     ),
+    key: key,
     children: textContent(text, children),
   )
 }
@@ -1418,6 +1443,7 @@ aside[m](
   onClick: m = null,
   onDblclick: m = null,
   onKeydown: Map[m] = null,
+  key: String = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
@@ -1469,6 +1495,7 @@ aside[m](
       onDblclick: onDblclick,
       onKeydown: onKeydown,
     ),
+    key: key,
     children: textContent(text, children),
   )
 }
@@ -1515,6 +1542,7 @@ h1[m](
   onClick: m = null,
   onDblclick: m = null,
   onKeydown: Map[m] = null,
+  key: String = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
@@ -1566,6 +1594,7 @@ h1[m](
       onDblclick: onDblclick,
       onKeydown: onKeydown,
     ),
+    key: key,
     children: textContent(text, children),
   )
 }
@@ -1612,6 +1641,7 @@ h2[m](
   onClick: m = null,
   onDblclick: m = null,
   onKeydown: Map[m] = null,
+  key: String = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
@@ -1663,6 +1693,7 @@ h2[m](
       onDblclick: onDblclick,
       onKeydown: onKeydown,
     ),
+    key: key,
     children: textContent(text, children),
   )
 }
@@ -1709,6 +1740,7 @@ h3[m](
   onClick: m = null,
   onDblclick: m = null,
   onKeydown: Map[m] = null,
+  key: String = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
@@ -1760,6 +1792,7 @@ h3[m](
       onDblclick: onDblclick,
       onKeydown: onKeydown,
     ),
+    key: key,
     children: textContent(text, children),
   )
 }
@@ -1806,6 +1839,7 @@ h4[m](
   onClick: m = null,
   onDblclick: m = null,
   onKeydown: Map[m] = null,
+  key: String = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
@@ -1857,6 +1891,7 @@ h4[m](
       onDblclick: onDblclick,
       onKeydown: onKeydown,
     ),
+    key: key,
     children: textContent(text, children),
   )
 }
@@ -1903,6 +1938,7 @@ h5[m](
   onClick: m = null,
   onDblclick: m = null,
   onKeydown: Map[m] = null,
+  key: String = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
@@ -1954,6 +1990,7 @@ h5[m](
       onDblclick: onDblclick,
       onKeydown: onKeydown,
     ),
+    key: key,
     children: textContent(text, children),
   )
 }
@@ -2000,6 +2037,7 @@ h6[m](
   onClick: m = null,
   onDblclick: m = null,
   onKeydown: Map[m] = null,
+  key: String = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
@@ -2051,6 +2089,7 @@ h6[m](
       onDblclick: onDblclick,
       onKeydown: onKeydown,
     ),
+    key: key,
     children: textContent(text, children),
   )
 }
@@ -2097,6 +2136,7 @@ hgroup[m](
   onClick: m = null,
   onDblclick: m = null,
   onKeydown: Map[m] = null,
+  key: String = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
@@ -2148,6 +2188,7 @@ hgroup[m](
       onDblclick: onDblclick,
       onKeydown: onKeydown,
     ),
+    key: key,
     children: textContent(text, children),
   )
 }
@@ -2194,6 +2235,7 @@ header[m](
   onClick: m = null,
   onDblclick: m = null,
   onKeydown: Map[m] = null,
+  key: String = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
@@ -2245,6 +2287,7 @@ header[m](
       onDblclick: onDblclick,
       onKeydown: onKeydown,
     ),
+    key: key,
     children: textContent(text, children),
   )
 }
@@ -2291,6 +2334,7 @@ footer[m](
   onClick: m = null,
   onDblclick: m = null,
   onKeydown: Map[m] = null,
+  key: String = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
@@ -2342,6 +2386,7 @@ footer[m](
       onDblclick: onDblclick,
       onKeydown: onKeydown,
     ),
+    key: key,
     children: textContent(text, children),
   )
 }
@@ -2388,6 +2433,7 @@ address[m](
   onClick: m = null,
   onDblclick: m = null,
   onKeydown: Map[m] = null,
+  key: String = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
@@ -2439,6 +2485,7 @@ address[m](
       onDblclick: onDblclick,
       onKeydown: onKeydown,
     ),
+    key: key,
     children: textContent(text, children),
   )
 }
@@ -2485,6 +2532,7 @@ main[m](
   onClick: m = null,
   onDblclick: m = null,
   onKeydown: Map[m] = null,
+  key: String = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
@@ -2536,6 +2584,7 @@ main[m](
       onDblclick: onDblclick,
       onKeydown: onKeydown,
     ),
+    key: key,
     children: textContent(text, children),
   )
 }
@@ -2582,6 +2631,7 @@ search[m](
   onClick: m = null,
   onDblclick: m = null,
   onKeydown: Map[m] = null,
+  key: String = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
@@ -2633,6 +2683,7 @@ search[m](
       onDblclick: onDblclick,
       onKeydown: onKeydown,
     ),
+    key: key,
     children: textContent(text, children),
   )
 }
@@ -2679,6 +2730,7 @@ p[m](
   onClick: m = null,
   onDblclick: m = null,
   onKeydown: Map[m] = null,
+  key: String = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
@@ -2730,6 +2782,7 @@ p[m](
       onDblclick: onDblclick,
       onKeydown: onKeydown,
     ),
+    key: key,
     children: textContent(text, children),
   )
 }
@@ -2775,6 +2828,7 @@ hr[m](
   onClick: m = null,
   onDblclick: m = null,
   onKeydown: Map[m] = null,
+  key: String = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
@@ -2825,6 +2879,7 @@ hr[m](
       onDblclick: onDblclick,
       onKeydown: onKeydown,
     ),
+    key: key,
     void: true,
   )
 }
@@ -2871,6 +2926,7 @@ pre[m](
   onClick: m = null,
   onDblclick: m = null,
   onKeydown: Map[m] = null,
+  key: String = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
@@ -2922,6 +2978,7 @@ pre[m](
       onDblclick: onDblclick,
       onKeydown: onKeydown,
     ),
+    key: key,
     children: textContent(text, children),
   )
 }
@@ -2969,6 +3026,7 @@ blockquote[m](
   onClick: m = null,
   onDblclick: m = null,
   onKeydown: Map[m] = null,
+  key: String = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
@@ -3021,6 +3079,7 @@ blockquote[m](
       onDblclick: onDblclick,
       onKeydown: onKeydown,
     ),
+    key: key,
     children: textContent(text, children),
   )
 }
@@ -3070,6 +3129,7 @@ ol[m](
   onClick: m = null,
   onDblclick: m = null,
   onKeydown: Map[m] = null,
+  key: String = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
@@ -3124,6 +3184,7 @@ ol[m](
       onDblclick: onDblclick,
       onKeydown: onKeydown,
     ),
+    key: key,
     children: textContent(text, children),
   )
 }
@@ -3170,6 +3231,7 @@ ul[m](
   onClick: m = null,
   onDblclick: m = null,
   onKeydown: Map[m] = null,
+  key: String = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
@@ -3221,6 +3283,7 @@ ul[m](
       onDblclick: onDblclick,
       onKeydown: onKeydown,
     ),
+    key: key,
     children: textContent(text, children),
   )
 }
@@ -3267,6 +3330,7 @@ menu[m](
   onClick: m = null,
   onDblclick: m = null,
   onKeydown: Map[m] = null,
+  key: String = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
@@ -3318,6 +3382,7 @@ menu[m](
       onDblclick: onDblclick,
       onKeydown: onKeydown,
     ),
+    key: key,
     children: textContent(text, children),
   )
 }
@@ -3365,6 +3430,7 @@ li[m](
   onClick: m = null,
   onDblclick: m = null,
   onKeydown: Map[m] = null,
+  key: String = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
@@ -3417,6 +3483,7 @@ li[m](
       onDblclick: onDblclick,
       onKeydown: onKeydown,
     ),
+    key: key,
     children: textContent(text, children),
   )
 }
@@ -3463,6 +3530,7 @@ dl[m](
   onClick: m = null,
   onDblclick: m = null,
   onKeydown: Map[m] = null,
+  key: String = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
@@ -3514,6 +3582,7 @@ dl[m](
       onDblclick: onDblclick,
       onKeydown: onKeydown,
     ),
+    key: key,
     children: textContent(text, children),
   )
 }
@@ -3560,6 +3629,7 @@ dt[m](
   onClick: m = null,
   onDblclick: m = null,
   onKeydown: Map[m] = null,
+  key: String = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
@@ -3611,6 +3681,7 @@ dt[m](
       onDblclick: onDblclick,
       onKeydown: onKeydown,
     ),
+    key: key,
     children: textContent(text, children),
   )
 }
@@ -3657,6 +3728,7 @@ dd[m](
   onClick: m = null,
   onDblclick: m = null,
   onKeydown: Map[m] = null,
+  key: String = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
@@ -3708,6 +3780,7 @@ dd[m](
       onDblclick: onDblclick,
       onKeydown: onKeydown,
     ),
+    key: key,
     children: textContent(text, children),
   )
 }
@@ -3754,6 +3827,7 @@ figure[m](
   onClick: m = null,
   onDblclick: m = null,
   onKeydown: Map[m] = null,
+  key: String = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
@@ -3805,6 +3879,7 @@ figure[m](
       onDblclick: onDblclick,
       onKeydown: onKeydown,
     ),
+    key: key,
     children: textContent(text, children),
   )
 }
@@ -3851,6 +3926,7 @@ figcaption[m](
   onClick: m = null,
   onDblclick: m = null,
   onKeydown: Map[m] = null,
+  key: String = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
@@ -3902,6 +3978,7 @@ figcaption[m](
       onDblclick: onDblclick,
       onKeydown: onKeydown,
     ),
+    key: key,
     children: textContent(text, children),
   )
 }
@@ -3948,6 +4025,7 @@ div[m](
   onClick: m = null,
   onDblclick: m = null,
   onKeydown: Map[m] = null,
+  key: String = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
@@ -3999,6 +4077,7 @@ div[m](
       onDblclick: onDblclick,
       onKeydown: onKeydown,
     ),
+    key: key,
     children: textContent(text, children),
   )
 }
@@ -4053,6 +4132,7 @@ a[m](
   onClick: m = null,
   onDblclick: m = null,
   onKeydown: Map[m] = null,
+  key: String = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
@@ -4112,6 +4192,7 @@ a[m](
       onDblclick: onDblclick,
       onKeydown: onKeydown,
     ),
+    key: key,
     children: textContent(text, children),
   )
 }
@@ -4158,6 +4239,7 @@ em[m](
   onClick: m = null,
   onDblclick: m = null,
   onKeydown: Map[m] = null,
+  key: String = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
@@ -4209,6 +4291,7 @@ em[m](
       onDblclick: onDblclick,
       onKeydown: onKeydown,
     ),
+    key: key,
     children: textContent(text, children),
   )
 }
@@ -4255,6 +4338,7 @@ strong[m](
   onClick: m = null,
   onDblclick: m = null,
   onKeydown: Map[m] = null,
+  key: String = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
@@ -4306,6 +4390,7 @@ strong[m](
       onDblclick: onDblclick,
       onKeydown: onKeydown,
     ),
+    key: key,
     children: textContent(text, children),
   )
 }
@@ -4352,6 +4437,7 @@ small[m](
   onClick: m = null,
   onDblclick: m = null,
   onKeydown: Map[m] = null,
+  key: String = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
@@ -4403,6 +4489,7 @@ small[m](
       onDblclick: onDblclick,
       onKeydown: onKeydown,
     ),
+    key: key,
     children: textContent(text, children),
   )
 }
@@ -4449,6 +4536,7 @@ s[m](
   onClick: m = null,
   onDblclick: m = null,
   onKeydown: Map[m] = null,
+  key: String = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
@@ -4500,6 +4588,7 @@ s[m](
       onDblclick: onDblclick,
       onKeydown: onKeydown,
     ),
+    key: key,
     children: textContent(text, children),
   )
 }
@@ -4546,6 +4635,7 @@ cite[m](
   onClick: m = null,
   onDblclick: m = null,
   onKeydown: Map[m] = null,
+  key: String = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
@@ -4597,6 +4687,7 @@ cite[m](
       onDblclick: onDblclick,
       onKeydown: onKeydown,
     ),
+    key: key,
     children: textContent(text, children),
   )
 }
@@ -4644,6 +4735,7 @@ q[m](
   onClick: m = null,
   onDblclick: m = null,
   onKeydown: Map[m] = null,
+  key: String = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
@@ -4696,6 +4788,7 @@ q[m](
       onDblclick: onDblclick,
       onKeydown: onKeydown,
     ),
+    key: key,
     children: textContent(text, children),
   )
 }
@@ -4742,6 +4835,7 @@ dfn[m](
   onClick: m = null,
   onDblclick: m = null,
   onKeydown: Map[m] = null,
+  key: String = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
@@ -4793,6 +4887,7 @@ dfn[m](
       onDblclick: onDblclick,
       onKeydown: onKeydown,
     ),
+    key: key,
     children: textContent(text, children),
   )
 }
@@ -4839,6 +4934,7 @@ abbr[m](
   onClick: m = null,
   onDblclick: m = null,
   onKeydown: Map[m] = null,
+  key: String = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
@@ -4890,6 +4986,7 @@ abbr[m](
       onDblclick: onDblclick,
       onKeydown: onKeydown,
     ),
+    key: key,
     children: textContent(text, children),
   )
 }
@@ -4936,6 +5033,7 @@ ruby[m](
   onClick: m = null,
   onDblclick: m = null,
   onKeydown: Map[m] = null,
+  key: String = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
@@ -4987,6 +5085,7 @@ ruby[m](
       onDblclick: onDblclick,
       onKeydown: onKeydown,
     ),
+    key: key,
     children: textContent(text, children),
   )
 }
@@ -5033,6 +5132,7 @@ rt[m](
   onClick: m = null,
   onDblclick: m = null,
   onKeydown: Map[m] = null,
+  key: String = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
@@ -5084,6 +5184,7 @@ rt[m](
       onDblclick: onDblclick,
       onKeydown: onKeydown,
     ),
+    key: key,
     children: textContent(text, children),
   )
 }
@@ -5130,6 +5231,7 @@ rp[m](
   onClick: m = null,
   onDblclick: m = null,
   onKeydown: Map[m] = null,
+  key: String = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
@@ -5181,6 +5283,7 @@ rp[m](
       onDblclick: onDblclick,
       onKeydown: onKeydown,
     ),
+    key: key,
     children: textContent(text, children),
   )
 }
@@ -5228,6 +5331,7 @@ data[m](
   onClick: m = null,
   onDblclick: m = null,
   onKeydown: Map[m] = null,
+  key: String = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
@@ -5280,6 +5384,7 @@ data[m](
       onDblclick: onDblclick,
       onKeydown: onKeydown,
     ),
+    key: key,
     children: textContent(text, children),
   )
 }
@@ -5327,6 +5432,7 @@ time[m](
   onClick: m = null,
   onDblclick: m = null,
   onKeydown: Map[m] = null,
+  key: String = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
@@ -5379,6 +5485,7 @@ time[m](
       onDblclick: onDblclick,
       onKeydown: onKeydown,
     ),
+    key: key,
     children: textContent(text, children),
   )
 }
@@ -5425,6 +5532,7 @@ code[m](
   onClick: m = null,
   onDblclick: m = null,
   onKeydown: Map[m] = null,
+  key: String = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
@@ -5476,6 +5584,7 @@ code[m](
       onDblclick: onDblclick,
       onKeydown: onKeydown,
     ),
+    key: key,
     children: textContent(text, children),
   )
 }
@@ -5522,6 +5631,7 @@ var[m](
   onClick: m = null,
   onDblclick: m = null,
   onKeydown: Map[m] = null,
+  key: String = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
@@ -5573,6 +5683,7 @@ var[m](
       onDblclick: onDblclick,
       onKeydown: onKeydown,
     ),
+    key: key,
     children: textContent(text, children),
   )
 }
@@ -5619,6 +5730,7 @@ samp[m](
   onClick: m = null,
   onDblclick: m = null,
   onKeydown: Map[m] = null,
+  key: String = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
@@ -5670,6 +5782,7 @@ samp[m](
       onDblclick: onDblclick,
       onKeydown: onKeydown,
     ),
+    key: key,
     children: textContent(text, children),
   )
 }
@@ -5716,6 +5829,7 @@ kbd[m](
   onClick: m = null,
   onDblclick: m = null,
   onKeydown: Map[m] = null,
+  key: String = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
@@ -5767,6 +5881,7 @@ kbd[m](
       onDblclick: onDblclick,
       onKeydown: onKeydown,
     ),
+    key: key,
     children: textContent(text, children),
   )
 }
@@ -5813,6 +5928,7 @@ sub[m](
   onClick: m = null,
   onDblclick: m = null,
   onKeydown: Map[m] = null,
+  key: String = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
@@ -5864,6 +5980,7 @@ sub[m](
       onDblclick: onDblclick,
       onKeydown: onKeydown,
     ),
+    key: key,
     children: textContent(text, children),
   )
 }
@@ -5910,6 +6027,7 @@ sup[m](
   onClick: m = null,
   onDblclick: m = null,
   onKeydown: Map[m] = null,
+  key: String = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
@@ -5961,6 +6079,7 @@ sup[m](
       onDblclick: onDblclick,
       onKeydown: onKeydown,
     ),
+    key: key,
     children: textContent(text, children),
   )
 }
@@ -6007,6 +6126,7 @@ i[m](
   onClick: m = null,
   onDblclick: m = null,
   onKeydown: Map[m] = null,
+  key: String = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
@@ -6058,6 +6178,7 @@ i[m](
       onDblclick: onDblclick,
       onKeydown: onKeydown,
     ),
+    key: key,
     children: textContent(text, children),
   )
 }
@@ -6104,6 +6225,7 @@ b[m](
   onClick: m = null,
   onDblclick: m = null,
   onKeydown: Map[m] = null,
+  key: String = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
@@ -6155,6 +6277,7 @@ b[m](
       onDblclick: onDblclick,
       onKeydown: onKeydown,
     ),
+    key: key,
     children: textContent(text, children),
   )
 }
@@ -6201,6 +6324,7 @@ u[m](
   onClick: m = null,
   onDblclick: m = null,
   onKeydown: Map[m] = null,
+  key: String = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
@@ -6252,6 +6376,7 @@ u[m](
       onDblclick: onDblclick,
       onKeydown: onKeydown,
     ),
+    key: key,
     children: textContent(text, children),
   )
 }
@@ -6298,6 +6423,7 @@ mark[m](
   onClick: m = null,
   onDblclick: m = null,
   onKeydown: Map[m] = null,
+  key: String = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
@@ -6349,6 +6475,7 @@ mark[m](
       onDblclick: onDblclick,
       onKeydown: onKeydown,
     ),
+    key: key,
     children: textContent(text, children),
   )
 }
@@ -6395,6 +6522,7 @@ bdi[m](
   onClick: m = null,
   onDblclick: m = null,
   onKeydown: Map[m] = null,
+  key: String = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
@@ -6446,6 +6574,7 @@ bdi[m](
       onDblclick: onDblclick,
       onKeydown: onKeydown,
     ),
+    key: key,
     children: textContent(text, children),
   )
 }
@@ -6492,6 +6621,7 @@ bdo[m](
   onClick: m = null,
   onDblclick: m = null,
   onKeydown: Map[m] = null,
+  key: String = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
@@ -6543,6 +6673,7 @@ bdo[m](
       onDblclick: onDblclick,
       onKeydown: onKeydown,
     ),
+    key: key,
     children: textContent(text, children),
   )
 }
@@ -6589,6 +6720,7 @@ span[m](
   onClick: m = null,
   onDblclick: m = null,
   onKeydown: Map[m] = null,
+  key: String = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
@@ -6640,6 +6772,7 @@ span[m](
       onDblclick: onDblclick,
       onKeydown: onKeydown,
     ),
+    key: key,
     children: textContent(text, children),
   )
 }
@@ -6685,6 +6818,7 @@ br[m](
   onClick: m = null,
   onDblclick: m = null,
   onKeydown: Map[m] = null,
+  key: String = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
@@ -6735,6 +6869,7 @@ br[m](
       onDblclick: onDblclick,
       onKeydown: onKeydown,
     ),
+    key: key,
     void: true,
   )
 }
@@ -6780,6 +6915,7 @@ wbr[m](
   onClick: m = null,
   onDblclick: m = null,
   onKeydown: Map[m] = null,
+  key: String = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
@@ -6830,6 +6966,7 @@ wbr[m](
       onDblclick: onDblclick,
       onKeydown: onKeydown,
     ),
+    key: key,
     void: true,
   )
 }
@@ -6878,6 +7015,7 @@ ins[m](
   onClick: m = null,
   onDblclick: m = null,
   onKeydown: Map[m] = null,
+  key: String = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
@@ -6931,6 +7069,7 @@ ins[m](
       onDblclick: onDblclick,
       onKeydown: onKeydown,
     ),
+    key: key,
     children: textContent(text, children),
   )
 }
@@ -6979,6 +7118,7 @@ del[m](
   onClick: m = null,
   onDblclick: m = null,
   onKeydown: Map[m] = null,
+  key: String = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
@@ -7032,6 +7172,7 @@ del[m](
       onDblclick: onDblclick,
       onKeydown: onKeydown,
     ),
+    key: key,
     children: textContent(text, children),
   )
 }
@@ -7078,6 +7219,7 @@ picture[m](
   onClick: m = null,
   onDblclick: m = null,
   onKeydown: Map[m] = null,
+  key: String = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
@@ -7129,6 +7271,7 @@ picture[m](
       onDblclick: onDblclick,
       onKeydown: onKeydown,
     ),
+    key: key,
     children: textContent(text, children),
   )
 }
@@ -7181,6 +7324,7 @@ source[m](
   onClick: m = null,
   onDblclick: m = null,
   onKeydown: Map[m] = null,
+  key: String = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
@@ -7238,6 +7382,7 @@ source[m](
       onDblclick: onDblclick,
       onKeydown: onKeydown,
     ),
+    key: key,
     void: true,
   )
 }
@@ -7296,6 +7441,7 @@ img[m](
   onClick: m = null,
   onDblclick: m = null,
   onKeydown: Map[m] = null,
+  key: String = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
@@ -7359,6 +7505,7 @@ img[m](
       onDblclick: onDblclick,
       onKeydown: onKeydown,
     ),
+    key: key,
     void: true,
   )
 }
@@ -7415,6 +7562,7 @@ iframe[m](
   onClick: m = null,
   onDblclick: m = null,
   onKeydown: Map[m] = null,
+  key: String = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
@@ -7476,6 +7624,7 @@ iframe[m](
       onDblclick: onDblclick,
       onKeydown: onKeydown,
     ),
+    key: key,
     children: textContent(text, children),
   )
 }
@@ -7525,6 +7674,7 @@ embed[m](
   onClick: m = null,
   onDblclick: m = null,
   onKeydown: Map[m] = null,
+  key: String = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
@@ -7579,6 +7729,7 @@ embed[m](
       onDblclick: onDblclick,
       onKeydown: onKeydown,
     ),
+    key: key,
     void: true,
   )
 }
@@ -7631,6 +7782,7 @@ object[m](
   onClick: m = null,
   onDblclick: m = null,
   onKeydown: Map[m] = null,
+  key: String = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
@@ -7688,6 +7840,7 @@ object[m](
       onDblclick: onDblclick,
       onKeydown: onKeydown,
     ),
+    key: key,
     children: textContent(text, children),
   )
 }
@@ -7745,6 +7898,7 @@ video[m](
   onClick: m = null,
   onDblclick: m = null,
   onKeydown: Map[m] = null,
+  key: String = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
@@ -7807,6 +7961,7 @@ video[m](
       onDblclick: onDblclick,
       onKeydown: onKeydown,
     ),
+    key: key,
     children: textContent(text, children),
   )
 }
@@ -7860,6 +8015,7 @@ audio[m](
   onClick: m = null,
   onDblclick: m = null,
   onKeydown: Map[m] = null,
+  key: String = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
@@ -7918,6 +8074,7 @@ audio[m](
       onDblclick: onDblclick,
       onKeydown: onKeydown,
     ),
+    key: key,
     children: textContent(text, children),
   )
 }
@@ -7968,6 +8125,7 @@ track[m](
   onClick: m = null,
   onDblclick: m = null,
   onKeydown: Map[m] = null,
+  key: String = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
@@ -8023,6 +8181,7 @@ track[m](
       onDblclick: onDblclick,
       onKeydown: onKeydown,
     ),
+    key: key,
     void: true,
   )
 }
@@ -8070,6 +8229,7 @@ map[m](
   onClick: m = null,
   onDblclick: m = null,
   onKeydown: Map[m] = null,
+  key: String = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
@@ -8122,6 +8282,7 @@ map[m](
       onDblclick: onDblclick,
       onKeydown: onKeydown,
     ),
+    key: key,
     children: textContent(text, children),
   )
 }
@@ -8176,6 +8337,7 @@ area[m](
   onClick: m = null,
   onDblclick: m = null,
   onKeydown: Map[m] = null,
+  key: String = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
@@ -8235,6 +8397,7 @@ area[m](
       onDblclick: onDblclick,
       onKeydown: onKeydown,
     ),
+    key: key,
     void: true,
   )
 }
@@ -8281,6 +8444,7 @@ table[m](
   onClick: m = null,
   onDblclick: m = null,
   onKeydown: Map[m] = null,
+  key: String = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
@@ -8332,6 +8496,7 @@ table[m](
       onDblclick: onDblclick,
       onKeydown: onKeydown,
     ),
+    key: key,
     children: textContent(text, children),
   )
 }
@@ -8378,6 +8543,7 @@ caption[m](
   onClick: m = null,
   onDblclick: m = null,
   onKeydown: Map[m] = null,
+  key: String = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
@@ -8429,6 +8595,7 @@ caption[m](
       onDblclick: onDblclick,
       onKeydown: onKeydown,
     ),
+    key: key,
     children: textContent(text, children),
   )
 }
@@ -8476,6 +8643,7 @@ colgroup[m](
   onClick: m = null,
   onDblclick: m = null,
   onKeydown: Map[m] = null,
+  key: String = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
@@ -8528,6 +8696,7 @@ colgroup[m](
       onDblclick: onDblclick,
       onKeydown: onKeydown,
     ),
+    key: key,
     children: textContent(text, children),
   )
 }
@@ -8574,6 +8743,7 @@ col[m](
   onClick: m = null,
   onDblclick: m = null,
   onKeydown: Map[m] = null,
+  key: String = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
@@ -8625,6 +8795,7 @@ col[m](
       onDblclick: onDblclick,
       onKeydown: onKeydown,
     ),
+    key: key,
     void: true,
   )
 }
@@ -8671,6 +8842,7 @@ tbody[m](
   onClick: m = null,
   onDblclick: m = null,
   onKeydown: Map[m] = null,
+  key: String = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
@@ -8722,6 +8894,7 @@ tbody[m](
       onDblclick: onDblclick,
       onKeydown: onKeydown,
     ),
+    key: key,
     children: textContent(text, children),
   )
 }
@@ -8768,6 +8941,7 @@ thead[m](
   onClick: m = null,
   onDblclick: m = null,
   onKeydown: Map[m] = null,
+  key: String = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
@@ -8819,6 +8993,7 @@ thead[m](
       onDblclick: onDblclick,
       onKeydown: onKeydown,
     ),
+    key: key,
     children: textContent(text, children),
   )
 }
@@ -8865,6 +9040,7 @@ tfoot[m](
   onClick: m = null,
   onDblclick: m = null,
   onKeydown: Map[m] = null,
+  key: String = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
@@ -8916,6 +9092,7 @@ tfoot[m](
       onDblclick: onDblclick,
       onKeydown: onKeydown,
     ),
+    key: key,
     children: textContent(text, children),
   )
 }
@@ -8962,6 +9139,7 @@ tr[m](
   onClick: m = null,
   onDblclick: m = null,
   onKeydown: Map[m] = null,
+  key: String = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
@@ -9013,6 +9191,7 @@ tr[m](
       onDblclick: onDblclick,
       onKeydown: onKeydown,
     ),
+    key: key,
     children: textContent(text, children),
   )
 }
@@ -9062,6 +9241,7 @@ td[m](
   onClick: m = null,
   onDblclick: m = null,
   onKeydown: Map[m] = null,
+  key: String = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
@@ -9116,6 +9296,7 @@ td[m](
       onDblclick: onDblclick,
       onKeydown: onKeydown,
     ),
+    key: key,
     children: textContent(text, children),
   )
 }
@@ -9167,6 +9348,7 @@ th[m](
   onClick: m = null,
   onDblclick: m = null,
   onKeydown: Map[m] = null,
+  key: String = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
@@ -9223,6 +9405,7 @@ th[m](
       onDblclick: onDblclick,
       onKeydown: onKeydown,
     ),
+    key: key,
     children: textContent(text, children),
   )
 }
@@ -9281,6 +9464,7 @@ form[m](
   onClick: m = null,
   onDblclick: m = null,
   onKeydown: Map[m] = null,
+  key: String = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
@@ -9344,6 +9528,7 @@ form[m](
       onDblclick: onDblclick,
       onKeydown: onKeydown,
     ),
+    key: key,
     children: textContent(text, children),
   )
 }
@@ -9391,6 +9576,7 @@ label[m](
   onClick: m = null,
   onDblclick: m = null,
   onKeydown: Map[m] = null,
+  key: String = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
@@ -9443,6 +9629,7 @@ label[m](
       onDblclick: onDblclick,
       onKeydown: onKeydown,
     ),
+    key: key,
     children: textContent(text, children),
   )
 }
@@ -9522,6 +9709,7 @@ input[m](
   onClick: m = null,
   onDblclick: m = null,
   onKeydown: Map[m] = null,
+  key: String = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
@@ -9608,6 +9796,7 @@ input[m](
       onDblclick: onDblclick,
       onKeydown: onKeydown,
     ),
+    key: key,
     void: true,
   )
 }
@@ -9668,6 +9857,7 @@ button[m](
   onClick: m = null,
   onDblclick: m = null,
   onKeydown: Map[m] = null,
+  key: String = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
@@ -9733,6 +9923,7 @@ button[m](
       onDblclick: onDblclick,
       onKeydown: onKeydown,
     ),
+    key: key,
     children: textContent(text, children),
   )
 }
@@ -9788,6 +9979,7 @@ select[m](
   onClick: m = null,
   onDblclick: m = null,
   onKeydown: Map[m] = null,
+  key: String = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
@@ -9848,6 +10040,7 @@ select[m](
       onDblclick: onDblclick,
       onKeydown: onKeydown,
     ),
+    key: key,
     children: textContent(text, children),
   )
 }
@@ -9894,6 +10087,7 @@ datalist[m](
   onClick: m = null,
   onDblclick: m = null,
   onKeydown: Map[m] = null,
+  key: String = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
@@ -9945,6 +10139,7 @@ datalist[m](
       onDblclick: onDblclick,
       onKeydown: onKeydown,
     ),
+    key: key,
     children: textContent(text, children),
   )
 }
@@ -9993,6 +10188,7 @@ optgroup[m](
   onClick: m = null,
   onDblclick: m = null,
   onKeydown: Map[m] = null,
+  key: String = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
@@ -10046,6 +10242,7 @@ optgroup[m](
       onDblclick: onDblclick,
       onKeydown: onKeydown,
     ),
+    key: key,
     children: textContent(text, children),
   )
 }
@@ -10096,6 +10293,7 @@ option[m](
   onClick: m = null,
   onDblclick: m = null,
   onKeydown: Map[m] = null,
+  key: String = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
@@ -10151,6 +10349,7 @@ option[m](
       onDblclick: onDblclick,
       onKeydown: onKeydown,
     ),
+    key: key,
     children: textContent(text, children),
   )
 }
@@ -10211,6 +10410,7 @@ textarea[m](
   onClick: m = null,
   onDblclick: m = null,
   onKeydown: Map[m] = null,
+  key: String = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
@@ -10277,6 +10477,7 @@ textarea[m](
       onDblclick: onDblclick,
       onKeydown: onKeydown,
     ),
+    key: key,
     children: textContent(text, []),
   )
 }
@@ -10326,6 +10527,7 @@ output[m](
   onClick: m = null,
   onDblclick: m = null,
   onKeydown: Map[m] = null,
+  key: String = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
@@ -10380,6 +10582,7 @@ output[m](
       onDblclick: onDblclick,
       onKeydown: onKeydown,
     ),
+    key: key,
     children: textContent(text, children),
   )
 }
@@ -10428,6 +10631,7 @@ progress[m](
   onClick: m = null,
   onDblclick: m = null,
   onKeydown: Map[m] = null,
+  key: String = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
@@ -10481,6 +10685,7 @@ progress[m](
       onDblclick: onDblclick,
       onKeydown: onKeydown,
     ),
+    key: key,
     children: textContent(text, children),
   )
 }
@@ -10533,6 +10738,7 @@ meter[m](
   onClick: m = null,
   onDblclick: m = null,
   onKeydown: Map[m] = null,
+  key: String = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
@@ -10590,6 +10796,7 @@ meter[m](
       onDblclick: onDblclick,
       onKeydown: onKeydown,
     ),
+    key: key,
     children: textContent(text, children),
   )
 }
@@ -10641,6 +10848,7 @@ fieldset[m](
   onClick: m = null,
   onDblclick: m = null,
   onKeydown: Map[m] = null,
+  key: String = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
@@ -10697,6 +10905,7 @@ fieldset[m](
       onDblclick: onDblclick,
       onKeydown: onKeydown,
     ),
+    key: key,
     children: textContent(text, children),
   )
 }
@@ -10743,6 +10952,7 @@ legend[m](
   onClick: m = null,
   onDblclick: m = null,
   onKeydown: Map[m] = null,
+  key: String = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
@@ -10794,6 +11004,7 @@ legend[m](
       onDblclick: onDblclick,
       onKeydown: onKeydown,
     ),
+    key: key,
     children: textContent(text, children),
   )
 }
@@ -10842,6 +11053,7 @@ details[m](
   onClick: m = null,
   onDblclick: m = null,
   onKeydown: Map[m] = null,
+  key: String = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
@@ -10895,6 +11107,7 @@ details[m](
       onDblclick: onDblclick,
       onKeydown: onKeydown,
     ),
+    key: key,
     children: textContent(text, children),
   )
 }
@@ -10941,6 +11154,7 @@ summary[m](
   onClick: m = null,
   onDblclick: m = null,
   onKeydown: Map[m] = null,
+  key: String = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
@@ -10992,6 +11206,7 @@ summary[m](
       onDblclick: onDblclick,
       onKeydown: onKeydown,
     ),
+    key: key,
     children: textContent(text, children),
   )
 }
@@ -11040,6 +11255,7 @@ dialog[m](
   onClick: m = null,
   onDblclick: m = null,
   onKeydown: Map[m] = null,
+  key: String = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
@@ -11093,6 +11309,7 @@ dialog[m](
       onDblclick: onDblclick,
       onKeydown: onKeydown,
     ),
+    key: key,
     children: textContent(text, children),
   )
 }
@@ -11149,6 +11366,7 @@ script[m](
   onClick: m = null,
   onDblclick: m = null,
   onKeydown: Map[m] = null,
+  key: String = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
@@ -11210,6 +11428,7 @@ script[m](
       onDblclick: onDblclick,
       onKeydown: onKeydown,
     ),
+    key: key,
     children: textContent(text, children),
     rawText: true,
   )
@@ -11257,6 +11476,7 @@ noscript[m](
   onClick: m = null,
   onDblclick: m = null,
   onKeydown: Map[m] = null,
+  key: String = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
@@ -11308,6 +11528,7 @@ noscript[m](
       onDblclick: onDblclick,
       onKeydown: onKeydown,
     ),
+    key: key,
     children: textContent(text, children),
   )
 }
@@ -11358,6 +11579,7 @@ template[m](
   onClick: m = null,
   onDblclick: m = null,
   onKeydown: Map[m] = null,
+  key: String = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
@@ -11413,6 +11635,7 @@ template[m](
       onDblclick: onDblclick,
       onKeydown: onKeydown,
     ),
+    key: key,
     children: textContent(text, children),
   )
 }
@@ -11460,6 +11683,7 @@ slot[m](
   onClick: m = null,
   onDblclick: m = null,
   onKeydown: Map[m] = null,
+  key: String = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
@@ -11512,6 +11736,7 @@ slot[m](
       onDblclick: onDblclick,
       onKeydown: onKeydown,
     ),
+    key: key,
     children: textContent(text, children),
   )
 }
@@ -11560,6 +11785,7 @@ canvas[m](
   onClick: m = null,
   onDblclick: m = null,
   onKeydown: Map[m] = null,
+  key: String = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
@@ -11613,6 +11839,7 @@ canvas[m](
       onDblclick: onDblclick,
       onKeydown: onKeydown,
     ),
+    key: key,
     children: textContent(text, children),
   )
 }

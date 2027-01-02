@@ -209,7 +209,8 @@ type Runtime[m] {
 
   """
   The view as HTML for a client runtime: the root says which version it is,
-  and each element with handlers which events it takes and where it is.
+  each element with handlers which events it takes and where it is, and each
+  with a key what that is.
   """
   html: String! {
     case (tree) {
@@ -344,6 +345,10 @@ let liveHtml[m](n: View[m]!, path: [Int!]!): String! {
         e
           .withAttr("data-on", e.on.map { h => handlerToken(h) }.join(" "))
           .withAttr("data-path", path.map { i => toString(i) }.join("."))
+      }
+      # Not data-key, which is an app's to use.
+      if (e.key != null) {
+        tagged = tagged.withAttr("data-dang-key", e.key)
       }
       if (!e.rawText) {
         tagged.children = e.children.map { c, i => Raw(liveHtml(c, path + [i])) }
