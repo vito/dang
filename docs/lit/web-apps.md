@@ -88,6 +88,14 @@ with or without `--server`, and `dang build --target web` check its type with
 the rest of the module, and refuse any other before anything is served or
 written. `dang build --target js` compiles any module.
 
+`Runtime(App)` is another spelling of `start(App)`. Both derive the tree from
+the component's `view`. You can inspect `app`, `tree`, `version` and `past` on
+a runtime, but can't pass it a tree or replace those fields: the next runtime
+comes only from `dispatch` and the events, answers and signals the host
+delivers. They are computed, so printing a runtime shows `Runtime()`, and
+`JSON.encode` writes its private storage, whose names may change. Select what
+you want to see instead: `print(r.{{app, tree, version}})`.
+
 The page is styled with the directory's `style.css`, if it has one, or a
 default.
 

@@ -13,4 +13,6 @@ r.tree = made
 r.app = App
 r.past = [made]
 r.version = 2
+r.shown = made
+r.step(1)
 Runtime(App, made)
