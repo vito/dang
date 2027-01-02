@@ -1,10 +1,11 @@
 // The client side of a web app (pkg/web, dang serve): delivers DOM events
-// to the visitor's runtime, and morphs the HTML it answers with into the
-// page.
+// to the visitor's runtime, and has the page show the view it comes to.
 //
 // The runtime is on the server unless the page carries the app compiled to
 // JS (app.js, which defines window.Dang): then it runs here, and an event
-// never leaves the page.
+// never leaves the page. A server answers with the view's HTML, which is
+// morphed into the page. A runtime here has the view itself, which the page is
+// compared with, and only what the parser would alter goes by way of HTML.
 //
 // Either way the runtime takes its inputs, events and the answers to its
 // commands, from one queue, in order. The commands an input sends are all
@@ -70,23 +71,51 @@
   let deliveries = [];
   let warned = false; // Whether warnRepeated has.
 
-  const render = (html) => {
-    const next = document.createElement("template");
-    next.innerHTML = html;
+  // rendering has change make the page's view the next one.
+  const rendering = (change) => {
     leaving = version();
     try {
-      morphChildren(app, next.content);
+      change();
     } finally {
       for (const [el, name, value] of deliveries) put(el, name, value);
       deliveries = [];
       leaving = null;
+      catchUp();
+      placed.clear();
+    }
+  };
+
+  // render renders a view as its HTML, which is all that a server sends of it.
+  const render = (html) => {
+    const next = document.createElement("template");
+    next.innerHTML = html;
+    rendering(() => match(app, [...next.content.childNodes], []));
+  };
+
+  // renderView renders the view of the runtime next as it has it, if html, what
+  // lookThrough said of it, is null; else as that.
+  const renderView = (next, html) => {
+    catchUp();
+    if (html !== null) return render(html);
+    sharing = true;
+    try {
+      rendering(() => match(app, [next.tree], [""]));
+    } finally {
+      sharing = false;
     }
   };
 
   // put sets an attribute, or with null removes it.
   const put = (el, name, value) => {
+    if (el.getAttribute(name) === value) return;
     if (value === null) el.removeAttribute(name);
-    else if (el.getAttribute(name) !== value) el.setAttribute(name, value);
+    else el.setAttribute(name, value);
+    note(el, name.toLowerCase());
+  };
+  // say sets what a text says.
+  const say = (n, text) => {
+    n.nodeValue = text;
+    note(n, null);
   };
 
   // The commands the app emitted (Web's Cmd), [{id, module, name, args}],
@@ -241,6 +270,698 @@
   // opened again from the browser's cache is another, of the same visitor.
   const page = Math.random().toString(36).slice(2);
 
+  // ── a view as it is ────────────────────────────────────────────────────
+  // In the page a view needn't be HTML first: it is compared with the page
+  // element by element, as the runtime has it. But the page has to be what the
+  // parser would have made of its HTML, as it is where the server sends that. So
+  // an element is taken as it is only where the parser would leave it as it is,
+  // by these rules. What they say nothing of (raw markup, an app's own View, an
+  // svg, a p in a p) is written as HTML and parsed, by itself where it can be.
+  //
+  // What an element is in bars others from being in it, however deep: a p
+  // would end the one it is in. A rule's bars are what the element can't be in,
+  // opens what it bars, and shuts what may be in it again, whatever it is in.
+  const [P, A, BUTTON, FORM, LI, DD] = [1, 2, 4, 8, 16, 32];
+  const ITEMS = LI | DD;
+  const ruled = (tag, more) => ({ tag, name: tag.toUpperCase(), bars: 0, opens: 0, shuts: 0, void: false, raw: false, text: false, strict: false, own: false, heading: false, within: null, ...more });
+  const rules = new Map();
+  const rule = (tags, bars = 0, opens = 0, shuts = 0, more = {}) => {
+    for (const tag of tags.split(" ")) rules.set(tag, ruled(tag, { bars, opens, shuts, ...more }));
+  };
+  rule("span label abbr cite dfn kbd q sub sup var samp mark time output progress meter data bdi bdo ins del map canvas audio video picture legend datalist slot");
+  rule("b big code em font i s small strike strong tt u");
+  rule("a", A, A);
+  rule("button", BUTTON, BUTTON, P | ITEMS);
+  rule("address div dialog search", P);
+  rule("p", P, P);
+  rule("article aside blockquote center details dl fieldset figcaption figure footer header hgroup main menu nav ol section summary ul", P, 0, ITEMS);
+  rule("h1 h2 h3 h4 h5 h6", P, 0, ITEMS, { heading: true });
+  rule("form", P | FORM, FORM, ITEMS);
+  rule("li", P | LI, LI, DD);
+  rule("dd dt", P | DD, DD, LI);
+  // It drops a newline it starts with: what is parsed in one is with it.
+  rule("pre", P, 0, ITEMS, { own: true });
+  rule("area br embed img input link meta source track wbr", 0, 0, 0, { void: true });
+  rule("hr", P, 0, 0, { void: true });
+  rule("textarea", 0, 0, 0, { text: true });
+  rule("style", 0, 0, 0, { text: true, raw: true });
+  // These hold only what is for them (within); the parser puts all else, text
+  // too, elsewhere.
+  rule("table", P, 0, 0, { strict: true });
+  rule("thead tbody tfoot", 0, 0, 0, { strict: true, within: ["table"] });
+  rule("tr", 0, 0, 0, { strict: true, within: ["thead", "tbody", "tfoot"] });
+  rule("td th", 0, 0, A | BUTTON | ITEMS, { within: ["tr"] });
+  rule("caption", 0, 0, A | BUTTON | ITEMS, { within: ["table"] });
+  rule("colgroup", 0, 0, 0, { strict: true, within: ["table"] });
+  rule("col", 0, 0, 0, { void: true, within: ["colgroup"] });
+  rule("select", 0, 0, 0, { strict: true });
+  rule("optgroup", 0, 0, 0, { strict: true, within: ["select"] });
+  rule("option", 0, 0, 0, { text: true, within: ["select", "optgroup", "datalist"] });
+  const top = ruled("");
+
+  // remember has map hold what made says of key, asked once while it is held:
+  // what a page asks of has no end, so the map does.
+  const remember = (map, key, made) => {
+    let is = map.get(key);
+    if (is === undefined) {
+      is = made(key);
+      if (map.size >= 1000) map.clear();
+      map.set(key, is);
+    }
+    return is;
+  };
+
+  // The rule of tag, an element of a page's own too: undefined if it has none.
+  const customs = new Map();
+  const ruleOf = (tag) => rules.get(tag) ?? (/^[a-z][a-z0-9]*(-[a-z0-9]+)+$/.test(tag) ? remember(customs, tag, ruled) : undefined);
+
+  // What a view is, by its class: the library's own Element, Text or Raw, which
+  // the compiled app says (Dang.$rt.views), or an app's, whatever its name and
+  // fields, which says what its HTML is.
+  const [ELEMENT, TEXT, RAW, OWN] = [1, 2, 3, 4];
+  const library = window.Dang?.$rt?.views ?? {};
+  const sortOf = (v) => {
+    const C = v.$class;
+    return C === library.Element ? ELEMENT : C === library.Text ? TEXT : C === library.Raw ? RAW : OWN;
+  };
+
+  // Whether an attribute can be set as the parser would by name: not those that
+  // only it can (is), or that the client's own would be mistaken for.
+  const names = new Map();
+  const settable = (name) =>
+    remember(names, name, () => /^[a-z_][\w.:-]*$/i.test(name) && !/^(is|data-on|data-path|data-version|data-dang-key)$/i.test(name));
+  // Whether a later attribute has the name of the ith: the last one holds.
+  const overridden = (attrs, i) => {
+    const { name } = attrs[i];
+    for (let j = i + 1; j < attrs.length; j++) {
+      const other = attrs[j].name;
+      if (other === name || (other.length === name.length && other.toLowerCase() === name.toLowerCase())) return true;
+    }
+    return false;
+  };
+
+  // Text as the parser reads it: one newline however it is written, and no NUL.
+  const unclean = /[\r\0]/;
+  const clean = (s, nul = "\ufffd") => (unclean.test(s) ? s.replace(/\r\n?/g, "\n").replaceAll("\0", nul) : s);
+  const childPath = (path, i) => (path === "" ? String(i) : path + "." + i);
+  const tokens = (on) => on.map((h) => (h.key == null ? h.event : h.event + ":" + (h.key === " " ? "Space" : h.key))).join(" ");
+
+  // lookThrough looks through the view of the runtime next, before the page's
+  // becomes it. It gives null if the view can be compared as it is, having parsed
+  // what is to be of it; if it can't, all of its HTML. A view that can't be
+  // written raises, which leaves the page and its runtime as they were.
+  let viewing = null; // The runtime whose view it is,
+  let showing = ""; // and the view's version.
+  let chain = []; // The tags of the elements that hold the one looked at.
+  let mixed = new Map(); // The children of those that hold something parsed, by view and path.
+  let parsed = new Map(); // What was parsed, by what holds it and its HTML,
+  let before = new Map(); // and what the view before this one had of that.
+  let odd = new Set(); // The paths of the elements whose plan can't be used.
+  let said = new Map(); // The HTML of an app's own views, by path: each is asked once.
+  let looked = new Map(); // What lookAt said of each element, by path.
+  const lookThrough = (next) => {
+    [viewing, showing] = [next, String(next.version)];
+    [chain, mixed, before, parsed, odd, said, looked] = [[], new Map(), parsed, new Map(), new Set(), new Map(), new Map()];
+    const whole = fits(next.tree, top, "", 0);
+    before.clear();
+    looked.clear();
+    return whole ? null : written(next.tree, "");
+  };
+
+  // Whether v, in an element of the rule parent, is an element that can be taken as
+  // it is, with all it holds.
+  const fits = (v, parent, path, barred) => sortOf(v) === ELEMENT && lookAt(v, parent, path, barred) === FITS;
+
+  // lookAt looks at element v, in one of the rule parent, inside what bars barred,
+  // and through all it holds: by its plan, or else as any other. It says what look
+  // does. A plan looks through the lists it was given before it is known to be of
+  // use, and if it isn't they are again, as what the element holds. So what came
+  // of each element is kept: looked through twice in each that holds it, one ten
+  // deep would be a thousand times.
+  const lookAt = (v, parent, path, barred) => {
+    const was = looked.get(path);
+    if (was !== undefined && was.v === v && was.parent === parent && was.barred === barred) return was.tried;
+    let tried = FITS;
+    if (!planned(v, parent, path, barred)) {
+      const r = fit(v, parent, barred);
+      tried = r === null ? 0 : look(v, r, path, barred);
+    }
+    looked.set(path, { v, parent, barred, tried });
+    return tried;
+  };
+
+  // The rule of element v, if it is one the parser leaves as it is in one of
+  // the rule parent, inside what bars barred; else null.
+  const fit = (v, parent, barred) => {
+    const r = ruleOf(v.tag);
+    if (r === undefined || r.bars & barred || r.void !== v.void || r.raw !== v.rawText) return null;
+    if (r.within === null ? parent.strict : !r.within.includes(parent.tag)) return null;
+    if (r.heading && parent.heading) return null;
+    if (v.key !== null && unclean.test(v.key)) return null;
+    for (const a of v.attrs) if (!settable(a.name)) return null;
+    return r;
+  };
+
+  // look looks through what v, of rule r, holds. FITS if all of it can be
+  // taken as it is, or was parsed; else v has to be parsed with it, and it gives
+  // how often parsing a part was in vain: past twice, all of the view is.
+  // Nothing closes what is left open somewhere deep, and each try is longer.
+  const [FITS, ENOUGH] = [-1, 2];
+  const look = (v, r, path, barred) => {
+    const { children } = v;
+    if (r.void) return children.length ? 0 : FITS;
+    if (chain.length > 400) return ENOUGH; // Parsers stop nesting, past 500.
+    const inside = (barred & ~r.shuts) | r.opens;
+    let nodes = null;
+    chain.push(v.tag);
+    try {
+      for (let i = 0; i < children.length; i++) {
+        const c = children[i];
+        const sort = sortOf(c);
+        if (sort === TEXT) {
+          if (r.strict && c.value !== "") return 0;
+          if (r.raw && c.value.includes("<")) return 0;
+          if (r.text && c.value.includes("\0")) return 0; // Firefox drops a newline after it.
+          continue;
+        }
+        if (r.text) return 0;
+        const at = childPath(path, i);
+        const tried = sort === ELEMENT ? lookAt(c, r, at, inside) : 0;
+        if (tried === FITS) continue;
+        if (tried >= ENOUGH || r.strict || r.own) return tried;
+        const got = parse(c, sort, at);
+        if (typeof got === "number") return tried + got;
+        (nodes ??= new Map()).set(i, got);
+      }
+    } finally {
+      chain.pop();
+    }
+    if (nodes !== null) {
+      const list = listed(v, path, nodes);
+      if (list === null) return 0;
+      if (!mixed.has(children)) mixed.set(children, new Map());
+      mixed.get(children).set(path, list);
+    }
+    return FITS;
+  };
+
+  // parse gives the nodes the parser makes of v where it is, in chain: a number
+  // if that isn't all it does. An element that comes after v, and one after each
+  // that v is in once that is closed, are where they should be unless something
+  // was left open, or closed, or hides what comes after; and a form at the
+  // end is there unless one was left open, which the parser remembers apart.
+  let parses = 0; // How many times parse was called.
+  const parse = (v, sort, path) => {
+    parses++;
+    const html = written(v, path);
+    const key = chain.join(" ") + "\n" + html;
+    const got = parsed.get(key) ?? before.get(key) ?? parseIn(html, sort);
+    parsed.set(key, got);
+    return got;
+  };
+  const parseIn = (html, sort) => {
+    // What it ends in may go on in what comes next: "&am", or half a tag.
+    if (sort !== ELEMENT && /(&[^\s;<]*|<[^>]*|\r)$/.test(html)) return 1;
+    const t = document.createElement("template");
+    const mark = "<x-end></x-end>";
+    const strict = (tag) => tag !== undefined && ruleOf(tag).strict;
+    const close = (tag, i) => "</" + tag + ">" + (strict(chain[i - 1]) ? "" : mark);
+    // Chromium is slow to parse one: only where it says something.
+    const form = /form/i.test(html);
+    t.innerHTML = chain.map((tag) => "<" + tag + ">").join("") + html + mark + chain.map(close).reverse().join("") + (form ? "<form x-end>" : "");
+    const marks = (n) => n?.localName === "x-end" && n.firstChild === null;
+    let parent = t.content;
+    let after = form ? parent.lastChild : null;
+    if (form && !(after?.localName === "form" && after.hasAttribute("x-end"))) return 1;
+    for (const [i, tag] of chain.entries()) {
+      const n = parent.firstChild;
+      if (n?.localName !== tag) return 1;
+      if (strict(chain[i - 1]) ? n.nextSibling !== null : !marks(n.nextSibling) || n.nextSibling.nextSibling !== after) return 1;
+      parent = n;
+      after = null;
+    }
+    const end = parent.lastChild;
+    if (!marks(end)) return 1;
+    // A script the parser made here never runs, but a copy of an svg's would.
+    if (parent.querySelector("svg script")) return ENOUGH;
+    const nodes = [];
+    for (let n = parent.firstChild; n !== end; n = n.nextSibling) nodes.push(n);
+    if (!parent.querySelector("input, textarea, select, [data-dang-key]")) for (const n of nodes) plainly.add(n);
+    return nodes;
+  };
+  // The parsed nodes with no field or key in them: one that is equal to the
+  // page's leaves nothing to do.
+  const plainly = new WeakSet();
+
+  // The attributes v has in the page, by name, however that is written: how it
+  // is, and its value, null if it is a name alone. The last of a name holds.
+  const attributesOf = (v, path) => {
+    const all = new Map();
+    const add = (name, value) => all.set(name.toLowerCase(), [name, value]);
+    for (const a of v.attrs) add(a.name, a.value);
+    if (path === "") add("data-version", showing);
+    if (v.on.length) {
+      add("data-on", tokens(v.on));
+      add("data-path", path);
+    }
+    if (v.key !== null) add("data-dang-key", v.key);
+    return all;
+  };
+
+  // written is v as HTML, as the runtime's html writes it (Web's liveHtml), or
+  // raises what that does. It is for a part of the view, and asks an app's own
+  // View once, however often what holds it has to be parsed.
+  const escaped = (s) => s.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
+  const written = (v, path) => {
+    const sort = sortOf(v);
+    if (sort === TEXT) return escaped(v.value);
+    if (sort === RAW) return v.markup;
+    if (sort === OWN) {
+      if (!said.has(path)) said.set(path, viewing.markup(v));
+      return said.get(path);
+    }
+    const { tag, children } = v;
+    const inside = v.rawText ? children.map((c) => (sortOf(c) === TEXT ? c.value : c.markup ?? null)) : children.map((c, i) => written(c, childPath(path, i)));
+    const refused =
+      v.attrs.some((a) => !/^[^\s"'>/=\x00-\x1f\x7f]+$/.test(a.name)) ||
+      (v.void && children.length) ||
+      (v.rawText && (children.some((c) => ![TEXT, RAW].includes(sortOf(c))) || inside.join("").toLowerCase().includes("</" + tag)));
+    if (refused) {
+      // The library says why, of the element alone: what it holds was asked.
+      const alone = v.$clone();
+      if (!v.void && !v.rawText) alone.children = [];
+      viewing.markup(alone);
+      throw new Error("<" + tag + "> can't be written as HTML");
+    }
+    const attrs = [...attributesOf(v, path).values()].map(([name, value]) => (value === null ? " " + name : ` ${name}="${escaped(value).replaceAll('"', "&quot;")}"`));
+    return "<" + tag + attrs.join("") + ">" + (v.void ? "" : inside.join("") + "</" + tag + ">");
+  };
+
+  // What v holds as the parser has it, in now: strings, its texts joined where
+  // nothing is between them; elements, their paths in at; and, where nodes has
+  // any for a child, by its place, those. null if they can't be joined.
+  const listed = (v, path, nodes) => {
+    const now = [];
+    const at = [];
+    const { children } = v;
+    const only = v.tag === "textarea" || v.tag === "style";
+    let run = "";
+    const flush = () => {
+      if (run === "") return;
+      run = clean(run, only ? "\ufffd" : "");
+      if ((v.tag === "textarea" || v.tag === "pre") && now.length === 0 && run[0] === "\n") run = run.slice(1);
+      if (run !== "") join(run);
+      run = "";
+    };
+    const join = (s) => {
+      if (typeof now.at(-1) === "string") now[now.length - 1] += s;
+      else {
+        now.push(s);
+        at.push("");
+      }
+    };
+    for (let i = 0; i < children.length; i++) {
+      const c = children[i];
+      const got = nodes?.get(i);
+      if (got) {
+        // Its newline would be one with what comes next.
+        if (run.endsWith("\r")) return null;
+        flush();
+        for (const n of got) {
+          if (n.nodeType === Node.TEXT_NODE) join(n.nodeValue);
+          else {
+            now.push(n);
+            at.push("");
+          }
+        }
+      } else if (sortOf(c) === TEXT) run += c.value;
+      else {
+        flush();
+        now.push(c);
+        at.push(childPath(path, i));
+      }
+    }
+    flush();
+    return { now, at };
+  };
+  const nothing = { now: [], at: [] };
+  const listOf = (v, path) => {
+    const { children } = v;
+    if (children.length === 0) return nothing;
+    // Most have one text.
+    if (children.length === 1 && sortOf(children[0]) === TEXT && !unclean.test(children[0].value) && v.tag !== "textarea" && v.tag !== "pre") {
+      return children[0].value === "" ? nothing : { now: [children[0].value], at: nothing.at };
+    }
+    return (mixed.size ? mixed.get(children)?.get(path) : undefined) ?? listed(v, path, null);
+  };
+
+  // ── what the page shows ────────────────────────────────────────────────
+  // What put and say wrote since heed was last called, in order: a node, then the
+  // attribute's name, or null for a text.
+  const wrote = [];
+  const note = (n, name) => wrote.push(n, name);
+
+  // An element of the page that a plan made (see below) says what it shows, for
+  // the next view to be compared with that rather than with the element: it is
+  // as it was left unless something changed it since, which the browser tells: a
+  // visitor opening a details, a script, or the client itself. It is then
+  // forgotten, and compared once as any other is. While the client is at it, it
+  // is BUSY: so that a change meanwhile isn't lost on it either.
+  //
+  // The browser doesn't tell of what a field holds, and no plan is of a field.
+  const SHOWN = Symbol("shown");
+  const BUSY = {};
+  const shows = (x, v) => {
+    x[SHOWN] = v;
+    v.$whole = null; // The plan is all there is to keep.
+  };
+  // What comes into the page by another's hand may have been changed out of it,
+  // where the browser tells of nothing, so all it holds is forgotten. What the
+  // client put there itself, while rendering, is in placed.
+  const placed = new Set();
+  const place = (n) => (placed.add(n), n);
+  const forgetAll = (n) => {
+    n[SHOWN] = undefined;
+    for (let c = n.firstChild; c !== null; c = c.nextSibling) forgetAll(c);
+  };
+
+  // heed takes in the records of what changed on the page. Those that are, one for
+  // one and in order, of what put and say wrote are the client's. A script that
+  // runs meanwhile (an element of a page's own hears of an attribute at once) may
+  // have written the same: there is then a record more than was written, of that
+  // node and name, and whichever is left over has it forgotten. If something
+  // written has no record, or it isn't an attribute or a text that changed, none
+  // is taken for the client's.
+  const heed = (records) => {
+    let i = 0;
+    let others = records.filter((r) => {
+      const name = r.type === "attributes" ? r.attributeName.toLowerCase() : r.type === "characterData" ? null : undefined;
+      if (r.target !== wrote[i] || name !== wrote[i + 1]) return true;
+      i += 2;
+      return false;
+    });
+    if (i < wrote.length) others = records;
+    wrote.length = 0;
+    for (const { target, addedNodes } of others) {
+      for (const n of addedNodes) if (!placed.has(n)) forgetAll(n);
+      let n = target;
+      while (n !== null && n[SHOWN] === undefined) n = n.parentNode;
+      if (n !== null) n[SHOWN] = undefined;
+    }
+  };
+  const watching = new MutationObserver(heed);
+  if (window.Dang) watching.observe(app, { subtree: true, childList: true, attributes: true, characterData: true });
+  const catchUp = () => heed(watching.takeRecords());
+
+  // ── plans ──────────────────────────────────────────────────────────────
+  // An element that a plan makes (pkg/dang/jsgen_html.go) has the values it was
+  // passed, $slots, and its $plan, which says what each is. Where the page shows
+  // one of the same plan, only what differs needs a look: all else about the
+  // element is read as any other's is, which makes it.
+  //
+  // parts are [kind, at, slot, name]: at are the steps leading to the element
+  // or text from the plan's own, in the view as in the page, and the kind is
+  //   attr     a string, or null: the attribute of that name
+  //   attrs    any other attribute, or some, by a map: the element's are read,
+  //            unless all that changed are values of a map (see entriesOf)
+  //   message  what a handler sends, or null for none
+  //   text     all that the element holds, or null; part  one of its children
+  //   list     its children
+  //   among    lists of elements among the children that the plan makes: slot has
+  //            [step, slot] for each, and name those of the children with a key
+  // A step is a child's index, or [index, slot...] with as many more before it as
+  // are in the lists in those slots.
+  const index = (step, slots) => {
+    if (typeof step === "number") return step;
+    let i = step[0];
+    for (let j = 1; j < step.length; j++) i += slots[step[j]].length;
+    return i;
+  };
+  const under = (path, at, slots) => at.reduce((path, step) => childPath(path, index(step, slots)), path);
+  const childOf = (v, at, slots = v.$slots) => at.reduce((c, step) => c.children[index(step, slots)], v);
+  const nodeOf = (x, at, slots) => at.reduce((x, step) => x?.childNodes[index(step, slots)], x);
+
+  // The entries of the map now that aren't as they were in then, [place, value]
+  // each; null if they aren't two maps of the same keys, in the same order: names
+  // may come to one attribute's, the last's.
+  const changed = (then, now) => {
+    if (!(then instanceof Map && now instanceof Map) || then.size !== now.size) return null;
+    const out = [];
+    const was = then.entries();
+    let i = 0;
+    for (const [key, value] of now) {
+      const [k, v] = was.next().value;
+      if (k !== key) return null;
+      if (v !== value) out.push([i, value]);
+      i++;
+    }
+    return out;
+  };
+
+  // The attributes that the entries of the map in slot i of v are of the element
+  // at, in their order: none if two of the element's have one name, and null if
+  // one can't be set as the parser would. How the library writes a map is its own
+  // to say: it is asked once for each list of keys a plan is given, by making the
+  // element with a mark for each value, and looking where the marks are. No other
+  // parameter writes an attribute of a map's (gen.dang sees to that).
+  const entriesOf = (v, at, i) => {
+    const keys = [...v.$slots[i].keys()];
+    return remember((v.$plan.entries ??= new Map()), i + JSON.stringify(keys), () => {
+      const slots = [...v.$slots];
+      slots[i] = new Map(keys.map((key, j) => [key, "\0" + j]));
+      const { attrs } = childOf(v.$plan.make(slots), at, slots);
+      const marked = keys.map((_, j) => attrs.filter((a) => a.value === "\0" + j));
+      if (!marked.every((own) => own.length === 1 && settable(own[0].name))) return null;
+      const names = marked.map(([a]) => a.name);
+      const alone = (name) => attrs.filter((a) => a.name.toLowerCase() === name.toLowerCase()).length === 1;
+      return names.every(alone) ? names : [];
+    });
+  };
+
+  // What the parser's rules say of the elements v's plan makes in one of the rule
+  // parent, inside what bars barred, by the rules above, of one with nothing in
+  // it: null if they aren't left as they are. For each list, which elements it
+  // is in, the last one's rule and what is barred there.
+  const contextOf = (v, parent, barred) =>
+    remember((v.$plan.contexts ??= new Map()), parent.tag + " " + barred, () => {
+      const { parts, make } = v.$plan;
+      const slots = [...v.$slots];
+      for (const [kind, , i] of parts) {
+        if (kind === "list") slots[i] = [];
+        else if (kind === "among") for (const [, j] of i) slots[j] = [];
+        else if (kind !== "attrs" && kind !== "message") slots[i] = "x";
+      }
+      const bare = make(slots);
+      const r = fit(bare, parent, barred);
+      const had = parses;
+      // At no path of the view's, for what was said of those to stay.
+      if (r === null || look(bare, r, "bare", barred) !== FITS || parses !== had) return null;
+      const lists = new Map();
+      for (const [kind, at] of parts) {
+        if (kind !== "list" && kind !== "among") continue;
+        const list = { tags: [], rule: r, barred };
+        at.reduce((n, step) => {
+          const c = n.children[index(step, slots)];
+          list.tags.push(n.tag);
+          list.barred = (list.barred & ~list.rule.shuts) | list.rule.opens;
+          list.rule = ruleOf(c.tag);
+          return c;
+        }, bare);
+        lists.set(at, list);
+      }
+      return lists;
+    });
+
+  // Whether v is one, whose values are all as its plan can take them: else it is
+  // looked through, and compared, as any other.
+  const planned = (v, parent, path, barred) => {
+    if (v.$plan === undefined) return false;
+    const lists = unclean.test(v.key ?? "") ? null : contextOf(v, parent, barred);
+    const takes = ([kind, at, i]) => {
+      const now = v.$slots[i];
+      if (kind === "part") return now != null && now !== "" && !unclean.test(now);
+      if (kind === "attrs" && now instanceof Map) return entriesOf(v, at, i) !== null;
+      if (kind !== "list" && kind !== "among") return true;
+      const { tags, rule, barred } = lists.get(at);
+      const depth = chain.length;
+      const here = under(path, at, v.$slots);
+      chain.push(...tags);
+      let ok;
+      if (kind === "list") ok = look({ tag: rule.tag, children: now }, rule, here, barred) === FITS;
+      else {
+        // Each has to be an element of the page's: a text could be one with the
+        // next, and what is parsed any number.
+        chain.push(rule.tag);
+        const inside = (barred & ~rule.shuts) | rule.opens;
+        ok = depth <= 400 && i.every(([step, j]) => {
+          const first = index(step, v.$slots);
+          return v.$slots[j].every((c, k) => fits(c, rule, childPath(here, first + k), inside));
+        });
+      }
+      chain.length = depth;
+      return ok;
+    };
+    if (lists !== null && v.$plan.parts.every(takes)) return true;
+    odd.add(path);
+    return false;
+  };
+
+  // Whether the lists among the children that a plan makes have elements of the
+  // same tags and keys in the same places, by its slots then and now. If so each
+  // child is what it was, changed; if not, they are matched, as any other's are.
+  const aligned = (parts, then, now) => parts.every(([kind, , places, keyed]) => {
+    if (kind !== "among") return true;
+    let keys = keyed.length;
+    for (const [, i] of places) {
+      if (then[i].length !== now[i].length) return false;
+      for (let j = 0; j < now[i].length; j++) {
+        const { key } = now[i][j];
+        if (then[i][j].tag !== now[i][j].tag || then[i][j].key !== key) return false;
+        if (key !== null) keys++;
+      }
+    }
+    if (keys > 1) warnRepeated([...keyed, ...places.flatMap(([, i]) => now[i])]);
+    return true;
+  });
+
+  // The page's x, which shows was, comes to show v, by their plan: false, and
+  // nothing is done, if it can't. All that the plan leads to is found before any
+  // of it changes, as a script that runs meanwhile may take some of it away.
+  const update = (x, was, v, path) => {
+    const { parts } = v.$plan;
+    const [then, now] = [was.$slots, v.$slots];
+    if (!aligned(parts, then, now)) return false;
+    const changes = [];
+    for (const [kind, at, i, name] of parts) {
+      const stays = kind === "message" && (then[i] == null) === (now[i] == null);
+      if (stays ? now[i] == null : kind !== "list" && kind !== "among" && then[i] === now[i]) continue;
+      const entries = kind === "attrs" ? changed(then[i], now[i]) : null;
+      if (entries?.length === 0) continue;
+      const n = nodeOf(x, at, now);
+      if (n === undefined) return false;
+      const here = under(path, at, now);
+      if (stays) changes.push(() => deliver(n, "data-path", here));
+      else if (kind === "attr") changes.push(() => put(n, name, now[i] == null ? null : clean(now[i])));
+      else if (kind === "part") changes.push(() => say(n, now[i]));
+      else if (kind === "text") {
+        const text = clean(now[i] ?? "", "");
+        changes.push(() => match(n, text === "" ? [] : [text], []));
+      } else if (kind === "list") {
+        const list = listOf({ tag: n.localName, children: now[i] }, here);
+        changes.push(() => match(n, list.now, list.at));
+      } else if (kind === "among") {
+        for (const [step, j] of i) {
+          let k = index(step, now);
+          let c = n.childNodes[k];
+          for (const view of now[j]) {
+            if (!c) return false;
+            const [child, childAt] = [c, childPath(here, k++)];
+            changes.push(() => patch(child, view, childAt));
+            c = c.nextSibling;
+          }
+        }
+      } else {
+        const names = entries === null ? [] : entriesOf(v, at, i);
+        if (names.length) for (const [j, value] of entries) changes.push(() => put(n, names[j], clean(value)));
+        else {
+          const all = childOf(v, at);
+          changes.push(() => patchAttributes(n, all, here));
+        }
+      }
+    }
+    if (path === "") deliver(x, "data-version", showing);
+    for (const change of changes) change();
+    return true;
+  };
+
+  // ── a view and the page ────────────────────────────────────────────────
+  // fresh is n, of a view, as nodes for the page. They are made in a document
+  // that is never shown, as the parser's are: an element of a page's own
+  // becomes that once it is in the page, with all it holds. What was parsed may
+  // be shown in many places, now and in the views to come, while sharing.
+  let sharing = false;
+  const inert = document.createElement("template").content.ownerDocument;
+  const fresh = (n, path) => {
+    if (typeof n === "string") return inert.createTextNode(n);
+    if (n.nodeType !== undefined) return sharing ? n.cloneNode(true) : n;
+    const x = inert.createElement(n.tag);
+    // The parser gives an element all it has at once: a field's value is what
+    // its bounds, and then its type, make of it, and a video muted is silent.
+    let all = attributesOf(n, path);
+    const when = ([name]) => ["type", "value", ...delivery, "data-dang-key"].indexOf(name);
+    if (n.tag === "input") all = [...all].sort((a, b) => when(a) - when(b));
+    for (const [name, [, value]] of all) x.setAttribute(name, clean(value ?? ""));
+    if (x.defaultMuted) x.muted = true;
+    const { now, at } = listOf(n, path);
+    for (let i = 0; i < now.length; i++) x.appendChild(fresh(now[i], at[i]));
+    if (n.$plan !== undefined && !odd.has(path)) shows(x, n);
+    return x;
+  };
+
+  // patch has the page's x be v, an element of its tag and key: morph, for a
+  // view. The page is what v is compared with, not the view before it, so that
+  // what a visitor or a script did to x goes, as it does on the server; but for
+  // one of a plan, that is known without a look (see SHOWN).
+  const patch = (x, v, path) => {
+    if (v.$plan === undefined || odd.has(path)) {
+      x[SHOWN] = undefined;
+      return compare(x, v, path);
+    }
+    catchUp();
+    const was = x[SHOWN];
+    x[SHOWN] = BUSY;
+    if (was?.$plan !== v.$plan || !update(x, was, v, path)) compare(x, v, path);
+    if (x[SHOWN] === BUSY) shows(x, v);
+  };
+  const compare = (x, v, path) => {
+    const all = patchAttributes(x, v, path);
+    if (v.tag === "input") {
+      // Not x's own by now: one that comes to be hidden has what was typed in it
+      // as its value.
+      const is = all ?? attributesOf(v, path);
+      hold(x, is.has("checked"), clean(is.get("value")?.[1] ?? ""));
+    }
+    const { now, at } = listOf(v, path);
+    if (v.tag === "textarea" && x.value !== (now[0] ?? "")) x.value = now[0] ?? "";
+    match(x, now, at);
+    if (v.tag === "select") choose(x);
+  };
+  // Its attributes alone: all it should have, if any wasn't as it should be.
+  const patchAttributes = (x, v, path) => {
+    const { attrs } = v;
+    let has = v.key === null ? 0 : 1; // How many attributes x has that it should.
+    let same = true;
+    for (let i = 0; same && i < attrs.length; i++) {
+      if (overridden(attrs, i)) continue;
+      const is = x.getAttribute(attrs[i].name);
+      const value = attrs[i].value ?? "";
+      same = is === value || is === clean(value);
+      has++;
+    }
+    if (same && v.on.length) has += deliver(x, "data-on", tokens(v.on)) + deliver(x, "data-path", path);
+    if (same && path === "") has += deliver(x, "data-version", showing);
+    if (same && x.attributes.length === has) return null;
+    const all = attributesOf(v, path);
+    for (const name of new Set([...[...x.attributes].map((a) => a.name), ...all.keys()])) {
+      const value = all.has(name) ? clean(all.get(name)[1] ?? "") : null;
+      if (delivery.includes(name)) deliveries.push([x, name, value]);
+      else put(x, name, value);
+    }
+    return all;
+  };
+  const deliver = (x, name, value) => {
+    const is = x.getAttribute(name);
+    if (is !== value) deliveries.push([x, name, value]);
+    return is === null ? 0 : 1;
+  };
+
+  // Whether the page's x is of the kind of n, a node or a child of a view.
+  const alike = (x, n) => {
+    if (typeof n === "string") return x.nodeType === Node.TEXT_NODE;
+    if (n.nodeType !== undefined) return kind(x) === kind(n);
+    return x.nodeName === ruleOf(n.tag).name && x.getAttribute("data-dang-key") === n.key;
+  };
+
   let send;
   if (window.Dang) {
     // In the page: take each input on the compiled runtime and render its
@@ -277,11 +998,11 @@
       const t0 = performance.now();
       const next = input(runtime);
       const t1 = performance.now();
-      const html = next.html;
+      const html = lookThrough(next);
       const commands = JSON.parse(next.commands);
       runtime = next;
       const t2 = performance.now();
-      render(html);
+      renderView(next, html);
       const t3 = performance.now();
       if (timed) {
         stats.updates.push({ fire: t1 - t0, html: t2 - t1, morph: t3 - t2 });
@@ -310,7 +1031,7 @@
         .then((result) => answer(cmd.id, result));
     };
     send = (ev) => take((r) => r.fire(ev.version, ev.path, ev.type, ev.value, ev.checked, ev.key), true);
-    render(runtime.html);
+    renderView(runtime, lookThrough(runtime));
     stats.ready = performance.now();
     stats.start = stats.ready - t0;
     perform(JSON.parse(runtime.commands), answer, query);
@@ -462,16 +1183,36 @@
   // key, among themselves: the first with the first. What nothing matches is
   // new, or goes, with all it holds: an element never becomes one of another
   // key.
-  function morphChildren(from, to) {
-    const old = [...from.childNodes];
-    const now = [...to.childNodes];
-    const keyed = [old, now].filter((nodes) => nodes.some((n) => keyOf(n) !== null));
-    keyed.forEach(warnRepeated);
-    if (!keyed.length || (old.length === now.length && now.every((n, i) => kind(n) === kind(old[i])))) {
-      now.forEach((n, i) => (i < old.length ? morph(old[i], n) : from.appendChild(n)));
-      old.slice(now.length).forEach((n) => n.remove());
-      return;
+  //
+  // match has the children of from become now: a list of nodes, or of a view's
+  // children (see listed), whose places in the view are paths.
+  function match(from, now, paths) {
+    const first = from.firstChild;
+    if (first === null && now.length === 0) return;
+    if (now.length === 1 && typeof now[0] === "string" && first?.nodeType === Node.TEXT_NODE && first.nextSibling === null) return morph(first, now[0]);
+    const old = [];
+    for (let x = first; x !== null; x = x.nextSibling) old.push(x);
+    let same = old.length === now.length;
+    let keyed = false;
+    for (let i = 0; i < now.length; i++) {
+      if (keyOf(now[i]) !== null) keyed = true;
+      if (same && !alike(old[i], now[i])) same = false;
     }
+    if (!same && !keyed) keyed = old.some((n) => keyOf(n) !== null);
+    if (keyed) {
+      warnRepeated(old);
+      warnRepeated(now);
+    }
+    if (keyed && !same) return settle(from, old, now, paths);
+    for (let i = 0; i < now.length; i++) {
+      if (i < old.length) morph(old[i], now[i], paths[i]);
+      else from.appendChild(place(fresh(now[i], paths[i])));
+    }
+    for (let i = now.length; i < old.length; i++) old[i].remove();
+  }
+
+  // The children of from, old, become now, by their kind.
+  function settle(from, old, now, paths) {
     const waiting = new Map();
     for (const n of old) {
       const same = waiting.get(kind(n));
@@ -480,7 +1221,7 @@
     }
     const kept = now.map((n) => waiting.get(kind(n))?.shift() ?? null);
     for (const gone of waiting.values()) gone.forEach((n) => n.remove());
-    kept.forEach((o, i) => o && morph(o, now[i]));
+    kept.forEach((o, i) => o && morph(o, now[i], paths[i]));
 
     // The child holding the focus stays where it is, and the others move
     // around it: taken from the page, even to be put back, it would lose it.
@@ -490,23 +1231,30 @@
     const stays = longestRun(kept.map((o) => (o ? at.get(o) : -1)), focused ? kept.indexOf(focused) : -1);
     let next = null;
     for (let i = now.length - 1; i >= 0; i--) {
-      const n = kept[i] ?? now[i];
+      const n = kept[i] ?? fresh(now[i], paths[i]);
       // moveBefore keeps what an element loses when it is taken from the page
       // (a frame's document, scroll positions), where the browser has it.
-      if (kept[i] && !stays.has(i) && from.moveBefore) from.moveBefore(n, next);
-      else if (!stays.has(i)) from.insertBefore(n, next);
+      if (kept[i] && !stays.has(i) && from.moveBefore) from.moveBefore(place(n), next);
+      else if (!stays.has(i)) from.insertBefore(place(n), next);
       next = n;
     }
   }
 
+  // A child is a node, or of a view, a string or an element (see listed).
   function keyOf(n) {
+    if (typeof n === "string") return null;
+    if (n.nodeType === undefined) return n.key;
     return n.nodeType === Node.ELEMENT_NODE ? n.getAttribute("data-dang-key") : null;
+  }
+
+  function nameOf(n) {
+    return typeof n === "string" ? "#text" : n.nodeName ?? ruleOf(n.tag).name;
   }
 
   // What a child is matched by: its tag, which has no space, and its key.
   function kind(n) {
     const key = keyOf(n);
-    return key === null ? n.nodeName : n.nodeName + " " + key;
+    return key === null ? nameOf(n) : nameOf(n) + " " + key;
   }
 
   // Siblings of one key can't be told apart, so what one holds may pass to
@@ -519,7 +1267,7 @@
       if (keyOf(n) === null) continue;
       if (seen.has(kind(n))) {
         warned = true;
-        console.warn("several sibling <" + n.nodeName.toLowerCase() + "> have the key " + JSON.stringify(keyOf(n)) + ": they are told apart by their order only");
+        console.warn("several sibling <" + nameOf(n).toLowerCase() + "> have the key " + JSON.stringify(keyOf(n)) + ": they are told apart by their order only");
         return;
       }
       seen.add(kind(n));
@@ -547,13 +1295,25 @@
     return run;
   }
 
-  function morph(x, y) {
-    if (x.nodeType !== y.nodeType || x.nodeName !== y.nodeName) {
-      x.replaceWith(y);
+  function morph(x, y, path) {
+    if (typeof y === "string") {
+      if (x.nodeType !== Node.TEXT_NODE) x.replaceWith(y);
+      else if (x.nodeValue !== y) say(x, y);
       return;
     }
+    if (y.nodeType === undefined) {
+      if (alike(x, y)) patch(x, y, path);
+      else x.replaceWith(place(fresh(y, path)));
+      return;
+    }
+    if (x.nodeType !== y.nodeType || x.nodeName !== y.nodeName) {
+      x.replaceWith(place(fresh(y)));
+      return;
+    }
+    x[SHOWN] = undefined; // It shows what was parsed.
+    if (sharing && plainly.has(y) && x.isEqualNode(y)) return;
     if (x.nodeType === Node.TEXT_NODE) {
-      if (x.nodeValue !== y.nodeValue) x.nodeValue = y.nodeValue;
+      if (x.nodeValue !== y.nodeValue) say(x, y.nodeValue);
       return;
     }
     if (x.nodeType !== Node.ELEMENT_NODE) return;
@@ -562,29 +1322,32 @@
       if (delivery.includes(name)) deliveries.push([x, name, value]);
       else put(x, name, value);
     }
-    // Attributes set what a field starts with; what it holds is a property.
     if (x.tagName === "INPUT") {
-      if (x.type === "checkbox" || x.type === "radio") {
-        x.checked = y.hasAttribute("checked");
-      } else {
-        const value = y.getAttribute("value") || "";
-        if (x.value !== value) x.value = value;
-      }
+      hold(x, y.hasAttribute("checked"), y.getAttribute("value"));
     } else if (x.tagName === "TEXTAREA") {
       if (x.value !== y.textContent) x.value = y.textContent;
     }
-    morphChildren(x, y);
-    // A select chooses among the options it has as each comes, goes or moves:
-    // what the view chose is known once they are all there.
-    // Where that is none, one that drops down has its first one that isn't
-    // disabled, which WebKit doesn't always go back to by itself.
-    if (x.tagName === "SELECT") {
-      const options = [...x.options];
-      for (const option of options) option.selected = option.hasAttribute("selected");
-      if (!x.multiple && x.size < 2 && !options.some((option) => option.hasAttribute("selected"))) {
-        const first = options.find((option) => !option.matches(":disabled"));
-        if (first) first.selected = true;
-      }
+    match(x, [...y.childNodes], []);
+    if (x.tagName === "SELECT") choose(x);
+  }
+
+  // Attributes set what a field starts with; what it holds is a property: that
+  // of input x becomes what the view's attributes say.
+  function hold(x, checked, value) {
+    if (x.type === "checkbox" || x.type === "radio") x.checked = checked;
+    else if (x.value !== (value ?? "")) x.value = value ?? "";
+  }
+
+  // A select chooses among the options it has as each comes, goes or moves:
+  // what the view chose is known once they are all there.
+  // Where that is none, one that drops down has its first one that isn't
+  // disabled, which WebKit doesn't always go back to by itself.
+  function choose(x) {
+    const options = [...x.options];
+    for (const option of options) option.selected = option.hasAttribute("selected");
+    if (!x.multiple && x.size < 2 && !options.some((option) => option.hasAttribute("selected"))) {
+      const first = options.find((option) => !option.matches(":disabled"));
+      if (first) first.selected = true;
     }
   }
 })();

@@ -1,0 +1,272 @@
+# Compiled to JS for a page, a view written out is a plan and the values it was
+# passed, and its elements are made once something reads them. No program can tell:
+# what a view is passed is evaluated where and in the order it is written, once,
+# and the view is an element like any other, whoever reads it.
+import HTML
+import Web
+
+type Pick { n: Int! }
+
+# Says what is evaluated, for the order: the interpreter and the compiled JS print
+# the same.
+let say(what: String!): String! {
+  print(what)
+  what
+}
+
+# Arguments, the text's and the children's, whatever their parameters' order.
+let ordered = section(say("a"), title: say("b"), id: say("c")) {
+  print("d")
+  let e = say("e")
+  [
+    p(class: say("f"), key: say("g")) { [text(say("h")), b(e), i(say("i"))] },
+    ul { ["j", "k"].map { l => li(say(l), key: l) } },
+    button(say("l"), onClick: Pick(say("m").length)),
+    raw(say("n")),
+  ]
+}
+print("made")
+assert {
+  ordered.render == "<section id=\"c\" title=\"b\">a<p class=\"f\">h<b>e</b><i>i</i></p>"
+    + "<ul><li>j</li><li>k</li></ul><button>l</button>n</section>"
+}
+
+# Nothing is evaluated again by reading it, twice or in part.
+assert { ordered.children.length == 5 and ordered.render == ordered.render }
+
+# What raises does so where it is written: nothing after it is evaluated.
+let failing(at: String!): String! {
+  if (at == "x") { raise "no ${at}" }
+  say(at)
+}
+
+let rescued = div(failing("o")) { [span(failing("x")), b(failing("p"))] } rescue {
+  e: Error! => div(e.message)
+}
+assert { rescued.render == "<div>no x</div>" }
+
+# What the library refuses to write is refused by whoever writes it.
+let odd = div(dataset: ["a b": "1"])
+assert {
+  (
+    odd.render rescue {
+      e: Error! => e.message
+    }
+  ) == "invalid attribute name \"data-a b\""
+}
+
+# A function may return from inside a tag's block, with no element.
+let early(items: [String!]!): String! {
+  let list = ul {
+    if (items.isEmpty) { return "none" }
+    items.map { x => li(x) }
+  }
+  list.render
+}
+
+assert { [early([]), early(["a"])] == ["none", "<ul><li>a</li></ul>"] }
+
+# ── lists that views are put together of ─────────────────────────────────
+
+let row(flag: Boolean!, title: String!): View[Pick!]! {
+  let badges: [View[Pick!]!]! = if (flag) { [strong("hot")] } else { [] }
+  let head = [span(title)] + badges
+  div { head + [button("x", onClick: Pick(1))] }
+}
+
+assert {
+  [row(true, "a").render, row(false, "b").render]
+    == ["<div><span>a</span><strong>hot</strong><button>x</button></div>", "<div><span>b</span><button>x</button></div>"]
+}
+
+# A list is one value wherever it is read, and changing another leaves it.
+let shared(title: String!): [String!]! {
+  let items = [li(title), li("b")]
+  let twice = items + items
+  let longer = items
+  let first = items[0]!
+  let shown = ul { items }
+  [ul { twice }.render, shown.render, first.render, toString(longer.length), ul { items.reverse }.render]
+}
+
+assert { shared("a") == ["<ul><li>a</li><li>b</li><li>a</li><li>b</li></ul>", "<ul><li>a</li><li>b</li></ul>", "<li>a</li>", "2", "<ul><li>b</li><li>a</li></ul>"] }
+
+# One that is written to later, in whole, in part or by another name.
+let written(n: Int!): [String!]! {
+  let items = [li("a"), li("b")]
+  let other = items
+  let before = ul { items }
+  items[0] = li("c")
+  if (n > 0) { items += [li("d")] }
+  let after = ul { items }
+  other[1] = li("e")
+  items = []
+  [before.render, after.render, ul { other }.render, ul { items }.render]
+}
+
+assert {
+  written(1)
+    == ["<ul><li>a</li><li>b</li></ul>", "<ul><li>c</li><li>b</li><li>d</li></ul>", "<ul><li>a</li><li>e</li></ul>", "<ul></ul>"]
+}
+
+# A view has what its values were when it was made, not what they are now.
+let held: [String!]! {
+  let title = "one"
+  let on = false
+  let made = p(title, hidden: on) { [b(title)] }
+  let list = [i(title)]
+  title = "two"
+  on = true
+  [made.render, p { list }.render, p(title, hidden: on).render]
+}
+
+assert { held == ["<p>one<b>one</b></p>", "<p><i>one</i></p>", "<p hidden>two</p>"] }
+
+# A name of an inner block's is another.
+let shadowed(flag: Boolean!): String! {
+  let items = [b("out")]
+  let inner = if (flag) {
+    let items = [i("in")]
+    p { items + items }.render
+  } else {
+    ""
+  }
+  inner + p { items }.render
+}
+
+assert { shadowed(true) == "<p><i>in</i><i>in</i></p><p><b>out</b></p>" }
+
+# Each round of a loop has its own.
+let rounds: [String!]! {
+  let views: [View[Pick!]!]! = []
+  let n = 0
+  loop {
+    n += 1
+    if (n > 3) { break }
+    let items = [b(toString(n))]
+    views += [p { items + [text("!")] }]
+  }
+  views.map { v => v.render }
+}
+
+assert { rounds == ["<p><b>1</b>!</p>", "<p><b>2</b>!</p>", "<p><b>3</b>!</p>"] }
+
+# ── the elements ─────────────────────────────────────────────────────────
+
+let card(title: String!, on: Pick = null): Element[Pick!]! {
+  article(id: "card", title: title, aria: ["label": title], onClick: on, key: title) { [h1(title), text("&")] }
+}
+
+let shown = card("t", on: Pick(4))
+assert { [shown.tag, shown.key ?? "", shown.attrs.map { a => a.name }.join(" ")] == ["article", "t", "id title aria-label"] }
+assert { shown.on.map { h => h.event } == ["click"] and card("t").on == [] }
+assert { shown.on[0]!.decode(Event("click")).n == 4 }
+assert { shown.void == false and shown.rawText == false }
+
+# One changed is another: the first stays as it was.
+let more = shown.withAttr("title", "u").append([em("more")])
+assert { more.render == "<article id=\"card\" title=\"u\" aria-label=\"t\"><h1>t</h1>&amp;<em>more</em></article>" }
+assert { shown.render == "<article id=\"card\" title=\"t\" aria-label=\"t\"><h1>t</h1>&amp;</article>" }
+let edited = shown
+edited.tag = "aside"
+assert { [edited.tag, shown.tag] == ["aside", "article"] }
+
+# It is of the class the library's elements are, and equal to one made by hand.
+let kind(v: View[Pick!]!): String! {
+  case (v) {
+    e: Element[Pick!]! => "element " + e.tag
+    t: Text[Pick!]! => "text " + t.value
+    else => "other"
+  }
+}
+
+assert { [kind(card("t")), kind(text("x")), kind(raw("x"))] == ["element article", "text x", "other"] }
+let plain = p("x", id: "a", key: "k")
+assert {
+  plain == p("x", id: "a", key: "k") and plain != p("y", id: "a", key: "k") and plain != p(
+    "x",
+    id: "a",
+  )
+}
+assert {
+  plain == Element("p", attrs: [Attr("id", "a")], children: [text("x")], key: "k")
+}
+assert {
+  JSON.encode(plain) == JSON.encode(Element(
+    "p",
+    attrs: [Attr("id", "a")],
+    children: [text("x")],
+    key: "k",
+  ))
+}
+print(plain)
+
+# With the messages of another component's.
+let mapped: View[Int!]! = shown.map { p => p.n + 1 }
+
+let sends(v: View[Int!]!): Int {
+  case (v) {
+    e: Element[Int!]! => e.on[0]!.decode(Event("click"))
+    else => null
+  }
+}
+
+assert { sends(mapped) == 5 and mapped.render == shown.render }
+
+# ── an app's own ─────────────────────────────────────────────────────────
+
+# Views of its own, whatever they are called, and functions called as tags are.
+type Mine {
+  type Text implements View[Pick!] {
+    value: String!
+
+    render: String! { "[" + value + "]" }
+
+    map[b](&f(msg: Pick!): b): View[b]! { raw(render) }
+  }
+
+  div(text: String!): View[Pick!]! { Text("div " + text) }
+}
+
+assert { p { [Mine.Text("a"), Mine.div("b"), text("c")] :: [View[Pick!]!]! }.render == "<p>[a][div b]c</p>" }
+
+let inside(em: String!): String! {
+  let strong(text: String!): View[Pick!]! { i(text) }
+  p { [strong(em), b(em)] }.render
+}
+
+assert { inside("x") == "<p><i>x</i><b>x</b></p>" }
+
+# ── a page ───────────────────────────────────────────────────────────────
+
+type Page implements Component[Pick!] {
+  items: [String!]! = []
+  picked: Int! = 0
+
+  update(msg: Pick!): Page! {
+    picked = msg.n
+    items += ["i${msg.n}"]
+    self
+  }
+
+  view: View[Pick!]! {
+    let badges: [View[Pick!]!]! = if (picked > 1) { [strong("many")] } else { [] }
+    let head = [span(toString(picked))] + badges
+    div(title: "p") {
+      head + items.map { x => li(x, key: x) } + [button("next", onClick: Pick(picked + 1))]
+    }
+  }
+}
+
+# A handler is where its element is, after lists of any length.
+let first = start(Page)
+let second = first.fire(0, "1", "click")
+let third = second.fire(1, "2", "click")
+assert {
+  third.html == "<div title=\"p\" data-version=\"2\"><span>2</span><strong>many</strong>"
+    + "<li data-dang-key=\"i1\">i1</li><li data-dang-key=\"i2\">i2</li>"
+    + "<button data-on=\"click\" data-path=\"4\">next</button></div>"
+}
+assert { third.fire(0, "1", "click").html.contains("<span>1</span>") }
+
+print("ok")

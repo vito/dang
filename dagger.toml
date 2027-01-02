@@ -31,9 +31,10 @@ is-module = true
 [modules.go.settings]
 base = "dag+container://base"
 # Runtime-loaded fixtures, editor plugins, and tree-sitter inputs are not Go files.
-# The skill's stdlib reference is checked against the builtin registry, and
-# the docs are checked to have the sections pitfalls link to.
-includeExtraFiles = ["tests/**", "editors/**", "treesitter/**", "pkg/dang/*.peg", ".agents/skills/dang-language/reference/stdlib.md", "docs/lit/**", "demos/**"]
+# The skill's stdlib reference is checked against the builtin registry,
+# the docs are checked to have the sections pitfalls link to, and the HTML
+# library's tag functions are checked to be what its generator makes.
+includeExtraFiles = ["tests/**", "editors/**", "treesitter/**", "pkg/dang/*.peg", "pkg/dang/std/html/gen/*.dang", ".agents/skills/dang-language/reference/stdlib.md", "docs/lit/**", "demos/**"]
 # Zed downloads its own grammar checkout here; it is not a project module.
 lint = ["!editors/zed/grammars"]
 test = ["!editors/zed/grammars"]
