@@ -1721,6 +1721,9 @@ func (c *FunCall) Walk(fn func(Node) bool) {
 
 // Symbol represents a symbol/variable reference
 type Symbol struct {
+	// local is the declaration of a sequential binding, not the value of
+	// its cell. A selection resolves its receiver, not its field, this way.
+	localBinding
 	InferredTypeHolder
 	Name     string
 	AutoCall bool
@@ -1761,16 +1764,18 @@ var _ Evaluator = (*Symbol)(nil)
 func (s *Symbol) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.Type, error) {
 	return WithInferErrorHandling(s, func() (hm.Type, error) {
 		s.implicit = nil
+		s.localBinding = localBinding{}
 		if err := checkQueryRecordName(ctx, env, s.Name); err != nil {
 			return nil, err
 		}
-		if isPending(env, s.Name) {
+		scheme, status, frame := lookupBinding(env, s.Name)
+		if status == schemePending {
 			// Its declaration has no type yet. No enum value or import of
 			// that name is what evaluation would read.
 			return nil, &nameNotFoundError{Name: s.Name, Pending: true}
 		}
-		if err := unmetMember(env, s.Name); err != nil {
-			return nil, err
+		if status == schemeUnmet {
+			return nil, unmetMember(env, s.Name)
 		}
 
 		// A value of the enum expected here, unless the name is bound.
@@ -1796,9 +1801,11 @@ func (s *Symbol) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.Ty
 			}
 		}
 
-		scheme, found := env.SchemeOf(s.Name)
+		if declaration, ok := frame.(*Type); ok {
+			s.localBinding = declaration.localBinding
+		}
 		var t hm.Type
-		if found {
+		if status == schemeFound {
 			if err := checkDefaultName(ctx, env, s.Name); err != nil {
 				return nil, err
 			}
@@ -1833,8 +1840,8 @@ func (s *Symbol) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.Ty
 		t = readNarrowed(ctx, env, s.Name, s, t)
 		t = hm.ResolveWeak(t)
 		isFn := fnTypeOf(t) != nil
-		noteTopRead(ctx, env, s.Name, s)
-		noteLocalRead(ctx, env, s)
+		noteTopReadOf(ctx, frame, s.Name, s)
+		noteLocalRead(ctx, s)
 		noteSessionRead(ctx, env, s, t)
 		if s.AutoCall {
 			var err error
@@ -1897,12 +1904,12 @@ func (s *Symbol) Eval(ctx context.Context, scope ValueScope) (Value, error) {
 
 		// Check for import conflicts before resolving
 		if modVal, ok := scope.(*Object); ok {
-			if conflicts := modVal.Mod.CheckValueConflict(s.Name); len(conflicts) > 0 {
+			if conflicts := modVal.Mod.CheckValueConflict(s.slot()); len(conflicts) > 0 {
 				return nil, ambiguousValueError(s.Name, conflicts)
 			}
 		}
 
-		val, found, err := scope.Lookup(ctx, s.Name)
+		val, found, err := scope.Lookup(ctx, s.slot())
 		if err != nil {
 			return nil, err
 		}

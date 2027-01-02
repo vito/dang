@@ -374,6 +374,22 @@ func TestScopeAtSeesLocals(t *testing.T) {
 	require.False(t, ok)
 }
 
+func TestScopeAtSuccessiveLocals(t *testing.T) {
+	src := `f: Int! {
+  let x = "text"
+  let read: String! { x }
+  let x = x.length
+  x
+}`
+	a := analyzeShadow(t, map[string]string{"main.dang": src})
+	for i, want := range []string{"String!", "String!", "Int!"} {
+		scope := a.ScopeAt("main.dang", at(t, src, " x", []int{1, 3, 4}[i], 1))
+		list, err := analysis.Members(context.Background(), scope, "x")
+		require.NoError(t, err)
+		require.Equal(t, want, list.Type)
+	}
+}
+
 func starts(locs []analysis.Location) []analysis.Pos {
 	var ps []analysis.Pos
 	for _, l := range locs {

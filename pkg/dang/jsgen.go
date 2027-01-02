@@ -849,7 +849,7 @@ func moduleAssigns(files []*FileBlock) map[string]bool {
 		f.Walk(func(n Node) bool {
 			if r, ok := n.(*Reassignment); ok {
 				if sym, ok := r.Target.(*Symbol); ok {
-					assigned[sym.Name] = true
+					assigned[sym.slot()] = true
 				}
 			}
 			return true

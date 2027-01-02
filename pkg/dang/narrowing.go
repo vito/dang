@@ -197,6 +197,8 @@ func applyNarrowings(ctx context.Context, env hm.Env, narrowings []Narrowing) {
 		} else if scheme, ok := env.SchemeOf(n.Symbol); ok {
 			applied.declared, _ = scheme.Type()
 		}
+		frameOfName := resolveBinding(env, n.Symbol)
+		applied.target = effTarget{frame: frameOfName, name: n.Symbol}
 		if log != nil {
 			// A refinement holds from its null check on: writes made after
 			// it, even within the same condition, end it.
@@ -205,8 +207,7 @@ func applyNarrowings(ctx context.Context, env hm.Env, narrowings []Narrowing) {
 			} else {
 				applied.pos = log.tick()
 			}
-			if frame := resolveBinding(env, n.Symbol); frame != nil {
-				applied.target = effTarget{frame: frame, name: n.Symbol}
+			if frame := frameOfName; frame != nil {
 				applied.topLevel = inFunctionBody(ctx) && isTopLevelFrame(frame, topLevelFrameFrom(ctx))
 				if applied.topLevel {
 					// A later entry of a session may write it.

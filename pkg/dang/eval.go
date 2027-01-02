@@ -3788,8 +3788,8 @@ func (c *ConstructorFunction) Call(ctx context.Context, scope ValueScope, args m
 		}
 
 		// Execute the new() body with access to self and constructor args.
-		// We evaluate forms directly (not via Block.Eval) so constructor-body
-		// `let`s stay in newBodyScope's locals. The instance itself lives in
+		// Block.Eval derives the locals but shares the self cell with us.
+		// The instance itself lives in
 		// newBodyScope's `self` cell: every field write in the body (bare or
 		// `self.field = ...`, at any nesting depth) installs a new
 		// copy-on-write generation there, so `instance` — whose field
@@ -3799,14 +3799,11 @@ func (c *ConstructorFunction) Call(ctx context.Context, scope ValueScope, args m
 		frame.returnFrame = returnFrame
 		newBodyCtx := withFrame(ctx, frame)
 
-		var lastVal Value
-		for _, form := range c.NewBody.Forms {
-			lastVal, err = EvalNode(newBodyCtx, newBodyScope, form)
-			if err != nil {
-				if returnVal, ok := returnValueFromError(err, returnFrame); ok {
-					lastVal = returnVal
-					break
-				}
+		lastVal, err := c.NewBody.Eval(newBodyCtx, newBodyScope)
+		if err != nil {
+			if returnVal, ok := returnValueFromError(err, returnFrame); ok {
+				lastVal = returnVal
+			} else {
 				return nil, fmt.Errorf("evaluating new() for %s: %w", c.ObjectName, err)
 			}
 		}

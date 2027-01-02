@@ -607,7 +607,7 @@ func (g *jsGen) builtinNamespace(fn *jsFn, sc *jsScope, n Node) (*Type, bool) {
 	if !ok || sym.enumValue != nil {
 		return nil, false
 	}
-	if g.resolve(fn, sc, sym.Name).kind != refNone {
+	if g.resolveSymbol(fn, sc, sym).kind != refNone {
 		return nil, false
 	}
 	if mod, ok := builtinImport(sym.Name); ok {

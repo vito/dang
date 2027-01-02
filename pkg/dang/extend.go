@@ -338,26 +338,15 @@ func (x *typeExtension) hoist(ctx context.Context, fresh hm.Fresher) error {
 
 // lookup finds what a name the extension doesn't declare is in its code: a
 // member of its receiver, those of the type's other extensions included.
-func (x *typeExtension) lookup(name string) (*hm.Scheme, schemeStatus) {
-	s, status := lookupScheme(x.receiver, name)
+func (x *typeExtension) lookup(name string) (*hm.Scheme, schemeStatus, TypeScope) {
+	s, status, frame := lookupBinding(x.receiver, name)
 	if status != schemeUnmet {
-		return s, status
+		return s, status, frame
 	}
 	if m, err := conditionalMember(x.receiver, name); m != nil && err == nil {
-		return m.scheme, schemeFound
+		return m.scheme, schemeFound, m.ext.frame
 	}
-	return nil, schemeUnmet
-}
-
-// declaring returns the frame declaring what lookup finds.
-func (x *typeExtension) declaring(name string) *Type {
-	if _, ok := x.origin.vars[name]; ok {
-		return x.origin
-	}
-	if m, err := conditionalMember(x.receiver, name); m != nil && err == nil {
-		return m.ext.frame
-	}
-	return nil
+	return nil, schemeUnmet, nil
 }
 
 // receiverMember is a conditional member read off a receiver it is on.

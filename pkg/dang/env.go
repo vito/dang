@@ -194,6 +194,8 @@ type Type struct {
 
 	Parent TypeScope
 
+	localBinding
+
 	objects          map[string]TypeScope
 	vars             map[string]*hm.Scheme
 	varOrder         []string
@@ -1102,57 +1104,57 @@ const (
 // declaration is pending or that names a member the receiver may lack, where the
 // lookup stops.
 func lookupScheme(env hm.Env, name string) (*hm.Scheme, schemeStatus) {
+	s, status, _ := lookupBinding(env, name)
+	return s, status
+}
+
+// lookupBinding returns the scheme and the frame that declares it together.
+// Instantiation and refinement change the type, not the binding.
+func lookupBinding(env hm.Env, name string) (*hm.Scheme, schemeStatus, TypeScope) {
 	switch e := env.(type) {
 	case *OverlayTypeScope:
-		if s, status := lookupScheme(e.primary, name); status != schemeMissing {
-			return s, status
+		if s, status, frame := lookupBinding(e.primary, name); status != schemeMissing {
+			return s, status, frame
 		}
-		return lookupScheme(e.lexical, name)
+		return lookupBinding(e.lexical, name)
 	case *Type:
 		if e.origin != nil {
-			s, status := lookupScheme(e.origin, name)
-			return e.instScheme(s), status
+			s, status, frame := lookupBinding(e.origin, name)
+			return e.instScheme(s), status, frame
 		}
 		e.noteFieldRead()
 		e.noteMemberRead(name)
 		// A session's variable may be pending over the one it redefines
 		// (sessionEntry.reserve).
 		if e.pending[name] {
-			return nil, schemePending
+			return nil, schemePending, nil
 		}
 		if s, ok := e.vars[name]; ok {
-			return s, schemeFound
+			if e.narrowed[name] {
+				return s, schemeFound, e.narrowings[name].target.frame
+			}
+			return s, schemeFound, e
 		}
 		if e.extends != nil {
 			return e.extends.lookup(name)
 		}
 		if e.conditional[name] != nil {
-			return nil, schemeUnmet
+			return nil, schemeUnmet, nil
 		}
 		if e.Parent != nil {
-			return lookupScheme(e.Parent, name)
+			return lookupBinding(e.Parent, name)
 		}
-		return nil, schemeMissing
+		return nil, schemeMissing, nil
 	}
 	if s, ok := env.SchemeOf(name); ok {
-		return s, schemeFound
+		return s, schemeFound, nil
 	}
-	return nil, schemeMissing
-}
-
-// isPending reports whether name, looked up in env, is a variable whose type
-// is still to be inferred.
-func isPending(env hm.Env, name string) bool {
-	_, status := lookupScheme(env, name)
-	return status == schemePending
+	return nil, schemeMissing, nil
 }
 
 // unmetMember returns why the bare name, looked up in env, names a member of
 // self that not every value of its type has, or nil if it doesn't.
 func unmetMember(env hm.Env, name string) error {
-	if _, status := lookupScheme(env, name); status != schemeUnmet {
-		return nil
-	}
 	self, _ := unwrapNonNull(env.GetDynamicScopeType()).(*Type)
 	if _, err := conditionalMember(self, name); err != nil {
 		return err

@@ -57,8 +57,7 @@ func checkQueryRecordName(ctx context.Context, env hm.Env, name string) error {
 	if records == nil {
 		return nil
 	}
-	reads, _ := ctx.Value(localReadsKey{}).(*localReads)
-	r, _ := records.lookup(env, name, reads)
+	r, _ := records.lookup(env, name)
 	if r == nil {
 		return nil
 	}
@@ -74,13 +73,13 @@ func checkQueryRecordName(ctx context.Context, env hm.Env, name string) error {
 // looked up in env, or none if something else binds it (found). It is a field
 // whichever is written first, though the record's frame binds only those
 // inferred so far.
-func (r *queryRecord) lookup(env hm.Env, name string, reads *localReads) (rec *queryRecord, found bool) {
+func (r *queryRecord) lookup(env hm.Env, name string) (rec *queryRecord, found bool) {
 	switch e := env.(type) {
 	case *OverlayTypeScope:
-		if rec, found := r.lookup(e.primary, name, reads); found {
+		if rec, found := r.lookup(e.primary, name); found {
 			return rec, true
 		}
-		return r.lookup(e.lexical, name, reads)
+		return r.lookup(e.lexical, name)
 	case *Type:
 		for rec := r; rec != nil; rec = rec.outer {
 			if rec.frame == e {
@@ -90,13 +89,12 @@ func (r *queryRecord) lookup(env hm.Env, name string, reads *localReads) (rec *q
 				break
 			}
 		}
-		// A null check's refinement of a name isn't what binds it (see
-		// localReads.resolve).
-		if _, bound := e.vars[name]; bound && (!e.narrowed[name] || reads.declares(e, name)) {
+		// A null check's refinement of a name isn't what binds it.
+		if _, bound := e.vars[name]; bound && !e.narrowed[name] {
 			return nil, true
 		}
 		if e.Parent != nil {
-			return r.lookup(e.Parent, name, reads)
+			return r.lookup(e.Parent, name)
 		}
 	}
 	return nil, false

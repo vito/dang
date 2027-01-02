@@ -1077,7 +1077,7 @@ func (g *jsGen) named(fn *jsFn, sc *jsScope, n Node, v string, fb *FunctionBase,
 	}
 	switch s := n.(type) {
 	case *Symbol:
-		switch ref := g.resolve(fn, sc, s.Name); ref.kind {
+		switch ref := g.resolveSymbol(fn, sc, s); ref.kind {
 		case refBuiltin:
 			label = "builtin:" + s.Name
 		case refTop:
@@ -1193,7 +1193,7 @@ func (g *jsGen) referent(fn *jsFn, sc *jsScope, n Node) (*FunctionBase, *jsClass
 		if v.enumValue != nil {
 			return nil, nil
 		}
-		switch ref := g.resolve(fn, sc, v.Name); ref.kind {
+		switch ref := g.resolveSymbol(fn, sc, v); ref.kind {
 		case refLocal:
 			return ref.v.fn, nil
 		case refMember:

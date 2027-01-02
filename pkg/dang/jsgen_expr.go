@@ -341,7 +341,11 @@ func (g *jsGen) exprAuto(fn *jsFn, sc *jsScope, n Node, auto bool) string {
 		return "null"
 	case *EnumDecl, *InterfaceDecl, *UnionDecl, *ScalarDecl:
 		d := g.innerDecl(fn.file, n)
-		sc.vars[d.name] = &jsVar{decl: d}
+		key := d.name
+		if name := localName(n); name != nil {
+			key = name.slot()
+		}
+		sc.vars[key] = &jsVar{decl: d}
 		return "null"
 	case *FunDecl:
 		return g.closureValue(g.closure(fn, sc, &n.FunctionBase, ""), &n.FunctionBase)
@@ -643,6 +647,21 @@ type jsRef struct {
 	gqlField *introspection.Field
 }
 
+// resolveSymbol follows inference's local slot. Never substitute a member,
+// import or builtin with the source name for a missing lexical binding.
+func (g *jsGen) resolveSymbol(fn *jsFn, sc *jsScope, sym *Symbol) jsRef {
+	if sym.localSlot == "" {
+		return g.resolve(fn, sc, sym.Name)
+	}
+	for s := sc; s != nil; s = s.parent {
+		if v := s.vars[sym.localSlot]; v != nil {
+			return v.target()
+		}
+	}
+	g.failAt(sym, "unresolved local %q", sym.Name)
+	return jsRef{}
+}
+
 func (g *jsGen) resolve(fn *jsFn, sc *jsScope, name string) jsRef {
 	for s := sc; s != nil; s = s.parent {
 		if v, ok := s.vars[name]; ok {
@@ -751,7 +770,7 @@ func (g *jsGen) symbol(fn *jsFn, sc *jsScope, s *Symbol, auto bool) string {
 		return ref + jsMember(s.Name)
 	}
 	called := auto && s.AutoCall && !s.keepCallable
-	ref := g.resolve(fn, sc, s.Name)
+	ref := g.resolveSymbol(fn, sc, s)
 	switch ref.kind {
 	case refLocal:
 		if called {
@@ -924,7 +943,7 @@ func (g *jsGen) topRef(sc *jsScope, n SourceLocatable, d *jsDecl, called bool, s
 // namespaceRef is what recv, a selection's receiver, refers to by name.
 func (g *jsGen) namespaceRef(fn *jsFn, sc *jsScope, recv Node) jsRef {
 	if sym, ok := unwrapGrouped(recv).(*Symbol); ok && sym.enumValue == nil {
-		return g.resolve(fn, sc, sym.Name)
+		return g.resolveSymbol(fn, sc, sym)
 	}
 	return jsRef{}
 }
@@ -935,7 +954,7 @@ func (g *jsGen) namespaceOf(fn *jsFn, sc *jsScope, recv Node) (*jsModule, *jsDec
 	if !ok || sym.enumValue != nil {
 		return nil, nil
 	}
-	ref := g.resolve(fn, sc, sym.Name)
+	ref := g.resolveSymbol(fn, sc, sym)
 	switch ref.kind {
 	case refNamespace:
 		return ref.ns, nil
@@ -1186,7 +1205,7 @@ func (g *jsGen) call(fn *jsFn, sc *jsScope, c *FunCall) string {
 		if f.enumValue != nil {
 			break
 		}
-		ref := g.resolve(fn, sc, f.Name)
+		ref := g.resolveSymbol(fn, sc, f)
 		if ref.kind == refNone {
 			if in := gqlInputType(c.Fun.GetInferredType(), f.Name); in != nil {
 				return g.gqlInput(fn, sc, c, in)
@@ -2039,9 +2058,9 @@ func (g *jsGen) closure(fn *jsFn, sc *jsScope, fb *FunctionBase, name string) st
 func (g *jsGen) localDecl(fn *jsFn, sc *jsScope, f *FieldDecl) string {
 	if fd := f.funDecl(); fd != nil {
 		js := fn.local(f.Name.Name)
-		v := sc.bind(f.Name.Name, js)
+		v := sc.bind(f.Name.slot(), js)
 		decl := "const"
-		if fn.mod.assigned[f.Name.Name] {
+		if fn.mod.assigned[f.Name.slot()] {
 			// A function-valued binding a statement may replace: calls of it
 			// can't count on the function declared.
 			decl = "let"
@@ -2060,7 +2079,7 @@ func (g *jsGen) localDecl(fn *jsFn, sc *jsScope, f *FieldDecl) string {
 		val = g.expr(fn, sc, f.Value)
 	}
 	js := fn.local(f.Name.Name)
-	sc.bind(f.Name.Name, js)
+	sc.bind(f.Name.slot(), js)
 	fn.emit("let " + js + " = " + val + ";")
 	return js
 }
@@ -2962,7 +2981,7 @@ func (g *jsGen) assign(fn *jsFn, sc *jsScope, r *Reassignment) string {
 	case *SelfKeyword:
 		rootRead, rootWrite = "self", "self"
 	case *Symbol:
-		ref := g.resolve(fn, sc, root.Name)
+		ref := g.resolveSymbol(fn, sc, root)
 		switch ref.kind {
 		case refLocal:
 			rootRead, rootWrite = ref.v.js, ref.v.js

@@ -1366,7 +1366,7 @@ func (r *Reassignment) Eval(ctx context.Context, scope ValueScope) (Value, error
 		switch target := r.Target.(type) {
 		case *Symbol:
 			// Simple variable assignment: x = value or x += value
-			return r.evalVariableAssignment(ctx, scope, target.Name, value)
+			return r.evalVariableAssignment(ctx, scope, target, value)
 
 		case *Select, *Index:
 			// Path assignment: obj.field = value, xs[i].field += value, ...
@@ -1378,12 +1378,13 @@ func (r *Reassignment) Eval(ctx context.Context, scope ValueScope) (Value, error
 	})
 }
 
-func (r *Reassignment) evalVariableAssignment(ctx context.Context, scope ValueScope, varName string, value Value) (Value, error) {
+func (r *Reassignment) evalVariableAssignment(ctx context.Context, scope ValueScope, target *Symbol, value Value) (Value, error) {
+	varName := target.slot()
 	switch r.Modifier {
 	case "=":
 		// Simple assignment: x = value
 		if !scope.Has(varName) {
-			return nil, fmt.Errorf("Reassignment.Eval: variable %q not found", varName)
+			return nil, fmt.Errorf("Reassignment.Eval: variable %q not found", target.Name)
 		}
 		scope.Update(varName, value)
 		return value, nil
@@ -1394,10 +1395,10 @@ func (r *Reassignment) evalVariableAssignment(ctx context.Context, scope ValueSc
 			return nil, err
 		}
 		if !found {
-			return nil, fmt.Errorf("Reassignment.Eval: variable %q not found", varName)
+			return nil, fmt.Errorf("Reassignment.Eval: variable %q not found", target.Name)
 		}
 
-		newValue, err := r.combine(currentValue, value, varName)
+		newValue, err := r.combine(currentValue, value, target.Name)
 		if err != nil {
 			return nil, err
 		}
@@ -1458,13 +1459,13 @@ func (r *Reassignment) evalPathAssignment(ctx context.Context, scope ValueScope,
 			return nil, fmt.Errorf("'self' is not available in this context")
 		}
 	} else {
-		rootSymbolName = p.root.(*Symbol).Name
+		rootSymbolName = p.root.(*Symbol).slot()
 		rootObj, found, err = scope.Lookup(ctx, rootSymbolName)
 		if err != nil {
 			return nil, err
 		}
 		if !found {
-			return nil, fmt.Errorf("object %q not found", rootSymbolName)
+			return nil, fmt.Errorf("object %q not found", p.root.(*Symbol).Name)
 		}
 	}
 

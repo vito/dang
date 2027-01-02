@@ -11,9 +11,9 @@ import "context"
 // whichever came first used to win, differently in the checker and at
 // runtime. Phased inference and evaluation instead tell the import which
 // names the forms beside it declare, and it leaves them alone: the local
-// declaration always wins, in both. (A declaration after an import in a plain
-// block, inferred and evaluated in source order, replaces it; see
-// FieldDecl.rebind.)
+// declaration always wins, in both. Sequential blocks give each import
+// just the declarations up to that point: a later declaration shadows
+// the import from there on, not before.
 
 type localDeclsKey struct{}
 

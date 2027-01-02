@@ -391,7 +391,7 @@ func (p *memoProof) expr(fn *jsFn, sc *jsScope, n Node) error {
 				return nil
 			}
 		}
-		ref := p.resolve(fn, sc, x.Name)
+		ref := p.resolveSymbol(fn, sc, x)
 		if x.enumValue == nil && (ref.kind == refLocal || ref.kind == refMember && ref.class.isStored(x.Name)) {
 			return nil
 		}

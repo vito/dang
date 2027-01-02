@@ -650,7 +650,7 @@ func (g *jsGen) nestedTypesIn(fn *jsFn, sc, codeSc *jsScope, c *jsClass, eval *b
 func (g *jsGen) bindLocalType(fn *jsFn, sc *jsScope, od *ObjectDecl) string {
 	// Suffixed: a type's name may be a JS global's (Map, String).
 	js := fn.local(od.Name.Name + "$")
-	sc.bind(od.Name.Name, js+"$new")
+	sc.bind(od.Name.slot(), js+"$new")
 	if d := g.declOfType(od.Inferred); d != nil {
 		sc.ctors = append(sc.ctors, jsLocalCtor{d, js + "$new"})
 	}
