@@ -63,26 +63,7 @@ func (a *Analysis) ScopeAt(path string, pos Pos) dang.TypeScope {
 	if fileScope == nil || f == nil || f.Block == nil {
 		return fileScope
 	}
-	enclosing := enclosingScopes(f.Block, pos)
-	if len(enclosing) == 0 {
-		return fileScope
-	}
-	scope, ok := fileScope.Clone().(dang.TypeScope)
-	if !ok {
-		return fileScope
-	}
-	for _, env := range enclosing {
-		for name, scheme := range env.Bindings(dang.PrivateVisibility) {
-			// An overlay also lists the file imports visible through it.
-			// The clone already sees them in their declaring frame. Adding
-			// them as locals loses their origin and can hide a parameter.
-			if _, local := env.LocalSchemeOf(name); !local {
-				continue
-			}
-			scope.Add(name, scheme)
-		}
-	}
-	return scope
+	return dang.InspectionScope(fileScope, enclosingScopes(f.Block, pos))
 }
 
 // enclosingScopes returns the type scopes inference stored on the nodes

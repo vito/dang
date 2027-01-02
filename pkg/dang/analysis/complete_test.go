@@ -36,6 +36,50 @@ func TestCompleteListsTheSameMembers(t *testing.T) {
 	}
 }
 
+func TestCompleteBlockLocal(t *testing.T) {
+	ctx := context.Background()
+	schema, err := dang.SchemaFromSDL(`type Query { serverInfo: ServerInfo! }
+type ServerInfo { version: String! platform: String! }`, "api.graphqls")
+	require.NoError(t, err)
+	for _, receiver := range []string{"serverInfo", "Test.serverInfo"} {
+		src := `import Test
+bar: ServerInfo! {
+  let ctr = ` + receiver + `.version
+  let d = ` + receiver + `.platform
+  ct
+}`
+		a, err := analysis.Analyze(ctx, mapFS(map[string]string{"main.dang": src}), ".", analysis.Options{
+			ImportConfigs: []dang.ImportConfig{{Name: "Test", Schema: schema}},
+		})
+		require.NoError(t, err)
+		pos := at(t, src, "  ct\n", 0, 4)
+		scope := a.ScopeAt("main.dang", pos)
+		got := analysis.Complete(ctx, scope, src, pos)
+		require.Contains(t, labels(got.Items), "ctr", receiver)
+		_, found := a.FileScope("main.dang").SchemeOf("ctr")
+		require.False(t, found)
+	}
+}
+
+func TestCompleteBeforeShadow(t *testing.T) {
+	const src = `f(value: String!): String! {
+  let ctr = value
+  let read: String! { ctr + value }
+  let ctr = 42
+  read
+}`
+	a := analyzeShadow(t, map[string]string{"main.dang": src})
+	scope := a.ScopeAt("main.dang", at(t, src, "ctr + value", 0, 0))
+	for _, input := range []string{"ctr.", "value."} {
+		got := analysis.Complete(context.Background(), scope, input, analysis.Pos{Line: 1, Column: len(input) + 1})
+		require.Contains(t, labels(got.Items), "split", input)
+	}
+	scope.AddObject("Scratch", dang.StringType)
+	again := a.ScopeAt("main.dang", at(t, src, "ctr + value", 0, 0))
+	_, ok := again.NamedType("Scratch")
+	require.False(t, ok)
+}
+
 func TestCompleteDocumentsBuiltins(t *testing.T) {
 	ctx := context.Background()
 	scope := testScope(t, membersSource)

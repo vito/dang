@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 
@@ -104,6 +105,35 @@ func TestCompleteOnTheWebTarget(t *testing.T) {
 	require.Contains(t, script, "map")
 	require.NotContains(t, script, "document")
 	require.Contains(t, complete(t, "", "serverInfo."), "version")
+}
+
+func TestCompleteWebImportScopes(t *testing.T) {
+	schema, err := dang.SchemaFromSDL(`type Query { hello: String! }`, "api.graphqls")
+	require.NoError(t, err)
+	ctx := dang.ContextWithTarget(context.Background(), dang.TargetWeb)
+	for _, src := range []string{
+		`import Test; f: String! { import Test; Test.hello.document }`,
+		`type T { import Test; f: String! { Test.hello.document } }`,
+		`f: String! { import Test; type Local { x: Int! }; Test.hello.document }`,
+	} {
+		a, err := analysis.Analyze(ctx, mapFS(map[string]string{"main.dang": src}), ".", analysis.Options{
+			ImportConfigs: []dang.ImportConfig{{Name: "Test", Schema: schema}},
+			Target:        dang.TargetWeb,
+		})
+		require.NoError(t, err)
+		require.Empty(t, a.Diagnostics(), src)
+		scope := a.ScopeAt("main.dang", at(t, src, "document", 0, 0))
+		if strings.Contains(src, "type Local") {
+			_, ok := scope.NamedType("Local")
+			require.True(t, ok)
+			_, ok = a.FileScope("main.dang").NamedType("Local")
+			require.False(t, ok)
+		}
+		for _, input := range []string{"Test.hello.", "hello."} {
+			got := analysis.Complete(ctx, scope, input, analysis.Pos{Line: 1, Column: len(input) + 1})
+			require.Equal(t, []string{"api", "decode", "document", "request", "variables"}, labels(got.Items), "%s in %s", input, src)
+		}
+	}
 }
 
 // The editor's caches don't carry a library across targets: analysed alone,

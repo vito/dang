@@ -45,9 +45,9 @@ func (h *langHandler) handleTextDocumentCompletion(ctx context.Context, req *jrp
 		}
 	}
 
-	// Fallback: lexical completions from all enclosing scopes.
-	if f.AST != nil {
-		return h.getLexicalCompletions(ctx, f.AST, params.Position, f.TypeScope), nil
+	// Fall back to the same scope, not the final frame of each block.
+	if f.AST != nil && env != nil {
+		return lexicalCompletions(env), nil
 	}
 
 	return nil, nil
@@ -69,64 +69,26 @@ func (h *langHandler) buildCompletionTypeScope(f *File, pos Position) dang.TypeS
 		return f.TypeScope
 	}
 
-	// Collect enclosing scope environments from the Dang AST
-	enclosing := findEnclosingEnvironments(f.AST, pos)
-	if len(enclosing) == 0 {
-		return f.TypeScope
-	}
-
-	// Build a layered env: start from the file-level env (cloned),
-	// then merge all enclosing scope bindings into it.
-	env := f.TypeScope.Clone().(dang.TypeScope)
-	for _, enclosingScope := range enclosing {
-		for name, scheme := range enclosingScope.Bindings(dang.PrivateVisibility) {
-			env.Add(name, scheme)
-		}
-	}
-
-	return env
+	return dang.InspectionScope(f.TypeScope, findEnclosingEnvironments(f.AST, pos))
 }
 
-// getLexicalCompletions returns completion items for symbols in enclosing lexical scopes
-func (h *langHandler) getLexicalCompletions(ctx context.Context, root dang.Node, pos Position, fileScope dang.TypeScope) []CompletionItem {
-	var environments []dang.TypeScope
-
-	// First add the file-level environment if available
-	if fileScope != nil {
-		environments = append(environments, fileScope)
-	}
-
-	// Collect all enclosing environments
-	environments = append(environments, findEnclosingEnvironments(root, pos)...)
-
-	// Collect all unique symbols from all environments
-	seen := make(map[string]bool)
+func lexicalCompletions(scope dang.TypeScope) []CompletionItem {
 	var items []CompletionItem
-
-	// Search environments from innermost to outermost (reverse order)
-	for i := len(environments) - 1; i >= 0; i-- {
-		// Everything in scope, private bindings included, but not types that
-		// can only be named in type position.
-		for _, m := range analysis.ScopeMembers(environments[i]) {
-			if seen[m.Name] || m.TypeOnly {
-				continue
-			}
-			seen[m.Name] = true
-
-			kind := VariableCompletion
-			if m.Kind == analysis.KindFunction {
-				kind = FunctionCompletion
-			}
-
-			items = append(items, CompletionItem{
-				Label:         m.Name,
-				Kind:          kind,
-				Detail:        m.Detail(),
-				Documentation: m.Doc,
-			})
+	for _, m := range analysis.ScopeMembers(scope) {
+		if m.TypeOnly {
+			continue
 		}
+		kind := VariableCompletion
+		if m.Kind == analysis.KindFunction {
+			kind = FunctionCompletion
+		}
+		items = append(items, CompletionItem{
+			Label:         m.Name,
+			Kind:          kind,
+			Detail:        m.Detail(),
+			Documentation: m.Doc,
+		})
 	}
-
 	return items
 }
 
