@@ -306,4 +306,36 @@ mutableEnum: String! {
 
 assert { mutableEnum == "NONEEMAIL1" }
 
+# In a nested block the same import gets fresh bindings, even for the
+# unqualified values of a type already in scope.
+nestedEnum: String! {
+  import HTML
+  let read: String! { toString(CHECKBOX) }
+  let inner = {
+    import HTML
+    CHECKBOX = HTML.InputType.EMAIL
+    import HTML
+    toString(CHECKBOX)
+  }
+  inner + read
+}
+
+assert { nestedEnum == "EMAILCHECKBOX" }
+
+# With distinct modules, both the type and the bare value belong to
+# the inner provider. Infer the value without a contextual enum hint.
+nestedProvider: Boolean! {
+  import Enums
+  let inner = {
+    import HTML
+    let t = DATETIME_LOCAL
+    let typed: InputType! = t
+    typed == HTML.InputType.DATETIME_LOCAL
+  }
+  let t = DATETIME_LOCAL
+  inner and t == Enums.InputType.DATETIME_LOCAL
+}
+
+assert { nestedProvider }
+
 print("lexical locals passed")

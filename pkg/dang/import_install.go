@@ -123,10 +123,16 @@ func installUnqualifiedImportTypesFromModule(parentTypeScope TypeScope, mod *Typ
 			continue
 		}
 
-		if existing, exists := parentTypeScope.NamedType(name); exists {
+		// A block import that bound the enum namespace also binds its
+		// values, even if an outer scope has a type of the same name.
+		// Only providers beside it compete (prepareLocal carries their
+		// origins forward across sequential frames).
+		typeOrigin, found := parentTypeScope.LocalTypeOrigin(name)
+		freshEnum := isEnum && !found && blockImportDecl(parentTypeScope) != nil && providedBy(parentTypeScope, name, importName)
+		if existing, exists := parentTypeScope.NamedType(name); exists && !freshEnum {
 			existingEnum, ok := existing.(*Type)
 			existingIsEnum := ok && existingEnum.Kind == EnumKind
-			if typeOrigin, found := parentTypeScope.LocalTypeOrigin(name); found && typeOrigin.IsUnqualifiedImport() {
+			if found && typeOrigin.IsUnqualifiedImport() {
 				// Sequential imports extend the scope. Record the ambiguity
 				// where type lookup stops, without changing earlier uses.
 				if _, local := parentTypeScope.LocalNamedType(name); !local {

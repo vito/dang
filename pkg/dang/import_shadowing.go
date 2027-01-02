@@ -42,6 +42,16 @@ func withLocalDecls(ctx context.Context, forms []Node) context.Context {
 	return context.WithValue(ctx, localDeclsKey{}, func(name string) bool { return names[name] })
 }
 
+// blockImportDecl identifies a sequential import's own frame, not a
+// module or type body into which imports were installed.
+func blockImportDecl(scope TypeScope) *ImportDecl {
+	if frame, ok := envFrame(scope).(*Type); ok {
+		imp, _ := frame.local.(*ImportDecl)
+		return imp
+	}
+	return nil
+}
+
 // A repeated import in one block already introduced its unqualified
 // bindings. Don't replace their cells (which may have been written) with
 // another copy of the module's exports. A nested block starts afresh.
