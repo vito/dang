@@ -424,6 +424,7 @@ assert { beforeConflict == "CHECKBOXCHECKBOXTEXT" }
 importedFragment(count: Int!): [Int!]! {
   import Two
   let read: Int! { Post.{{...Short}}.excerpt }
+  let qualified(Two: Int!): Int! { Post.{{...Two.Short}}.excerpt }
   let first = read
   import Two
   let nested = {
@@ -431,10 +432,10 @@ importedFragment(count: Int!): [Int!]! {
     import Two
     Post.{{...Short}}.excerpt
   }
-  [first, read, Post.{{...Two.Short}}.excerpt, nested, count]
+  [first, read, Post.{{...Two.Short}}.excerpt, nested, qualified(count), count]
 }
 
-assert { importedFragment(1) == [42, 42, 42, 42, 1] }
-assert { importedFragment(2) == [42, 42, 42, 42, 2] }
+assert { importedFragment(1) == [42, 42, 42, 42, 42, 1] }
+assert { importedFragment(2) == [42, 42, 42, 42, 42, 2] }
 
 print("lexical locals passed")

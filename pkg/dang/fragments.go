@@ -782,6 +782,9 @@ type spreadOrigin struct {
 	spread   *FragmentSpread
 	fragment *FragmentDecl
 	outer    *spreadOrigin
+	// The import slots through which this spread resolved its type.
+	// A parameter of the same name can't change that path at runtime.
+	namespaces []string
 }
 
 // argEnv is the environment the field's arguments are inferred in: the
@@ -806,18 +809,16 @@ func (o *spreadOrigin) scope(ctx context.Context, site ValueScope) (ValueScope, 
 		return nil, err
 	}
 	scope := outer
-	if o.spread.Qualifier != "" {
-		for _, seg := range strings.Split(o.spread.Qualifier, ".") {
-			v, found, err := scope.Lookup(ctx, seg)
-			if err != nil {
-				return nil, err
-			}
-			ns, ok := v.(ValueScope)
-			if !found || !ok {
-				return nil, fmt.Errorf("...%s: %s is not a module", o.spread.Spelling(), seg)
-			}
-			scope = ns
+	for _, slot := range o.namespaces {
+		v, found, err := scope.Lookup(ctx, slot)
+		if err != nil {
+			return nil, err
 		}
+		ns, ok := v.(ValueScope)
+		if !found || !ok {
+			return nil, fmt.Errorf("...%s: module is not in scope", o.spread.Spelling())
+		}
+		scope = ns
 	}
 	v, found, err := scope.Lookup(ctx, fragmentValueName(o.fragment))
 	if err != nil {
@@ -1286,6 +1287,17 @@ func (x *fragmentExpander) spread(s *FragmentSpread, origin *spreadOrigin) ([]*F
 	}
 
 	inner := &spreadOrigin{spread: s, fragment: decl, outer: origin}
+	if s.Qualifier != "" {
+		env := origin.argEnv(x.site)
+		for _, name := range strings.Split(s.Qualifier, ".") {
+			frame, ok := typeBindingFrame(env, name).(*Type)
+			if !ok || frame.Origin().namespaceSlots[name] == "" {
+				return nil, nil, nil, NewInferError(fmt.Errorf("...%s: %s is not an imported namespace", s.Spelling(), name), s)
+			}
+			inner.namespaces = append(inner.namespaces, frame.Origin().namespaceSlots[name])
+			env, _ = frame.LocalNamedType(name)
+		}
+	}
 	x.push(decl)
 	fields, frags, spreads, err := x.items(decl.Selection.sourceItems(), inner)
 	x.pop()
