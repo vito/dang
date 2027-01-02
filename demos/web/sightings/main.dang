@@ -38,10 +38,9 @@ union Msg {
   # What came of a read, by the number of the attempt.
   Read { attempt: Int!; outcome: Result[Listing!]! }
   Keyed { submission: Int!; outcome: Result[String!]! }
-  # What came of a write, by the number of the submission. Only the service's own
-  # word is that it saved it. It is refused if the service says so, or nothing was
-  # sent. Unsure is anything else.
-  Saved { submission: Int!; id: String! }
+  # Any attempt with the same key can confirm a save. Only the most
+  # recent attempt can report failure, and only until confirmation.
+  Saved { key: String!; id: String! }
   Refused { submission: Int!; why: String! }
   Unsure { submission: Int!; why: String! }
 }
@@ -115,7 +114,7 @@ type Sightings implements Component[Msg!] {
         waiting = false
       }
       s: Saved! => {
-        if (s.submission == submission) {
+        if (key != "" and s.key == key) {
           waiting = false
           key = ""
           outcome = "Saved ${sent.species} as ${s.id}."
@@ -125,12 +124,13 @@ type Sightings implements Component[Msg!] {
         return look
       }
       r: Refused! => {
-        if (r.submission == submission) {
+        if (key != "" and r.submission == submission) {
           waiting = false
           outcome = "Not saved: ${r.why}."
         }
       }
       u: Unsure! => {
+        if (key == "") { return self }
         if (u.submission == submission) { return unsure(u.why) }
         return look
       }
@@ -147,8 +147,9 @@ type Sightings implements Component[Msg!] {
 
   let submit: Sightings! emits Cmd[Msg!]! {
     let n = submission
-    emit posting(key, sent.species, sent.place)
-      .map { res => written(n, res) }
+    let postedKey = key
+    emit posting(postedKey, sent.species, sent.place)
+      .map { res => written(n, postedKey, res) }
       .attempt(
         onSuccess: { m => m },
         onError: { e =>
@@ -262,11 +263,11 @@ let read(res: Response!): Listing! {
 }
 
 # What a write's response says: a 500, say, may come of one that was saved.
-let written(submission: Int!, res: Response!): Msg! {
+let written(submission: Int!, key: String!, res: Response!): Msg! {
   case (res.status) {
     201 => {
       let made: Created! = JSON.decode(res.body)
-      Saved(submission, made.id)
+      Saved(key, made.id)
     }
     422 => {
       let no: Refusal! = JSON.decode(res.body)

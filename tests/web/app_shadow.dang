@@ -31,10 +31,11 @@ let choices: String! {
 # Only the final field scope sees the private sibling. Inferring the
 # constructor signature first must not commit a lookup of the builtin.
 type Constant { float: Float! = 0.25 }
+
 type Defaults {
   let Random: Constant! = Constant
   pub inferred = Random.float
-  pub annotated: Float! = Random.float
+  annotated: Float! = Random.float
 }
 
 let app = start(App)
