@@ -59,9 +59,10 @@ let show(r: Result[User!]!): String! {
   }
 }
 
-let app = start(App)
+# A test driver, not a host entry point: count builder calls on stdout.
+let runtime = start(App)
 [1, 2, 3, 4].each { mode =>
-  let waiting = app.dispatch(Load(mode))
+  let waiting = runtime.dispatch(Load(mode))
   assert { waiting.sent.map { s => s.cmd.name } == ["get"] and waiting.pending.length == 1 }
   assert { waiting.html.contains("true:") }
   assert { waiting.answer(1, hostFailure("late")).html.contains("false:late") }
@@ -77,6 +78,6 @@ let app = start(App)
     assert { finished.answer(1, failure).version == finished.version }
   }
 }
-let twice = app.dispatch(Load(4)).dispatch(Load(4))
+let twice = runtime.dispatch(Load(4)).dispatch(Load(4))
 assert { twice.answer(1, failure).html.contains("true:") }
 assert { twice.answer(2, success).answer(1, failure).html.contains("false:Ada") }

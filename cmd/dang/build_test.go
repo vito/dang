@@ -34,7 +34,7 @@ func TestBuildWeb(t *testing.T) {
 // dang build builds for the web target, whatever the module declares: one
 // importing GraphQL must declare it in its dang.toml, where `dang <dir>` and
 // the editor read it, and one importing none needs no dang.toml for it
-// (TestBuildWeb: todo's declares none).
+// (TestBuildWebRefusesAmbient: an app without a config).
 func TestBuildTarget(t *testing.T) {
 	schema, err := filepath.Abs("../../tests/gqlserver/schema.graphqls")
 	require.NoError(t, err)
@@ -85,6 +85,26 @@ func TestBuildJSRefusesHostCommands(t *testing.T) {
 			assert.NoFileExists(t, out)
 		})
 	}
+}
+
+func TestBuildWebRefusesAmbient(t *testing.T) {
+	dir := t.TempDir()
+	src := filepath.Join(dir, "main.dang")
+	require.NoError(t, os.WriteFile(src, []byte(`import HTML
+import Web
+
+type App implements Component[Int!] {
+  update(msg: Int!): App! { self }
+  view: View[Int!]! { text(UUID.v7) }
+}
+let app = start(App)
+`), 0o644))
+	out := filepath.Join(t.TempDir(), "site")
+	require.ErrorContains(t, build("--target", "web", dir, "-o", out), "UUID.v7")
+	assert.NoDirExists(t, out)
+	cmd := checkCmd()
+	cmd.SetArgs([]string{"--target", "web", dir})
+	require.ErrorContains(t, cmd.ExecuteContext(context.Background()), "UUID.v7")
 }
 
 func TestBuildWebRefuses(t *testing.T) {

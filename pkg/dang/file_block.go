@@ -23,6 +23,7 @@ type FileBlock struct {
 
 	// Filled in during inference phase
 	TypeScope TypeScope
+	webApp    bool // passed application checking as a directory root
 }
 
 var _ hm.Expression = (*FileBlock)(nil)

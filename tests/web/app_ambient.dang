@@ -1,0 +1,13 @@
+import HTML
+import Web
+
+type App implements Component[String!] {
+  update(msg: String!): App! { self }
+
+  view: View[String!]! { text("ok") }
+}
+
+# Default expressions belong to the app even if no call uses this one.
+let label(id: String! = UUID.v7): String! { id }
+
+let app = start(App)

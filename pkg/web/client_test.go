@@ -220,9 +220,6 @@ type Row {
   pick: View[String!]! { button("Pick", id: id, key: id, onClick: payload) }
 }
 
-note(s: String!): String! { print(s); s }
-flag: Boolean! { print("flag"); true }
-
 type App implements Component[String!] {
   row: Row! = Row("one", "old")
   swapped: Boolean! = false
@@ -239,13 +236,19 @@ type App implements Component[String!] {
   view: View[String!]! {
     let pick = row.pick @memoize
     let other = button("Other", key: "two", onClick: "two")
-    main {[
+    # Check argument order and count even on hits, without external effects.
+    let calls = ""
+    let note(s: String!): String! { calls += s; s }
+    let flag: Boolean! { calls += "flag"; true }
+    let result: View[String!]! = main {[
       div { if (swapped) { [other, pick] } else { [pick, other] } },
       button("swap", onClick: "swap"),
       button("edit", onClick: "edit"),
       Lib.fields(flag: flag, value: note("text")) @Web.memoize,
       p(selected),
     ]}
+    assert { calls == "flagtext" }
+    result
   }
 }
 
@@ -256,7 +259,6 @@ let app = start(App)
 		p := open(t, h)
 		p.until("Pick")
 		p.run(`window.original = document.getElementById("one");
-			window.calls = []; window.Dang?.$rt.setStdout(s => calls.push(s));
 			fire("0.0", "click")`)
 		p.until("<p>old</p>")
 		p.run(`document.getElementById("text").value = "dirty";
@@ -268,9 +270,6 @@ let app = start(App)
 			t.Fatal("lost the keyed node, its new path or a field value")
 		}
 		if name == "js" {
-			if got := p.strings(`return calls`); !slices.Equal(got, []string{"flag", "text", "flag", "text"}) {
-				t.Fatalf("argument evaluations %q", got)
-			}
 			if p.run(`const m = dangStats.updates.at(-1).memo; return m.hits === 2 && !m.patchSkips && !m.fitSkips`) != true {
 				t.Fatal("expected two hits but no shortcuts after moving the button")
 			}

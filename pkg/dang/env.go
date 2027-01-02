@@ -1370,7 +1370,9 @@ func registerBuiltinTypes() {
 	ForEachFunction(func(def BuiltinDef) {
 		fnType := createFunctionTypeFromDef(def)
 		for _, name := range builtinNames(def) {
-			Prelude.Add(name, hm.NewScheme(nil, fnType))
+			scheme := hm.NewScheme(nil, fnType)
+			Prelude.Add(name, scheme)
+			builtinFunctions[scheme] = def
 		}
 	})
 

@@ -1,0 +1,10 @@
+Error: in a Web application, UUID.v7 reads the clock and uses ambient randomness; move effects to a host command and use its answer, or split the module
+  --> web/app_ambient.dang:11:25
+     |
+   9 | 
+  10 | # Default expressions belong to the app even if no call uses this one.
+  11 | let label(id: String! = UUID.v7): String! { id }
+                               ^^^^^^^
+  12 | 
+  13 | let app = start(App)
+     |

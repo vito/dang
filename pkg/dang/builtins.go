@@ -608,6 +608,17 @@ var builtins = newBuiltinRegistry()
 
 // Register adds a builtin definition to the registry.
 func Register(def BuiltinDef) {
+	// A backstop for the interpreter: even a misdirected call may not
+	// exercise a capability the application checker withholds.
+	if why := appBuiltinFault(def); why != "" {
+		impl := def.Impl
+		def.Impl = func(ctx context.Context, self Value, args Args) (Value, error) {
+			if currentFrame(ctx).webApp {
+				return nil, fmt.Errorf("in a Web application, %s %s", def.Name, why)
+			}
+			return impl(ctx, self, args)
+		}
+	}
 	builtins.register(def)
 }
 

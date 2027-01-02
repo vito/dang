@@ -2645,6 +2645,10 @@ type Object struct {
 	// encodings don't see it. It is fixed once the object is shared.
 	inst *Type
 
+	// appSource marks a Runtime returned by a checked application's
+	// session. Set on the host's copy only (Session.Rebind).
+	appSource *Module
+
 	// constructors holds the constructors of the types declared in this
 	// frame, keyed by canonical type; nil until one is bound. Guarded by mu.
 	// Imported types are not bound here: constructorFor finds them in their
@@ -4504,6 +4508,9 @@ func evaluateDirectoryFiles(ctx context.Context, blocks []*FileBlock, valueScope
 // initializers, run on first read rather than all up front, and top-level
 // statements don't run at all (see LoadDir).
 func evaluateDirectory(ctx context.Context, blocks []*FileBlock, valueScope ValueScope, eager bool) error {
+	if checkedApp(blocks) {
+		ctx = appExecution(ctx)
+	}
 	type fileEvalScope struct {
 		forms      []Node
 		classified ClassifiedForms

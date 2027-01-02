@@ -1,0 +1,21 @@
+import HTML
+import Web
+
+# The names alone mean nothing. Local computation is fine too.
+type Fixed { v4: String! = "constant" }
+let UUID = Fixed
+
+let print(s: String!): String! { s }
+
+type App implements Component[Int!] {
+  update(msg: Int!): App! { self }
+
+  view: View[Int!]! {
+    let label = print(UUID.v4)
+    [1, 2].each { n => label += toString(n) }
+    text(label)
+  }
+}
+
+let app = start(App)
+assert { app.html == "constant12" }

@@ -1,4 +1,5 @@
 dang = "2.5"
+target = "web"
 
 # A library whose commands have the page run JavaScript it ships.
 [imports.Layout]

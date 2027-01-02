@@ -27,6 +27,5 @@ let app = start(App)
 
 let query = '{"api":"Test","query":"query Query { f0: serverName }","variables":{},"operationName":"Query"}'
 let r = app.dispatch("go")
-print(r.commands)
 assert { r.commands == '[{"id":1,"module":"graphql","name":"query","args":"{\"api\":\"Test\",\"query\":\"query Query { f0: serverName }\",\"variables\":{},\"operationName\":\"Query\"}"}]' }
 assert { r.request(1) == query }

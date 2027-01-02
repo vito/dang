@@ -28,6 +28,11 @@ import (
 )
 
 //go:embed js/runtime.js
+var appRuntime string
+
+//go:embed js/script.js
+var scriptBuiltins string
+
 var jsRuntime string
 
 func init() {
@@ -38,11 +43,12 @@ func init() {
 		"s": slices.Sorted(maps.Keys(unicode.Scripts)),
 		"a": unicode.CategoryAliases,
 	})
-	jsRuntime = strings.Replace(jsRuntime, "const $reUnicodeNames = null;", "const $reUnicodeNames = "+string(names)+";", 1)
+	appRuntime = strings.Replace(appRuntime, "const $reUnicodeNames = null;", "const $reUnicodeNames = "+string(names)+";", 1)
+	jsRuntime = appRuntime + scriptBuiltins
 }
 
-// JSRuntime returns the JS runtime prelude every compiled program starts
-// with.
+// JSRuntime returns the full JS runtime prelude. A checked Web app omits
+// the script capabilities at its end.
 func JSRuntime() string { return jsRuntime }
 
 // JSOptions configures CompileJS.
@@ -789,7 +795,11 @@ func (g *jsGen) program(blocks []*FileBlock) (string, error) {
 
 	var out strings.Builder
 	fmt.Fprintf(&out, "var %s = (() => {\n\"use strict\";\n", g.opts.Global)
-	out.WriteString(jsRuntime)
+	if checkedApp(blocks) {
+		out.WriteString(appRuntime)
+	} else {
+		out.WriteString(jsRuntime)
+	}
 	out.WriteString(g.jsModules())
 	out.WriteString("\n// ---- compiled Dang ----\n")
 	out.WriteString(g.typeTable())

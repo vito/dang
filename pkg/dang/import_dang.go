@@ -46,6 +46,7 @@ type dangModule struct {
 	// module's source or in a module it imports, noted while it compiles
 	// (see noteGraphQLImport).
 	gqlImport *ImportDecl
+	profile   *appProfile
 	// unbound is set when the module fails its check: its public names, as
 	// far as the check got, which an import would have bound unqualified.
 	unbound []string
@@ -167,6 +168,14 @@ func WithStdModuleCache(ctx context.Context, cache *sync.Map) context.Context {
 // and caches it there. A mod that fails to compile is returned with the
 // error, uncached.
 func loadModule(ctx context.Context, cache *sync.Map, key any, mod *dangModule) (*dangModule, error) {
+	// Never share ordinary instances with a checked app, even when
+	// both are compiled to JS. This includes std and nested imports.
+	if profileOf(ctx) != nil {
+		type profileKey struct{ key any }
+		key = profileKey{key}
+		mod.profile = &appProfile{}
+		ctx = context.WithValue(ctx, appProfileKey{}, mod.profile)
+	}
 	// Cycle detection against the active compile path. See compileStackFromContext.
 	stack := compileStackFromContext(ctx)
 	for i, d := range stack {

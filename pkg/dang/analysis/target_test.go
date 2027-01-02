@@ -13,6 +13,33 @@ import (
 	"github.com/vito/dang/v2/pkg/dang/analysis"
 )
 
+func TestWebApplicationDiagnostics(t *testing.T) {
+	files := map[string]string{
+		"app/main.dang": "import Web\n",
+		"app/view.dang": `import Web
+import HTML
+type App implements Component[Int!] {
+  update(msg: Int!): App! { self }
+  view: View[Int!]! { text(UUID.v4) }
+}`,
+	}
+	// Adding an entry point changes the profile, but neither the target
+	// nor the cached source of the sibling declaring the component.
+	opts := analysis.Options{Target: dang.TargetWeb, Parses: &analysis.ParseCache{}, StdModuleCache: &sync.Map{}}
+	library, err := analysis.Analyze(context.Background(), mapFS(files), "app", opts)
+	require.NoError(t, err)
+	require.Empty(t, library.Diagnostics())
+	files["app/main.dang"] += "let app = start(App)\n"
+	for _, focus := range []string{"", "app/view.dang"} {
+		opts.Focus = focus
+		a, err := analysis.Analyze(context.Background(), mapFS(files), "app", opts)
+		require.NoError(t, err)
+		require.Len(t, a.Diagnostics(), 1)
+		require.Equal(t, "app/view.dang", a.Diagnostics()[0].Path)
+		require.Contains(t, a.Diagnostics()[0].Message, "UUID.v4")
+	}
+}
+
 // The hint of names.dang, which imports no Web: main.dang's import of it
 // isn't names.dang's.
 const queryAsDataHint = "on the web target this is a query, not its data: nothing is sent until a host fetches it, so return the query or pass it on, and compute with its data where it is fetched (a web app imports Web and emits `fetch(...).result { r => ... }`)"

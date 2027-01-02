@@ -33,6 +33,14 @@ func inferDirectoryFiles(ctx context.Context, files []*FileBlock, dirScope TypeS
 	ctx, solver, ownSolver := withEffectSolver(ctx)
 	ctx, previews := newNestedPreviews(ctx)
 	ctx = withoutProvisionalInference(ctx)
+	for _, file := range files {
+		file.webApp = false
+	}
+	var app *appProfile
+	if appCandidate(ctx, files) {
+		app = &appProfile{}
+		ctx = context.WithValue(ctx, appProfileKey{}, app)
+	}
 	scopes := prepareFileScopes(ctx, files, dirScope, fresh, overall)
 	declareDirectory(ctx, previews, scopes, fresh, overall)
 	runDirectoryPhases(ctx, scopes, fresh, overall, bodyPhases)
@@ -45,7 +53,13 @@ func inferDirectoryFiles(ctx context.Context, files []*FileBlock, dirScope TypeS
 	if overall.HasErrors() {
 		return overall
 	}
-	return checkMemoSites(files, sites)
+	if err := checkMemoSites(files, sites); err != nil {
+		return err
+	}
+	if app != nil {
+		return app.finish(files, dirScope)
+	}
+	return nil
 }
 
 // fileScope ties a file's rest-of-forms (everything except its imports) to the
@@ -241,6 +255,10 @@ func directoryTypes(scopes []fileScope) []Node {
 // active must be one of files (pointer equality). A nil active runs only the
 // declaration phases (plus variables across all scopes).
 func InferDirectoryFilesFocused(ctx context.Context, files []*FileBlock, active *FileBlock, dirScope TypeScope, fresh hm.Fresher) error {
+	// An application's boundary includes every sibling, even unused ones.
+	if appCandidate(ctx, files) {
+		return InferDirectoryFiles(ctx, files, dirScope, fresh)
+	}
 	// A marked call needs the bodies of its helpers and writes to their
 	// bindings, even in siblings. Only diagnose marks in the active file.
 	if active != nil {

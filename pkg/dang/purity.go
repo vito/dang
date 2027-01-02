@@ -123,14 +123,19 @@ func checkTopLevelWrite(ctx context.Context, env hm.Env, r *Reassignment) error 
 	if top == nil {
 		return nil
 	}
-	if !inFunctionBody(ctx) {
-		return nil
-	}
 	name, isSelf, _, ok := assignmentRoot(r.Target)
 	if !ok || isSelf {
 		return nil
 	}
-	if !isTopLevelFrame(resolveBinding(env, name), top) {
+	frame := resolveBinding(env, name)
+	module := isTopLevelFrame(frame, top)
+	if p := profileOf(ctx); p != nil && frame != nil {
+		origin, _ := frame.LocalValueOrigin(name)
+		if module || origin.Kind == BindingOriginImport || frame == Prelude || frame == preludeModule {
+			p.refuse(r, "cannot reassign module binding %s; keep changing data in the model", name)
+		}
+	}
+	if !module || !inFunctionBody(ctx) {
 		return nil
 	}
 	return NewInferError(

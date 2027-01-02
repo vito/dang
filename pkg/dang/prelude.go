@@ -153,13 +153,20 @@ func loadPrelude() {
 		// clone — the whole point is that user scopes layer over them.
 		fileBlock := &FileBlock{Forms: forms, Inline: true}
 
-		ctx := context.Background()
+		// Every application sees this same prelude, evaluated once. Check
+		// its implementations before freezing them, not just its signatures.
+		profile := &appProfile{}
+		ctx := context.WithValue(context.Background(), appProfileKey{}, profile)
 		// The prelude is its own module: its `let` helpers are reachable across
 		// prelude files but invisible to user code (a different module). See
 		// moduleScope.
 		ctx = withModuleScope(ctx, &moduleScope{label: "prelude"})
 		if _, err := Infer(ctx, chain, fileBlock, true); err != nil {
 			panic(fmt.Errorf("prelude: inference: %w", err))
+		}
+
+		if profile.fault != nil {
+			panic(fmt.Errorf("prelude: %w", profile.fault))
 		}
 
 		// Build the value scope directly rather than via NewValueScope,

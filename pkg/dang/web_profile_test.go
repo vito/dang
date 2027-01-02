@@ -1,0 +1,185 @@
+package dang
+
+import (
+	"bytes"
+	"context"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+
+	"github.com/stretchr/testify/require"
+	"github.com/vito/dang/v2/pkg/ioctx"
+)
+
+func TestAppBuiltins(t *testing.T) {
+	for _, def := range allBuiltins() {
+		switch builtinLabel(def) {
+		case "print", "UUID.v4", "UUID.v7", "Random.int", "Random.float", "Random.string", "GraphQL.run", "GraphQL.send":
+			require.NotEmpty(t, appBuiltinFault(def), builtinLabel(def))
+			_, err := def.Impl(appExecution(context.Background()), nil, Args{})
+			require.ErrorContains(t, err, "in a Web application")
+		default:
+			require.Empty(t, appBuiltinFault(def), "review %s on both hosts", builtinLabel(def))
+		}
+	}
+	require.NotEmpty(t, appBuiltinFault(BuiltinDef{Name: "future"}))
+	require.NotEmpty(t, appBuiltinFault(BuiltinDef{Name: "encode", HostModule: NewType("JSON", ObjectKind)}))
+}
+
+const profileApp = `import Web
+import HTML
+
+type App implements Component[Int!] {
+  update(msg: Int!): App! { self }
+  view: View[Int!]! { text("ok") }
+}
+let app = start(App)
+`
+
+func TestAppTrustIsLocal(t *testing.T) {
+	const trust = `@js(module: "./format.mjs", pure: true)
+`
+	ctx := WithStdModuleCache(ContextWithTarget(context.Background(), TargetWeb), &sync.Map{})
+	for name, code := range map[string]string{
+		"fallback": trust + `let label: String! { UUID.v4 }`,
+		"default": trust + `let label(s: String! = UUID.v4): String! { s }
+let result = label("given")`,
+		"argument": trust + `let label(s: String!): String! { s }
+let result = label(UUID.v4)`,
+		"callback": trust + `let label(&f(n: Int!): String!): String! { "unused" }
+let result = label { n => UUID.v4 }`,
+		"conversion": `scalar Stamp { new(raw: String!) { UUID.v4 } }
+` + trust + `let label(&f(s: Stamp!): String!): String! { "unused" }
+let result = label { s => "safe" }`,
+		"nested call": `type Box {
+  scalar Mark { new(raw: String!) { UUID.v4 } }
+  label: String! { let m: Mark! = Mark("hi"); m }
+}`,
+		"nested literal": `type Box {
+  scalar Mark { new(raw: String!) { UUID.v4 } }
+  label: String! { let m: Mark! = "hi"; m }
+}`,
+		"decoder": `let field: View[String!]! { input(onInput: { v => UUID.v4 }) }`,
+		"eager":   `let field: View[String!]! { button("go", onClick: UUID.v4) }`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir := writeFiles(t, map[string]string{"main.dang": "import JS\n" + profileApp + code + "\n"})
+			require.ErrorContains(t, CheckDir(ctx, dir), "UUID.v4 uses ambient randomness")
+		})
+	}
+}
+
+func TestAppContext(t *testing.T) {
+	ctx := WithStdModuleCache(context.Background(), &sync.Map{})
+	dir := writeFiles(t, map[string]string{"main.dang": profileApp})
+	ordinary, err := LoadDir(ctx, dir, LoadOptions{})
+	require.NoError(t, err)
+	defer ordinary.Close()
+	require.ErrorContains(t, ordinary.Checked().CheckWebApp(), "wasn't checked")
+	other, _, err := ordinary.Eval(ctx, "", "app")
+	require.NoError(t, err)
+
+	mod, err := LoadDir(ContextWithTarget(ctx, TargetWeb), dir, LoadOptions{Checked: (*CheckedModule).CheckWebApp})
+	require.NoError(t, err)
+	defer mod.Close()
+	require.NoError(t, mod.Checked().CheckWebApp())
+	s, err := mod.NewSession(ctx)
+	require.NoError(t, err)
+	require.Error(t, s.Rebind("app", other))
+	_, err = s.Check(ctx, "", `import Web
+import HTML
+type Other implements Component[Int!] {
+  update(msg: Int!): Other! { self }
+  view: View[Int!]! { text(UUID.v4) }
+}
+start(Other)`)
+	require.ErrorContains(t, err, "ambient randomness")
+	next, _, err := mod.Eval(ctx, "", "app.dispatch(1)")
+	require.NoError(t, err)
+	require.NoError(t, s.Rebind("app", next))
+}
+
+func TestAppImports(t *testing.T) {
+	for _, tc := range []struct{ name, sibling, want string }{
+		{"mixed", "pub unused: String! { UUID.v4 }", "UUID.v4"},
+		{"initializer", `print("dep")`, "writes to stdout"},
+		{"split", "", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var out bytes.Buffer
+			ctx := WithDangModuleCache(ContextWithTarget(ioctx.StdoutToContext(context.Background(), &out), TargetWeb), &sync.Map{})
+			root := writeFiles(t, map[string]string{
+				"leaf/title.dang":    "pub title = \"ok\"\n",
+				"leaf/other.dang":    tc.sibling + "\n",
+				"unlinked/main.dang": "print(UUID.v4)\n",
+				"lib/dang.toml":      "[imports.Leaf]\npath = \"../leaf\"\n",
+				"lib/main.dang":      "import Leaf\npub title = Leaf.title\n",
+				"app/dang.toml":      "[imports.Lib]\npath = \"../lib\"\n[imports.Again]\npath = \"../lib/../leaf\"\n",
+				"app/main.dang":      "import Lib\nimport Again\n" + strings.Replace(profileApp, `text("ok")`, `text(Lib.title)`, 1),
+			})
+			// Warm an ordinary web-target cache. A library is not an app.
+			require.NoError(t, CheckDir(ctx, filepath.Join(root, "lib")))
+			dir := filepath.Join(root, "app")
+			for _, eager := range []bool{false, true} {
+				m, err := LoadDir(ctx, dir, LoadOptions{Eager: eager, Checked: (*CheckedModule).CheckWebApp})
+				if tc.want == "" {
+					require.NoError(t, err)
+					m.Close()
+				} else {
+					require.ErrorContains(t, err, tc.want)
+					require.ErrorContains(t, err, "import Lib: import Leaf:")
+					require.ErrorContains(t, err, "other.dang:1:")
+				}
+			}
+			js, err := CompileJS(ctx, dir, JSOptions{})
+			if tc.want != "" {
+				require.ErrorContains(t, err, tc.want)
+			} else {
+				require.NoError(t, err)
+				for _, marker := range []string{"Math.random", "Date.now", "$stdout", "crypto.getRandomValues"} {
+					require.NotContains(t, js, marker)
+				}
+			}
+			require.Empty(t, out.String(), "no initializer may run before refusal")
+		})
+	}
+}
+
+// The assertion is a trust boundary, not verification or isolation. Node
+// observes both module initialization and a dishonest export's hidden state.
+func TestAppForeignTrust(t *testing.T) {
+	node, err := exec.LookPath("node")
+	if err != nil {
+		t.Skip("node not installed")
+	}
+	for _, tc := range []struct{ name, js, want string }{
+		{"honest", `export function format(s) { return s.toUpperCase() }`, "OK OK"},
+		{"dishonest", `console.log("loaded"); let i=0; export function format(s) { return String(++i) }`, "loaded\n1 2"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := writeFiles(t, map[string]string{
+				"main.dang": `import JS
+@js(module: "./format.mjs", pure: true)
+let format(s: String!): String! { s.toUpper }
+` + strings.Replace(profileApp, `text("ok")`, `text(format("ok"))`, 1),
+				"format.mjs": tc.js,
+			})
+			ctx := ContextWithTarget(context.Background(), TargetWeb)
+			mod, err := LoadDir(ctx, dir, LoadOptions{})
+			require.NoError(t, err)
+			defer mod.Close()
+			v, _, err := mod.Eval(ctx, "", "app.html")
+			require.NoError(t, err)
+			require.Equal(t, "OK", Display(v))
+			js, err := CompileJS(ctx, dir, JSOptions{Checked: (*CheckedModule).CheckWebApp})
+			require.NoError(t, err)
+			cmd := exec.Command(node)
+			cmd.Stdin = strings.NewReader(js + "\nconsole.log(Dang.app.html, Dang.app.app.view.render)\n")
+			out, err := cmd.CombinedOutput()
+			require.NoError(t, err, string(out))
+			require.Equal(t, tc.want, strings.TrimSpace(string(out)))
+		})
+	}
+}
