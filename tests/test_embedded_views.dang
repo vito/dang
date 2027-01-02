@@ -1,0 +1,409 @@
+# A component's view in another's (Web's embedView) is as the child made it, and what
+# its events send is made the parent's as they are sent: once for each, whatever the
+# view holds.
+import HTML
+import Web
+
+union KidMsg {
+  Bump { from: Int! }
+  Typed { value: String! }
+  Went { to: String! }
+}
+
+# An app's own view, whose map has it be something else.
+type Badge implements View[KidMsg!] {
+  label: String!
+
+  render: String! { "<b>" + label + "</b>" }
+
+  map[b](&f(msg: KidMsg!): b): View[b]! { text("mapped") }
+}
+
+type Kid implements Component[KidMsg!] {
+  name: String!
+  n: Int! = 0
+  rows: Int! = 1
+
+  update(msg: KidMsg!): Kid! {
+    case (msg) {
+      b: Bump! => {
+        n += 1
+        emit saveItem(name, toString(n))
+        emit loadItem(name) { s => Typed(s ?? "") }
+      }
+      t: Typed! => { name = t.value }
+      w: Went! => null
+    }
+    self
+  }
+
+  view: View[KidMsg!]! {
+    li(key: name, class: "kid") {[
+      button(toString(n), onClick: Bump(n)),
+      input(value: name, onInput: { v => Typed(v) }),
+      Element(
+        "div",
+        on: [
+          Handler("keydown", key: "ArrowLeft") { e =>
+            print("decode left")
+            Went("left")
+          },
+          Handler("keydown") { e => Went(e.key) },
+        ],
+        children: Int.range(0, rows).map { i => button(toString(i), onClick: Bump(i)) },
+      ),
+      Badge(name),
+    ]}
+  }
+}
+
+# The same child in two places, each sending its own.
+union PairMsg {
+  Left { by: Int!; msg: KidMsg! }
+  Right { by: Int!; msg: KidMsg! }
+  Turn
+  By { by: Int! }
+}
+
+type Pair implements Component[PairMsg!] {
+  kid: Kid!
+  by: Int! = 1
+  turned: Boolean! = false
+  log: [String!]! = []
+
+  update(msg: PairMsg!): Pair! {
+    case (msg) {
+      l: Left! => {
+        log += ["left ${l.by} ${said(l.msg)}"]
+        let by = l.by
+        kid = kid.update(l.msg) handle {
+          c: Cmd! => emit c.map { m => Left(by, m) }
+        }
+      }
+      r: Right! => {
+        log += ["right ${r.by} ${said(r.msg)}"]
+        let by = r.by
+        kid = kid.update(r.msg) handle {
+          c: Cmd! => emit c.map { m => Right(by, m) }
+        }
+      }
+      t: Turn! => { turned = !turned }
+      b: By! => { by = b.by }
+    }
+    self
+  }
+
+  view: View[PairMsg!]! {
+    let n = by
+    let left = embedView(kid) { m =>
+      print("map left")
+      Left(n, m)
+    }
+    let right = embedView(kid) { m => Right(n, m) }
+    let both: [View[PairMsg!]!]! = [
+      ul(key: "left") { [left] },
+      ul(key: "right") { [right] },
+    ]
+    div { if (turned) { both.reverse } else { both } }
+  }
+}
+
+let said(m: KidMsg!): String! {
+  case (m) {
+    b: Bump! => "bump ${b.from}"
+    t: Typed! => "typed ${t.value}"
+    w: Went! => "went ${w.to}"
+  }
+}
+
+let logged(r: Runtime[PairMsg!]!): [String!]! {
+  case (r.app) {
+    p: Pair! => p.log
+    else => ["not a pair"]
+  }
+}
+
+# ── each to its own parent, of its own version ───────────────────────────
+let run = start(Pair(Kid("a")))
+assert {
+  run.html
+    == "<div data-version=\"0\"><ul data-dang-key=\"left\"><li class=\"kid\" data-dang-key=\"a\">"
+      + "<button data-on=\"click\" data-path=\"0.0.0\">0</button><input value=\"a\" data-on=\"input\" data-path=\"0.0.1\">"
+      + "<div data-on=\"keydown:ArrowLeft keydown\" data-path=\"0.0.2\"><button data-on=\"click\" data-path=\"0.0.2.0\">0</button></div><b>a</b></li></ul>"
+      + "<ul data-dang-key=\"right\"><li class=\"kid\" data-dang-key=\"a\">"
+      + "<button data-on=\"click\" data-path=\"1.0.0\">0</button><input value=\"a\" data-on=\"input\" data-path=\"1.0.1\">"
+      + "<div data-on=\"keydown:ArrowLeft keydown\" data-path=\"1.0.2\"><button data-on=\"click\" data-path=\"1.0.2.0\">0</button></div><b>a</b></li></ul></div>"
+}
+
+print("click")
+assert { logged(run.fire(0, "0.0.0", "click")) == ["left 1 bump 0"] }
+assert { logged(run.fire(0, "1.0.0", "click")) == ["right 1 bump 0"] }
+
+# Only what the parent makes of it changed, and then only where each is: an event of
+# an earlier view is what it was there.
+let by2 = run.dispatch(By(2))
+assert { by2.html == run.html.replace("data-version=\"0\"", "data-version=\"1\"") }
+let turned = by2.dispatch(Turn)
+assert { logged(turned.fire(0, "0.0.0", "click")) == ["left 1 bump 0"] }
+assert { logged(turned.fire(1, "0.0.0", "click")) == ["left 2 bump 0"] }
+assert { logged(turned.fire(2, "0.0.0", "click")) == ["right 2 bump 0"] }
+assert { logged(turned.fire(2, "1.0.1", "input", value: "z")) == ["left 2 typed z"] }
+
+# ── what is handled ──────────────────────────────────────────────────────
+print("keys")
+assert { logged(run.fire(0, "0.0.2", "keydown", key: "ArrowLeft")) == ["left 1 went left"] }
+assert { logged(run.fire(0, "1.0.2", "keydown", key: "x")) == ["right 1 went x"] }
+
+# Nothing is decoded or mapped for what nothing takes, or where nothing is.
+print("unhandled")
+
+let same(r: Runtime[PairMsg!]!): Boolean! { r.version == 0 and r.sent.isEmpty and logged(r) == [] }
+
+assert {
+  same(run.fire(0, "0.0.0", "dblclick"))
+    and same(run.fire(0, "0.0.3", "click"))
+    and same(run.fire(0, "0.0.9", "click"))
+    and same(run.fire(0, "0.0.3.0", "click"))
+    and same(run.fire(0, "0", "click"))
+    and same(run.fire(7, "0.0.0", "click"))
+}
+
+# The mapping lives as long as its view. Even past the history window a
+# server can hold the displayed version until the next acknowledgement.
+let later = Int.range(0, 20).reduce(run.keep([0])) { r, i => r.dispatch(By(i + 2)) }
+assert { logged(later.fire(0, "0.0.0", "click")) == ["left 1 bump 0"] }
+assert { logged(later.keep([]).fire(0, "0.0.0", "click")) == [] }
+
+# ── what it emits ────────────────────────────────────────────────────────
+print("commands")
+let bumped = run.fire(0, "1.0.0", "click")
+assert { bumped.sent.map { s => s.cmd.name } == ["save", "load"] and bumped.pending.length == 1 }
+let answered = bumped.answer(2, "\"new\"")
+assert { logged(answered) == ["right 1 bump 0", "right 1 typed new"] and answered.sent.isEmpty }
+assert { answered.answer(2, "\"again\"").version == answered.version }
+
+# ── one in another ───────────────────────────────────────────────────────
+type At { index: Int!; msg: PairMsg! }
+
+type Outer implements Component[At!] {
+  pairs: [Pair!]!
+
+  update(msg: At!): Outer! {
+    pairs = pairs.map { p, i =>
+      if (i == msg.index) {
+        p.update(msg.msg) handle {
+          c: Cmd! => emit c.map { m => At(i, m) }
+        }
+      } else { p }
+    }
+    self
+  }
+
+  view: View[At!]! {
+    div {
+      pairs.map { p, i =>
+        embedView(p) { m =>
+          print("map ${i}")
+          At(i, m)
+        }
+      }
+    }
+  }
+}
+
+print("nested")
+let outer = start(Outer([Pair(Kid("a")), Pair(Kid("b"))]))
+let deep = outer.fire(0, "1.0.0.0", "click")
+assert {
+  case (deep.app) {
+    o: Outer! => o.pairs.map { p => p.log } == [[], ["left 1 bump 0"]]
+    else => false
+  }
+}
+assert { deep.sent.length == 2 and deep.answer(2, "null").version == 2 }
+
+# A page whose whole view is another's says its version on that.
+type Whole implements Component[At!] {
+  pair: Pair!
+
+  update(msg: At!): Whole! {
+    pair = pair.update(msg.msg) handle {
+      c: Cmd! => emit c.map { m => At(0, m) }
+    }
+    self
+  }
+
+  view: View[At!]! { embedView(pair) { m => At(0, m) } }
+}
+
+let whole = start(Whole(Pair(Kid("a"))))
+assert { whole.html == run.html and whole.fire(0, "0.0.0", "click").version == 1 }
+
+# ── what a parent can do with one ────────────────────────────────────────
+let kid: View[At!]! = embedView(Pair(Kid("k"))) { m => At(3, m) }
+assert { kid.render == Pair(Kid("k")).view.render }
+
+let kindOf[m](v: View[m]!): String! {
+  case (v) {
+    e: Element[m]! => "element"
+    t: Text[m]! => "text"
+    r: Raw[m]! => "raw"
+    else => "other"
+  }
+}
+
+assert { kindOf(kid) == "other" }
+
+# Its messages can be turned into others again, alone or in what holds it.
+print("again")
+
+let sentBy(v: View[Int!]!): [Int!]! {
+  let got: [Int!]! = []
+  let r = start(Once(v))
+  case (r.fire(0, "0.0.0", "click").app) {
+    o: Once! => { got = o.got }
+    else => null
+  }
+  got
+}
+
+type Once implements Component[Int!] {
+  shown: View[Int!]!
+  got: [Int!]! = []
+
+  update(msg: Int!): Once! {
+    got += [msg]
+    self
+  }
+
+  view: View[Int!]! { shown }
+}
+
+assert { sentBy(kid.map { a => a.index * 10 }) == [30] }
+assert { sentBy(kid.map { a => a.index * 10 }.map { n => n + 1 }) == [31] }
+
+# A component whose view is a text, or markup, is one in its parent's too, which an
+# element of text alone can hold.
+type Css implements Component[KidMsg!] {
+  update(msg: KidMsg!): Css! { self }
+
+  view: View[KidMsg!]! { text("a > b {}") }
+}
+
+assert { HTML.style { [embedView(Css) { m => At(0, Left(1, m)) }] }.render == "<style>a > b {}</style>" }
+assert { kindOf(embedView(Css) { m => At(0, Left(1, m)) }) == "text" }
+
+let sheet: View[Int!]! = embedView(Once(raw("x > y {}"))) { n => n }
+assert { kindOf(sheet) == "raw" and HTML.style { [sheet] }.render == "<style>x > y {}</style>" }
+
+# Mapping a ChildView directly has the same text-only rules as embedView,
+# including when another component embeds the result.
+let mapped(v: View[Int!]!): View[Int!]! {
+  let child: ChildView[Int!, Int!]! = ChildView(v) { n => raise "unexpected child message" }
+  child.map { n => raise "unexpected mapped message" }
+}
+
+let cssText = mapped(text("a > b "))
+let cssRaw = mapped(raw("{ color: red }"))
+let css: View[Int!]! = HTML.style { [cssText, cssRaw] }
+let nestedCss: View[Int!]! = HTML.style {
+  [
+    embedView(Once(cssText)) { n => n },
+    embedView(Once(cssRaw)) { n => n },
+  ]
+}
+let expectedCss = "<style>a > b { color: red }</style>"
+assert { css.render == expectedCss and nestedCss.render == expectedCss }
+assert { start(Once(div { [css, nestedCss] })).html == "<div data-version=\"0\">" + expectedCss + expectedCss + "</div>" }
+
+let invalidCss(v: View[Int!]!): String! {
+  start(Once(HTML.style { [mapped(v)] })).html rescue {
+    e: Error! => e.message
+  }
+}
+
+assert { invalidCss(span("bad")) == "<style> holds only text, not elements" }
+assert { invalidCss(raw("</STYLE>")) == "the text of <style> can't contain \"</style\": it would end the element" }
+
+# A custom view can still lower itself explicitly, but embedding leaves it
+# alone. Even a view implementing the payload interface is just a View.
+type Hit { n: Int! }
+
+type Lowered implements View[Hit!] & EmbeddedContent[Hit!] {
+  render: String! { "<b>own</b>" }
+
+  map[b](&f(msg: Hit!): b): View[b]! { button("lowered", onClick: f(Hit(1))) }
+
+  live(path: [Int!]!, version: String): String! { raise "not a boundary" }
+
+  handlerAt(path: [Int!]!, e: Event!): Handler[Hit!] { raise "not a boundary" }
+}
+
+type Custom implements Component[Hit!] {
+  update(msg: Hit!): Custom! { self }
+
+  view: View[Hit!]! { Lowered }
+}
+
+let alone = start(Custom)
+let own: View[Int!]! = embedView(Custom) { h => h.n }
+assert { own.render == "<b>own</b>" and alone.html == own.render }
+assert { own.map { n => toString(n) }.render == "<b>own</b>" }
+assert { alone.fire(0, "", "click").version == 0 }
+assert { start(Once(own)).fire(0, "", "click").version == 0 }
+let explicit = start(Once(Custom.view.map { h => h.n }))
+assert { explicit.tree.render == "<button>lowered</button>" }
+assert {
+  case (explicit.fire(0, "", "click").app) {
+    o: Once! => o.got == [1]
+    else => false
+  }
+}
+
+let empty: Web.Embedded[Int!]! = Web.Embedded
+assert { start(Once(empty)).html == "" and start(Once(empty)).fire(0, "", "click").version == 0 }
+let tag: View[Int!]! = Element("x-button", key: "k", on: [Handler("change") { e => e.value.toInt }])
+let wrapped: View[Int!]! = embedView(Once(tag)) { n => n + 1 }
+let parent = div { [wrapped] }.withAttr("class", "outer").append([own])
+assert { parent.render == "<div class=\"outer\"><x-button></x-button><b>own</b></div>" }
+let showing = start(Once(parent.map { n => n * 2 }))
+assert {
+  case (showing.fire(0, "0", "change", value: "3").app) {
+    o: Once! => o.got == [8]
+    else => false
+  }
+}
+
+# Widening the parent view doesn't change which messages it sends. Have JS
+# record types (and so do without plans) by narrowing a list of views.
+let present(xs: [View[PairMsg!]]!): Boolean! {
+  case (xs) {
+    vs: [View[PairMsg!]!]! => true
+    else => false
+  }
+}
+
+assert { !present([run.tree, null]) }
+
+type Wide implements Component[PairMsg!] {
+  update(msg: PairMsg!): Wide! {
+    assert { msg == Left(7, Bump(0)) }
+    self
+  }
+
+  view: View[PairMsg!]! {
+    let narrow: View[Left!]! = embedView(Kid("k")) { msg => Left(7, msg) }
+    narrow
+  }
+}
+
+let wide = start(Wide)
+assert {
+  case (wide.tree) {
+    l: Web.Embedded[PairMsg!]! => true
+    else => false
+  }
+}
+assert { wide.html.contains("data-version=\"0\"") and wide.fire(0, "0", "click").version == 1 }
+
+print("ok")

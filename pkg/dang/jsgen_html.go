@@ -34,9 +34,8 @@ import (
 // their types, which any part of the program may need (recordTypes): what a plan
 // makes is made without them.
 //
-// An element that the library makes of one, as withAttr, append and map do, has
-// no plan: so has none of a view that map turned the messages of, as a
-// component's is in another's (Web's embedView).
+// The new elements that withAttr, append and map make have no plan. Web's
+// embedView keeps the child's elements and their plans inside Embedded.
 
 //go:embed js/views.js
 var jsViews string
@@ -686,6 +685,10 @@ func (g *jsGen) htmlJS() string {
 		if d := m.decls[name]; d.emitted {
 			views = append(views, name+": "+d.js)
 		}
+	}
+	// The page looks through a component's view in another's, to the plans in it.
+	if d := g.stdModule("Web").decls["Embedded"]; d != nil && d.emitted {
+		views = append(views, "Embedded: "+d.js)
 	}
 	b.WriteString("$rt.views = {" + strings.Join(views, ", ") + "};\n")
 	if len(g.html.defs) > 0 {

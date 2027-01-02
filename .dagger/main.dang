@@ -463,6 +463,16 @@ type Test {
   }
 
   """
+  Run a component shown twice with different message mappings on all three hosts
+  in Chromium, Firefox and WebKit.
+  """
+  embed: Void @check {
+    inBrowsers("embed.test.mjs").sync
+
+    null
+  }
+
+  """
   The test of tests/browser named file, run where there are browsers, dang and
   the demos.
   """
