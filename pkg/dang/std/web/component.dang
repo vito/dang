@@ -342,11 +342,10 @@ type Runtime[m] {
     )
   }
 
-  """
-  The component updated with msg and viewed again, with the commands it
-  emitted sent.
-  """
-  step(msg: m): Runtime[m]! {
+  # The component updated with msg and viewed again, with the commands it
+  # emitted sent. The version stays, so this is dispatch's and new's only:
+  # an event from the earlier view would find the new view's handler.
+  let step(msg: m): Runtime[m]! {
     outgoing = []
     outcome = null
     failures = []
