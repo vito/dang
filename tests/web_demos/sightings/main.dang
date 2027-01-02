@@ -89,7 +89,11 @@ assert { firstFirst.answer(4, cut).html.contains("Seen anywhere") }
 let typed = shown.dispatch(Birds.TypedSpecies("Coot")).dispatch(
   Birds.TypedPlace("pond"),
 )
-let saving = typed.dispatch(Birds.Save)
+let asking = typed.dispatch(Birds.Save)
+assert { asking.sent.map { s => s.cmd.name } == ["submissionID"] }
+assert { asking.dispatch(Birds.Save).sent.isEmpty }
+let id = hostReply("key-1")
+let saving = asking.answer(2, id)
 assert { saving.sent.map { s => s.cmd.name } == ["post"] }
 assert { saving.dispatch(Birds.Save).sent.isEmpty }
 type Sent { path: String!; bodyJson: String! }
@@ -101,38 +105,48 @@ let body(args: String!): Body! {
 }
 
 let key = body(saving.sent[0]!.cmd.args).key
-assert { key != "" and body(typed.dispatch(Birds.Save).sent[0]!.cmd.args).key != key }
+assert { key == "key-1" and typed.dispatch(Birds.Save).answer(2, id).commands == saving.commands }
+let edited = asking.dispatch(Birds.TypedSpecies("Rail")).answer(2, id)
+assert { body(edited.sent[0]!.cmd.args) == Body("key-1", "Coot", "pond") }
+assert { edited.answer(3, made).html.contains("Rail") }
+assert { asking.answer(2, cut).sent.isEmpty and asking.answer(2, cut).html.contains("Not saved") }
+let cancelled = asking.dispatch(Birds.StopWaiting)
+assert { cancelled.answer(2, id).sent.isEmpty }
+let again = cancelled.dispatch(Birds.Save)
+assert { again.answer(2, id).sent.isEmpty }
+assert { body(again.answer(3, hostReply("key-2")).sent[0]!.cmd.args).key == "key-2" }
 
 # Saved is saved, whatever becomes of the read after it.
-let saved = saving.dispatch(Birds.TypedSpecies("Rail")).answer(2, made)
+let saved = saving.dispatch(Birds.TypedSpecies("Rail")).answer(3, made)
 assert { saved.sent.map { s => s.cmd.name } == ["get"] }
-let savedOnly = saved.answer(3, answered(503, "Down", ""))
+let savedOnly = saved.answer(4, answered(503, "Down", ""))
 assert { savedOnly.html.contains("Saved Coot as b9.") and savedOnly.html.contains("answered 503 Down") }
 assert { savedOnly.html.contains("Heron") and savedOnly.html.contains("Rail") }
 assert { savedOnly.dispatch(Birds.Retry).sent.map { s => s.cmd.name } == ["get"] }
 
 # Nothing was sent, so nothing was saved, and there is nothing to read.
-let unsent = saving.answer(2, hostFailure("not JSON", name: "RequestError"))
+let unsent = saving.answer(3, hostFailure("not JSON", name: "RequestError"))
 assert { unsent.html.contains("Not saved: not JSON.") and unsent.sent.isEmpty }
 
 # Only the service refuses what was sent. Any other answer leaves it unknown, and is followed by
 # a read, not another write.
-let refused = saving.answer(2, answered(422, "", '{"reason": "no coots"}'))
+let refused = saving.answer(3, answered(422, "", '{"reason": "no coots"}'))
 assert { refused.html.contains("Not saved: no coots.") and refused.sent.isEmpty }
 [cut, answered(500, "", ""), answered(201, "", "{}"), answered(200, "", '{"id": "b9"}'), answered(422, "", "no"), answered(404, "", '{"reason": "no"}')].each { doubt =>
-  let unsure = saving.answer(2, doubt)
+  let unsure = saving.answer(3, doubt)
   assert { unsure.html.contains("Coot may be saved or not: ") }
   assert { unsure.sent.map { s => s.cmd.name } == ["get"] }
   # A read without it proves nothing.
-  assert { unsure.answer(3, listed(["Heron"])).html.contains("Coot may be saved or not: ") }
+  assert { unsure.answer(4, listed(["Heron"])).html.contains("Coot may be saved or not: ") }
+  assert { unsure.dispatch(Birds.Save).sent[0]!.cmd.args == saving.sent[0]!.cmd.args }
 }
 
 # Having stopped waiting, a late answer still counts, but not for the next save.
 let stopped = saving.dispatch(Birds.StopWaiting)
 assert { stopped.html.contains("you stopped waiting") and stopped.sent.map { s => s.cmd.name } == ["get"] }
-assert { stopped.answer(2, made).html.contains("Saved Coot as b9.") }
+assert { stopped.answer(3, made).html.contains("Saved Coot as b9.") }
 let next = stopped.dispatch(Birds.TypedSpecies("Rail")).dispatch(Birds.Save).answer(
-  2,
+  3,
   made,
 )
 assert { next.html.contains("Saving Rail…") and next.sent.map { s => s.cmd.name } == ["get"] }

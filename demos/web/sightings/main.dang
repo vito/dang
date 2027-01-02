@@ -37,6 +37,7 @@ union Msg {
   StopWaiting
   # What came of a read, by the number of the attempt.
   Read { attempt: Int!; outcome: Result[Listing!]! }
+  Keyed { submission: Int!; outcome: Result[String!]! }
   # What came of a write, by the number of the submission. Only the service's own
   # word is that it saved it. It is refused if the service says so, or nothing was
   # sent. Unsure is anything else.
@@ -63,6 +64,8 @@ type Sightings implements Component[Msg!] {
   draft: Draft! = Draft
   sent: Draft! = Draft
   submission: Int! = 0
+  # Empty until the host answers. Keep it through an uncertain outcome.
+  key: String! = ""
   waiting: Boolean! = false
   outcome: String! = ""
 
@@ -91,21 +94,30 @@ type Sightings implements Component[Msg!] {
         if (waiting or draft.species.trimSpace == "") { return self }
         submission += 1
         waiting = true
+        if (draft != sent) { key = "" }
         sent = draft
         outcome = "Saving ${sent.species}…"
+        if (key != "") { return submit }
         let n = submission
-        emit posting(UUID.v4, sent.species, sent.place)
-          .map { res => written(n, res) }
-          .attempt(
-            onSuccess: { m => m },
-            onError: { e =>
-              if (unsent(e)) { Refused(n, why(e)) } else { Unsure(n, why(e)) }
-            },
-          )
+        emit hostCommand("./id.mjs", "submissionID", {{}}, rendered: false) { r => r :: String! }
+          .result { r => Keyed(n, r) }
+      }
+      k: Keyed! => {
+        if (!waiting or k.submission != submission or key != "") { return self }
+        case (k.outcome) {
+          ok: Ok[String!]! => {
+            key = ok.value
+            if (key != "") { return submit }
+            outcome = "Not saved: empty submission key."
+          }
+          err: Err! => { outcome = "Not saved: ${why(err.error)}." }
+        }
+        waiting = false
       }
       s: Saved! => {
         if (s.submission == submission) {
           waiting = false
+          key = ""
           outcome = "Saved ${sent.species} as ${s.id}."
           # What was typed since stays.
           if (draft == sent) { draft = Draft }
@@ -123,9 +135,26 @@ type Sightings implements Component[Msg!] {
         return look
       }
       s: StopWaiting! => {
+        if (waiting and key == "") {
+          waiting = false
+          outcome = "Not saved: you stopped waiting before it was sent."
+        }
         if (waiting) { return unsure("you stopped waiting") }
       }
     }
+    self
+  }
+
+  let submit: Sightings! emits Cmd[Msg!]! {
+    let n = submission
+    emit posting(key, sent.species, sent.place)
+      .map { res => written(n, res) }
+      .attempt(
+        onSuccess: { m => m },
+        onError: { e =>
+          if (unsent(e)) { Refused(n, why(e)) } else { Unsure(n, why(e)) }
+        },
+      )
     self
   }
 

@@ -1,4 +1,5 @@
 dang = "2.5"
+target = "web"
 
 # Requests of the page's origin.
 [imports.HTTP]
