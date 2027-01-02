@@ -42,6 +42,44 @@ let began: Runtime[Msg!]! = start(Rows)
 assert { Runtime(Rows).tree.render == began.tree.render }
 assert { Runtime(Rows, init: Next).html == start(Rows, init: Next).html }
 
+# A delayed preview edit is neither a write to the runtime's view nor a
+# call on the runtime, even if both objects have the same names for them.
+type Preview {
+  shown: View[Msg!]!
+
+  dispatch(msg: Msg!): Preview! {
+    shown = Rows(20).view
+    self
+  }
+}
+
+previewEdits: String! {
+  let r = Preview(Rows(5).view)
+  let edit: String! {
+    let replace: String! {
+      r.shown = Rows(10).view
+      r.shown.render
+    }
+    let update: String! {
+      r = r.dispatch(Next)
+      r.shown.render
+    }
+    let r = start(Rows)
+    let first = replace
+    assert { first == Rows(10).view.render }
+    assert { r.html == began.html and dropped(r.fire(0, "0", "click")) == [0] }
+    let second = update
+    assert { second == Rows(20).view.render }
+    assert { r.html == began.html and dropped(r.fire(0, "0", "click")) == [0] }
+    second
+  }
+  let result = edit
+  assert { r.shown.render == result }
+  result
+}
+
+assert { previewEdits == Rows(20).view.render }
+
 # What a runtime shows is always its component's view, and its history only
 # the views it showed.
 let twice = after(began, 2)
