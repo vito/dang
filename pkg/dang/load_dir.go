@@ -72,6 +72,10 @@ type Module struct {
 	// its snippets are compiled and run under too (see context).
 	values [len(moduleContextKeys)]any
 
+	// Even a candidate whose app turns out not to be a Runtime must
+	// keep using the import cache partition it was inferred against.
+	profileImports bool
+
 	// sources holds the text of the module's files by filename when they
 	// were read from an FS, for reporting errors in them.
 	sources map[string]string
@@ -182,6 +186,7 @@ func LoadDir(ctx context.Context, dir string, opts LoadOptions) (*Module, error)
 		ctx = withHostFiles(ctx)
 	}
 
+	m.profileImports = appCandidate(ctx, blocks)
 	types := NewPreludeTypeScope("")
 	if err := inferFailure(ctx, InferDirectoryFiles(ctx, blocks, types, hm.NewSimpleFresher())); err != nil {
 		return nil, withSourceText(err, m.sources)
@@ -256,8 +261,11 @@ func (m *Module) context(ctx context.Context) context.Context {
 			ctx = context.WithValue(ctx, key, m.values[i])
 		}
 	}
+	if m.profileImports {
+		ctx = context.WithValue(ctx, appProfileKey{}, &appProfile{})
+	}
 	if checkedApp(m.Files) {
-		ctx = context.WithValue(appExecution(ctx), appProfileKey{}, &appProfile{})
+		ctx = appExecution(ctx)
 	}
 	return ctx
 }
@@ -393,7 +401,7 @@ func (m *Module) NewSession(ctx context.Context) (*Session, error) {
 	if errs.HasErrors() {
 		return nil, errs
 	}
-	if p := profileOf(ctx); p != nil && p.fault != nil {
+	if p := profileOf(ctx); p != nil && p.fault != nil && checkedApp(s.module.Files) {
 		return nil, ConvertInferError(p.fault)
 	}
 	for _, imp := range imports {
@@ -484,7 +492,7 @@ func (s *Session) Check(ctx context.Context, filename, source string) (*Snippet,
 	if err != nil {
 		return nil, withSourceText(err, sources)
 	}
-	if p := profileOf(ctx); p != nil && p.fault != nil {
+	if p := profileOf(ctx); p != nil && p.fault != nil && checkedApp(s.module.Files) {
 		return nil, withSourceText(ConvertInferError(p.fault), sources)
 	}
 	if len(forms) > 0 && len(forms[len(forms)-1].DeclaredSymbols()) == 0 {
@@ -582,9 +590,14 @@ func (s *Session) Rebind(name string, value Value) error {
 		if !ok || name != "app" || obj == nil {
 			return fmt.Errorf("can only restore a checked Web app's runtime")
 		}
-		scheme, _ := s.module.TypeEnv.LocalSchemeOf("app")
+		scheme, _ := s.module.TypeEnv.LocalSchemeOf(name)
+		effective, found := s.types.SchemeOf(name)
+		if !found || scheme == nil || effective != scheme {
+			return fmt.Errorf("cannot restore a shadowed Web app binding")
+		}
 		t, _ := scheme.Type()
-		if obj.appSource != s.module || !madeAsInstance(obj, unwrapNonNull(t).(*Type)) {
+		runtime, _ := unwrapNonNull(t).(*Type)
+		if obj.appSource != s.module || runtime == nil || !madeAsInstance(obj, runtime) {
 			return fmt.Errorf("not a runtime of this checked Web app")
 		}
 	}

@@ -242,6 +242,48 @@ start(Other)`)
 	next, _, err := mod.Eval(ctx, "", "app.dispatch(1)")
 	require.NoError(t, err)
 	require.NoError(t, s.Rebind("app", next))
+	for _, bind := range []bool{true, false} {
+		s, err := mod.NewSession(ctx)
+		require.NoError(t, err)
+		if bind {
+			s.BindString("app", "abc")
+		} else {
+			sn, err := s.Check(ctx, "", `let app = "abc"`)
+			require.NoError(t, err)
+			_, err = sn.Eval(ctx)
+			require.NoError(t, err)
+		}
+		require.ErrorContains(t, s.Rebind("app", next), "shadowed")
+		sn, err := s.Check(ctx, "", "app")
+		require.NoError(t, err)
+		v, err := sn.Eval(ctx)
+		require.NoError(t, err)
+		require.Equal(t, "String!", sn.Type.String())
+		require.Equal(t, "abc", Display(v))
+	}
+}
+
+func TestAppCandidateSession(t *testing.T) {
+	var out bytes.Buffer
+	ctx := ioctx.StdoutToContext(context.Background(), &out)
+	root := writeFiles(t, map[string]string{
+		"lib/main.dang": "type Thing { n: Int! = 1 }\npub one = Thing\nprint(\"once\")\n",
+		"app/dang.toml": "target = \"web\"\n[imports.Lib]\npath = \"../lib\"\n",
+		"app/main.dang": "import Lib\nlet app = Lib.one\n" + strings.Replace(profileApp, "let app =", "let r =", 1),
+	})
+	m, err := LoadDir(ctx, filepath.Join(root, "app"), LoadOptions{})
+	require.NoError(t, err)
+	defer m.Close()
+	_, _, err = m.Eval(ctx, "", "import Lib\nLib.one")
+	require.NoError(t, err)
+	require.Equal(t, "once\n", out.String())
+	_, _, err = m.Eval(ctx, "", `import Web
+import Lib
+let same: Lib.Thing! = app
+let runtime: Runtime[Int!]! = r
+print(runtime.html)`)
+	require.NoError(t, err)
+	require.Equal(t, "once\nok\n", out.String())
 }
 
 func TestAppImports(t *testing.T) {
